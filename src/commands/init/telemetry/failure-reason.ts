@@ -19,6 +19,7 @@
  */
 
 import { OrganizationCreationDeclined } from '@/commands/auth/organization.ts';
+import { OrganizationImportPermissionError } from '@/commands/import/resolve-options.ts';
 import { CancelledByUserError } from '@/core/commands/command-error.ts';
 import { ProjectOrganizationError } from '@/core/errors.ts';
 import {
@@ -51,6 +52,7 @@ function reasonOf(error: Error): InitFailureReason | undefined {
   if (error instanceof CancelledByUserError) return 'cancelled';
   if (error instanceof OrganizationCreationDeclined) return 'no_org';
   if (error instanceof NoProjectAvailableError) return 'no_project_available';
+  if (error instanceof OrganizationImportPermissionError) return 'permission';
   if (
     error instanceof RepositoryInOtherOrganizationError ||
     error instanceof ProjectOrganizationError

@@ -21,6 +21,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { OrganizationCreationDeclined } from '@/commands/auth/organization.ts';
+import { OrganizationImportPermissionError } from '@/commands/import/resolve-options.ts';
 import { OnboardingCancelledError } from '@/commands/init/answer.ts';
 import { RepositoryInOtherOrganizationError } from '@/commands/init/steps/detect.ts';
 import { NoProjectAvailableError } from '@/commands/init/steps/no-project.ts';
@@ -108,5 +109,8 @@ describe('classifyInitFailure()', () => {
     expect(classifyInitFailure(new CommandFailedError('Not signed in.'))).toBe('unknown');
     expect(classifyInitFailure('not an error')).toBe('unknown');
     expect(classifyInitFailure(new CommandFailedError('Not signed in.'), 'auth')).toBe('auth');
+  });
+  it('classifies denied Cloud import permissions as permission', () => {
+    expect(classifyInitFailure(new OrganizationImportPermissionError('my-org'))).toBe('permission');
   });
 });
