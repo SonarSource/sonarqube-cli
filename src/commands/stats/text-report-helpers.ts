@@ -19,18 +19,20 @@
  */
 
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { sumBy } from '@/core/stats/stats-aggregation.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
 
+import type { StatsEntitlement } from './entitlement.ts';
 import type {
-  StatsCardViewModel,
+  PopulatedStatsViewModel,
+  StatsDailyValue,
   StatsMetric,
   StatsMetricRow,
-  StatsUnavailable,
-  StatsWindow,
-} from './view-model/types.ts';
+} from './view-model.ts';
 
+const MAX_SPARKLINE_COLUMNS = 30;
 const SPARKLINE_BLOCKS = '▁▂▃▄▅▆▇█';
 const SPARKLINE_MAX_LEVEL = SPARKLINE_BLOCKS.length - 2;
 
@@ -68,14 +70,27 @@ interface StatsPlaceholderRow {
   ctaUrl?: string;
 }
 
-const PLACEHOLDER_ROWS: Record<StatsUnavailable, StatsPlaceholderRow> = {
-  'vortex-analysis': {
-    label: 'vortex analysis',
-    message: 'not available on this plan',
-    ctaUrl: VORTEX_PRODUCT_URL,
-  },
-  'dependency-risks': { label: 'dependency risks', message: 'not enabled for this organization' },
+const VORTEX_PLACEHOLDER_ROW: StatsPlaceholderRow = {
+  label: 'vortex analysis',
+  message: 'not available on this plan',
+  ctaUrl: VORTEX_PRODUCT_URL,
 };
+
+const DEPENDENCY_RISKS_PLACEHOLDER_ROW: StatsPlaceholderRow = {
+  label: 'dependency risks',
+  message: 'not enabled for this organization',
+};
+
+function resolvePlaceholderRows(entitlement: StatsEntitlement): StatsPlaceholderRow[] {
+  const rows: StatsPlaceholderRow[] = [];
+  if (entitlement.vortex === 'not_entitled') {
+    rows.push(VORTEX_PLACEHOLDER_ROW);
+  }
+  if (entitlement.sca === 'not_enabled') {
+    rows.push(DEPENDENCY_RISKS_PLACEHOLDER_ROW);
+  }
+  return rows;
+}
 
 const PLACEHOLDER_CTA_INDENT = '  ';
 const PLACEHOLDER_CTA_ACTION = 'Learn more:';
@@ -99,20 +114,20 @@ const ALL_HISTORY_SUBTITLE_INDENT = ' '.repeat(16);
 interface CardLayout {
   labelWidth: number;
   numberWidth: number;
+  bucketDays: number;
+  columnsShown: number;
   columnLabel: string;
 }
 
-export function printSummaryCard(
-  window: StatsWindow,
-  card: StatsCardViewModel,
-  console: Console,
-): void {
-  const placeholderRows = card.unavailable.map((key) => PLACEHOLDER_ROWS[key]);
-  const layout = resolveCardLayout(card, placeholderRows);
+export function printSummaryCard(model: PopulatedStatsViewModel, console: Console): void {
+  const { window, entitlement } = model;
+  const shown = { ...model, metrics: displayedMetrics(model) };
+  const placeholderRows = resolvePlaceholderRows(entitlement);
+  const layout = resolveCardLayout(shown.metrics, placeholderRows);
   const headerAndMetricLines =
     window.since === 'all'
-      ? allHistoryCardLines(card, layout)
-      : windowedCardLines(window.days, card, layout);
+      ? allHistoryCardLines(shown, layout)
+      : windowedCardLines(window.days, shown, layout);
 
   console.note([
     ...headerAndMetricLines,
@@ -120,14 +135,52 @@ export function printSummaryCard(
   ]);
 }
 
+function displayedMetrics(model: PopulatedStatsViewModel): StatsMetricRow[] {
+  return model.entitlement.sca === 'not_enabled'
+    ? model.metrics.filter((row) => row.metric !== 'dependency-risks')
+    : model.metrics;
+}
+
 function resolveCardLayout(
-  card: StatsCardViewModel,
+  metrics: readonly StatsMetricRow[],
   placeholderRows: readonly StatsPlaceholderRow[],
 ): CardLayout {
-  const labels = [...card.metrics.map(metricLabel), ...placeholderRows.map((row) => row.label)];
+  const labels = [...metrics.map(metricLabel), ...placeholderRows.map((row) => row.label)];
   const [labelWidth] = columnFormatting([labels]);
-  const [numberWidth] = columnFormatting([card.metrics.map((row) => String(row.windowValue))]);
-  return { labelWidth, numberWidth, columnLabel: formatColumnLabel(card.bucketDays) };
+  const [numberWidth] = columnFormatting([metrics.map((row) => String(row.windowValue))]);
+  const dayCount = Math.max(...metrics.map(dayCountOf));
+  const bucketDays = resolveBucketDays(dayCount);
+  return {
+    labelWidth,
+    numberWidth,
+    bucketDays,
+    columnsShown: Math.ceil(dayCount / bucketDays),
+    columnLabel: formatColumnLabel(bucketDays),
+  };
+}
+
+function dayCountOf(row: StatsMetricRow): number {
+  return row.daily.length;
+}
+
+function resolveBucketDays(totalDays: number): number {
+  return Math.max(1, Math.ceil(totalDays / MAX_SPARKLINE_COLUMNS));
+}
+
+function downsampleSum(values: readonly number[], bucketDays: number): number[] {
+  const buckets: number[] = [];
+  for (let start = 0; start < values.length; start += bucketDays) {
+    buckets.push(sumBy(values.slice(start, start + bucketDays), identity));
+  }
+  return buckets;
+}
+
+function identity(value: number): number {
+  return value;
+}
+
+function dailyValueOf(day: StatsDailyValue): number {
+  return day.value;
 }
 
 function formatColumnLabel(bucketDays: number): string {
@@ -138,32 +191,39 @@ function metricLabel(row: StatsMetricRow): string {
   return CARD_METRIC_LABELS[row.metric];
 }
 
-function cardTitle(card: StatsCardViewModel): string {
-  return `◆ sonar stats · since ${formatDate(card.startedAtMs)}`;
+function cardTitle(firstSeenMs: number | null): string {
+  return firstSeenMs === null
+    ? '◆ sonar stats'
+    : `◆ sonar stats · since ${formatDate(firstSeenMs)}`;
 }
 
 function formatMetricPrefix(row: StatsMetricRow, layout: CardLayout): string {
   const label = metricLabel(row).padEnd(layout.labelWidth);
   const value = String(row.windowValue).padStart(layout.numberWidth);
-  return `${label}${CARD_COLUMN_GAP}${value}${CARD_COLUMN_GAP}${sparkline(row.series)}`;
+  const series = downsampleSum(row.daily.map(dailyValueOf), layout.bucketDays);
+  return `${label}${CARD_COLUMN_GAP}${value}${CARD_COLUMN_GAP}${sparkline(series)}`;
 }
 
-function allHistoryCardLines(card: StatsCardViewModel, layout: CardLayout): string[] {
+function allHistoryCardLines(model: PopulatedStatsViewModel, layout: CardLayout): string[] {
   return [
-    cardTitle(card),
+    cardTitle(model.firstSeenMs),
     `${ALL_HISTORY_SUBTITLE_INDENT}one column per ${layout.columnLabel}`,
     '',
-    ...card.metrics.map((row) => formatMetricPrefix(row, layout)),
+    ...model.metrics.map((row) => formatMetricPrefix(row, layout)),
   ];
 }
 
-function windowedCardLines(days: number, card: StatsCardViewModel, layout: CardLayout): string[] {
-  const { labelWidth, numberWidth, columnLabel } = layout;
-  const allTimeValues = card.metrics.map((row) => row.allTimeValue.toLocaleString('en-US'));
+function windowedCardLines(
+  days: number,
+  model: PopulatedStatsViewModel,
+  layout: CardLayout,
+): string[] {
+  const { labelWidth, numberWidth, columnsShown, columnLabel } = layout;
+  const { metrics, firstSeenMs } = model;
+  const allTimeValues = metrics.map((row) => row.allTimeValue.toLocaleString('en-US'));
   const [allTimeWidth] = columnFormatting([[ALL_TIME_LABEL, ...allTimeValues]]);
 
   const subtitle = `last ${days} days · one column per ${columnLabel}`;
-  const columnsShown = card.metrics[0].series.length;
   const rowPrefixLength =
     labelWidth + CARD_COLUMN_GAP.length + numberWidth + CARD_COLUMN_GAP.length + columnsShown;
   const subtitlePrefixLength = labelWidth + subtitle.length;
@@ -177,10 +237,10 @@ function windowedCardLines(days: number, card: StatsCardViewModel, layout: CardL
   }
 
   return [
-    cardTitle(card),
+    cardTitle(firstSeenMs),
     `${' '.repeat(labelWidth)}${subtitle}${subtitleGap}${ALL_TIME_LABEL.padStart(allTimeWidth)}`,
     '',
-    ...card.metrics.map((row, index) => metricLine(row, index)),
+    ...metrics.map((row, index) => metricLine(row, index)),
   ];
 }
 

@@ -18,7 +18,12 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import type { StatsStopPoint, StatsTopRule } from '@/core/stats/stats-queries.ts';
+import { UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
+import type {
+  StatsAnalyzerTotal,
+  StatsStopPoint,
+  StatsTopRule,
+} from '@/core/stats/stats-queries.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
@@ -37,8 +42,7 @@ import {
   type StatsStoppedViewModel,
   type StatsTriggersViewModel,
   type StatsViewModel,
-  UNIDENTIFIED_AGENT_LABEL,
-} from './view-model/types.ts';
+} from './view-model.ts';
 
 export function renderTextSummary(viewModel: StatsViewModel, console: Console): void {
   if (!viewModel.hasHistory) {
@@ -46,9 +50,8 @@ export function renderTextSummary(viewModel: StatsViewModel, console: Console): 
     return;
   }
 
-  const { window, card, analyzers, stopped, agents, callerCommands, topRules, triggers } =
-    viewModel;
-  printSummaryCard(window, card, console);
+  const { analyzers, stopped, agents, callerCommands, topRules, triggers } = viewModel;
+  printSummaryCard(viewModel, console);
   if (analyzers) {
     printAnalyzerBreakdownSection(analyzers, console);
   }
@@ -91,24 +94,12 @@ function analyzerDisplayLabel(analyzer: string): string {
 }
 
 function printAnalyzerBreakdownSection(analyzers: StatsAnalyzersViewModel, console: Console): void {
-  const { total: totalRuns, rows } = analyzers;
+  const rows = analyzers.rows.map(toAnalyzerRunsRow);
+  printRunsSection('Analyses run by scanner', analyzers.totalRuns, rows, console);
+}
 
-  const [labelWidth] = columnFormatting([[...rows.map((a) => analyzerDisplayLabel(a.analyzer))]]);
-  const [runsWidth] = columnFormatting([[...rows.map((a) => String(a.runs))]]);
-  const naturalRowEndColumn = 4 + labelWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
-  const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    'Analyses run by scanner',
-    totalRuns,
-    naturalRowEndColumn,
-  );
-
-  console.blank();
-  console.print(headingLine);
-  for (const a of rows) {
-    console.print(
-      `    ${analyzerDisplayLabel(a.analyzer).padEnd(labelWidth)}${rowGap}${String(a.runs).padStart(runsWidth)}`,
-    );
-  }
+function toAnalyzerRunsRow({ analyzer, runs }: StatsAnalyzerTotal): RunsRow {
+  return { label: analyzerDisplayLabel(analyzer), runs };
 }
 
 const STOP_POINT_COPY: Record<StatsStopPoint, { label: string; detail: string }> = {
@@ -146,12 +137,17 @@ const SHARE_BAR_GAP = '  ';
 const NO_AGENT_DISPLAY_LABEL = 'no agent';
 const NO_AGENT_EXPLANATION = 'no agent: run manually, via a script, or by an unrecognized agent';
 
+function isUnidentifiedAgent(agent: string): boolean {
+  return agent === UNIDENTIFIED_AGENT;
+}
+
 function agentDisplayLabel(agent: string): string {
-  return agent === UNIDENTIFIED_AGENT_LABEL ? NO_AGENT_DISPLAY_LABEL : agent;
+  return isUnidentifiedAgent(agent) ? NO_AGENT_DISPLAY_LABEL : agent;
 }
 
 function printAgentBreakdownSection(agents: StatsAgentsViewModel, console: Console): void {
-  const { total: totalFindings, rows, hitPercent, hasUnidentified } = agents;
+  const { total: totalFindings, rows, hitRate } = agents;
+  const hasUnidentified = rows.some((row) => isUnidentifiedAgent(row.agent));
 
   const [agentWidth] = columnFormatting([[...rows.map((agent) => agentDisplayLabel(agent.agent))]]);
   const [issuesWidth] = columnFormatting([[...rows.map((agent) => String(agent.findings))]]);
@@ -181,8 +177,8 @@ function printAgentBreakdownSection(agents: StatsAgentsViewModel, console: Conso
     );
   }
 
-  if (hitPercent !== null) {
-    console.print(`    ${hitPercent}% of all runs surfaced an issue`);
+  if (hitRate !== null) {
+    console.print(`    ${hitRate.hitPercent}% of all runs surfaced an issue`);
   }
 
   if (hasUnidentified) {
@@ -194,22 +190,35 @@ function printCallerCommandSection(
   callerCommands: StatsCallerCommandsViewModel,
   console: Console,
 ): void {
-  const { total: totalRuns, rows } = callerCommands;
+  const rows = callerCommands.rows.map((row) => ({ label: row.command, runs: row.runs }));
+  printRunsSection('Runs by command', callerCommands.total, rows, console);
+}
 
-  const [commandWidth] = columnFormatting([[...rows.map((c) => c.command)]]);
-  const [runsWidth] = columnFormatting([[...rows.map((c) => String(c.runs))]]);
-  const naturalRowEndColumn = 4 + commandWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
+interface RunsRow {
+  label: string;
+  runs: number;
+}
+
+function printRunsSection(
+  heading: string,
+  totalRuns: number,
+  rows: RunsRow[],
+  console: Console,
+): void {
+  const [labelWidth] = columnFormatting([[...rows.map((row) => row.label)]]);
+  const [runsWidth] = columnFormatting([[...rows.map((row) => String(row.runs))]]);
+  const naturalRowEndColumn = 4 + labelWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
   const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    'Runs by command',
+    heading,
     totalRuns,
     naturalRowEndColumn,
   );
 
   console.blank();
   console.print(headingLine);
-  for (const c of rows) {
+  for (const row of rows) {
     console.print(
-      `    ${c.command.padEnd(commandWidth)}${rowGap}${String(c.runs).padStart(runsWidth)}`,
+      `    ${row.label.padEnd(labelWidth)}${rowGap}${String(row.runs).padStart(runsWidth)}`,
     );
   }
 }

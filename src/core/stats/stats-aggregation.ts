@@ -23,6 +23,7 @@ import {
   SECRETS_STOP_POINT_BY_CALLER_COMMAND,
 } from '@/core/config-constants.ts';
 
+import { SCA_ANALYZER } from './stats-constants.ts';
 import type {
   StatsAgentHitRate,
   StatsAllTimeTotals,
@@ -38,6 +39,13 @@ import type {
 } from './stats-summary-types.ts';
 
 export const DAY_MS = 86_400_000;
+
+const STOP_POINT_RANK: Record<StatsStopPoint, number> = {
+  commit: 0,
+  prompt: 1,
+  'file-read': 2,
+  push: 3,
+};
 
 export interface RawRow {
   timestamp_ms: number;
@@ -169,14 +177,16 @@ export function buildWindowFields(rows: readonly ParsedRow[]): WindowDependentFi
   return {
     totalRuns: rows.length,
     totalFindings: sumBy(rows, (r) => r.findingsCount),
-    analyzers: [...groupCounts(rows, (r) => r.analyzer)].map(([analyzer, group]) => ({
-      analyzer,
-      runs: group.length,
-      findings: sumBy(group, (r) => r.findingsCount),
-    })),
+    analyzers: [...groupCounts(rows, (r) => r.analyzer)]
+      .map(([analyzer, group]) => ({
+        analyzer,
+        runs: group.length,
+        findings: sumBy(group, (r) => r.findingsCount),
+      }))
+      .sort(byRunsDescending),
     callerCommandBreakdown: [...groupCounts(rows, (r) => r.callerCommand)]
       .map(([command, group]) => ({ command, runs: group.length }))
-      .sort((a, b) => b.runs - a.runs),
+      .sort(byRunsDescending),
     triggers: [...groupCounts(rows, (r) => r.runTrigger)].map(([trigger, group]) => ({
       trigger,
       runs: group.length,
@@ -193,11 +203,12 @@ export function buildAllTimeFields(
     totalFindings: allTime.totalFindings,
     analyzers: aggregates
       .filter((a) => a.dimension === 'analyzer')
-      .map((a) => ({ analyzer: a.key, runs: a.runs, findings: a.findings })),
+      .map((a) => ({ analyzer: a.key, runs: a.runs, findings: a.findings }))
+      .sort(byRunsDescending),
     callerCommandBreakdown: aggregates
       .filter((a) => a.dimension === 'caller_command')
       .map((a) => ({ command: a.key, runs: a.runs }))
-      .sort((a, b) => b.runs - a.runs),
+      .sort(byRunsDescending),
     triggers: aggregates
       .filter((a) => a.dimension === 'trigger')
       .map((a) => ({ trigger: a.key, runs: a.runs })),
@@ -206,10 +217,12 @@ export function buildAllTimeFields(
 
 export function windowStopped(rows: readonly ParsedRow[]): StatsStoppedBreakdown[] {
   const blocked = rows.filter((r) => r.isSecretsBlocked && r.stopPoint);
-  return [...groupCounts(blocked, (r) => r.stopPoint as string)].map(([point, group]) => ({
-    point: point as StatsStopPoint,
-    count: group.length,
-  }));
+  return [...groupCounts(blocked, (r) => r.stopPoint as string)]
+    .map(([point, group]) => ({
+      point: point as StatsStopPoint,
+      count: group.length,
+    }))
+    .sort(byStopPointRank);
 }
 
 export function windowAgentHitRate(rows: readonly ParsedRow[]): StatsAgentHitRate | null {
@@ -335,7 +348,7 @@ export function windowDailyDependencyRisks(
   startDayEpoch: number,
   endDayEpoch: number,
 ): StatsDailyCount[] {
-  const sca = rows.filter((r) => r.analyzer === 'sca-scanner-cli');
+  const sca = rows.filter((r) => r.analyzer === SCA_ANALYZER);
   const grouped = [...groupCounts(sca, (r) => String(r.dayEpoch))].map(([, group]) => ({
     dayEpoch: group[0].dayEpoch,
     count: sumBy(group, (r) => r.findingsCount),
@@ -353,4 +366,12 @@ export function resolveSinceMs(since: StatsSinceChoice): number {
   }
   const todayStartMs = Math.floor(Date.now() / DAY_MS) * DAY_MS;
   return todayStartMs - (resolveSinceDays(since) - 1) * DAY_MS;
+}
+
+function byStopPointRank(a: StatsStoppedBreakdown, b: StatsStoppedBreakdown): number {
+  return STOP_POINT_RANK[a.point] - STOP_POINT_RANK[b.point];
+}
+
+function byRunsDescending<T extends { runs: number }>(a: T, b: T): number {
+  return b.runs - a.runs;
 }

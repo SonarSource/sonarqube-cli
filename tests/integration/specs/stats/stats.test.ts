@@ -20,6 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import type { PopulatedStatsViewModel, StatsMetricRow } from '@/commands/stats/view-model.ts';
 import { ALPHA_ENV_VAR } from '@/core/commands/stage.ts';
 import { ENV_DO_NOT_TRACK } from '@/core/config-constants.ts';
 
@@ -36,41 +37,26 @@ const VALID_TOKEN = 'fake-token';
 const FAKE_SERVER = 'http://localhost:19999';
 const EXIT_CODE_SECRETS_FOUND = 51;
 
-interface StatsJsonMetric {
-  metric: string;
-  windowValue: number;
-  allTimeValue: number;
-  series: number[];
-}
-
-interface StatsJson {
-  hasHistory: boolean;
-  window: unknown;
-  entitlement: unknown;
-  card: { metrics: StatsJsonMetric[] };
-  analyzers: unknown;
-}
-
 const STATS_JSON_KEYS = [
   'analyzers',
   'agents',
   'callerCommands',
-  'card',
   'entitlement',
+  'firstSeenMs',
   'hasHistory',
+  'metrics',
   'stopped',
   'topRules',
   'triggers',
   'window',
-];
-const STATS_JSON_CARD_KEYS = ['bucketDays', 'metrics', 'startedAtMs', 'unavailable'];
+] as const satisfies readonly (keyof PopulatedStatsViewModel)[];
 
-function parseStatsJson(stdout: string): StatsJson {
-  return JSON.parse(stdout) as StatsJson;
+function parseStatsJson(stdout: string): PopulatedStatsViewModel {
+  return JSON.parse(stdout) as PopulatedStatsViewModel;
 }
 
-function runsMetric(json: StatsJson): StatsJsonMetric | undefined {
-  return json.card.metrics.find((row) => row.metric === 'runs');
+function runsMetric(json: PopulatedStatsViewModel): StatsMetricRow | undefined {
+  return json.metrics.find((row) => row.metric === 'runs');
 }
 
 describe('sonar stats', () => {
@@ -149,15 +135,19 @@ describe('sonar stats', () => {
         metric: 'runs',
         windowValue: 1,
         allTimeValue: 1,
-        series: expect.any(Array),
+        daily: expect.any(Array),
       });
-      expect(json.analyzers).toEqual({ total: 1, rows: [{ analyzer: 'sonar-secrets', runs: 1 }] });
+      expect(json.analyzers).toEqual({
+        totalRuns: 1,
+        totalFindings: 1,
+        rows: [{ analyzer: 'sonar-secrets', runs: 1, findings: 1 }],
+      });
     },
     { timeout: 30000 },
   );
 
   it(
-    '--json exposes exactly the documented top-level and card fields',
+    '--json exposes exactly the documented top-level fields',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -171,7 +161,6 @@ describe('sonar stats', () => {
       expect(result.exitCode).toBe(0);
       const json = parseStatsJson(result.stdout);
       expect(Object.keys(json).sort()).toEqual([...STATS_JSON_KEYS].sort());
-      expect(Object.keys(json.card).sort()).toEqual([...STATS_JSON_CARD_KEYS].sort());
     },
     { timeout: 30000 },
   );
@@ -195,7 +184,7 @@ describe('sonar stats', () => {
         metric: 'runs',
         windowValue: 1,
         allTimeValue: 1,
-        series: expect.any(Array),
+        daily: expect.any(Array),
       });
     },
     { timeout: 30000 },
@@ -224,7 +213,7 @@ describe('sonar stats', () => {
         metric: 'runs',
         windowValue: 0,
         allTimeValue: 1,
-        series: expect.any(Array),
+        daily: expect.any(Array),
       });
       expect(json.entitlement).not.toBeNull();
     },
@@ -276,7 +265,7 @@ describe('sonar stats', () => {
 
       const jsonResult = await harness.run('stats --json');
       expect(jsonResult.exitCode).toBe(0);
-      const json = JSON.parse(jsonResult.stdout) as { entitlement: { sca: string } };
+      const json = parseStatsJson(jsonResult.stdout);
       expect(json.entitlement.sca).toBe('not_enabled');
     },
     { timeout: 30000 },
@@ -296,7 +285,7 @@ describe('sonar stats', () => {
 
       const result = await harness.run('stats --json');
       expect(result.exitCode).toBe(0);
-      const json = JSON.parse(result.stdout) as { entitlement: { vortex: string; sca: string } };
+      const json = parseStatsJson(result.stdout);
       expect(json.entitlement.vortex).toBe('not_applicable');
       expect(json.entitlement.sca).toBe('not_applicable');
     },
@@ -350,7 +339,7 @@ describe('sonar stats', () => {
         metric: 'runs',
         windowValue: expectedRuns,
         allTimeValue: 1,
-        series: expect.any(Array),
+        daily: expect.any(Array),
       });
     },
     { timeout: 30000 },

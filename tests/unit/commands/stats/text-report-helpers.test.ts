@@ -26,8 +26,10 @@ import {
   printSummaryCard,
   sparkline,
 } from '@/commands/stats/text-report-helpers.ts';
-import { buildStatsViewModel } from '@/commands/stats/view-model/build.ts';
-import type { PopulatedStatsViewModel } from '@/commands/stats/view-model/types.ts';
+import {
+  buildPopulatedStatsViewModel,
+  type PopulatedStatsViewModel,
+} from '@/commands/stats/view-model.ts';
 import type { StatsSummary } from '@/core/stats/stats-queries.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 
@@ -70,7 +72,7 @@ const ENTITLED = { vortex: 'enabled', sca: 'enabled' } as const;
 
 function renderCard(model: PopulatedStatsViewModel): FakeConsole {
   const console = new FakeConsole();
-  printSummaryCard(model.window, model.card, console);
+  printSummaryCard(model, console);
   return console;
 }
 
@@ -95,22 +97,37 @@ describe('stats rendering helpers', () => {
     });
   });
   it.each(['7d', '14d', '30d', 'all'] as const)('preserves the %s summary card', (since) => {
-    const console = renderCard(buildStatsViewModel(summary, since, ENTITLED));
+    const console = renderCard(buildPopulatedStatsViewModel(summary, since, ENTITLED));
     expect(console.calls).toMatchSnapshot();
   });
+  it.each(['30d', 'all'] as const)(
+    'omits the since date from the %s title when the first-seen date is unknown',
+    (since) => {
+      const model = {
+        ...buildPopulatedStatsViewModel(summary, since, ENTITLED),
+        firstSeenMs: null,
+      };
+
+      const [lines] = renderCard(model).calls[0].args as [string[]];
+
+      expect(lines[0]).toBe('◆ sonar stats');
+    },
+  );
   it('keeps unavailable-service placeholders and the learn-more line', () => {
     const console = renderCard(
-      buildStatsViewModel(summary, '30d', { vortex: 'not_entitled', sca: 'not_enabled' }),
+      buildPopulatedStatsViewModel(summary, '30d', { vortex: 'not_entitled', sca: 'not_enabled' }),
     );
     expect(console.calls).toMatchSnapshot();
   });
   it('sums long daily series into at most thirty columns', () => {
-    const daily = Array.from({ length: 31 }, (_, index) => ({
-      dayEpoch: 20454 + index,
-      runs: 1,
-      findings: 0,
-    }));
-    const console = renderCard(buildStatsViewModel({ ...summary, daily }, 'all', ENTITLED));
+    const dayEpochs = Array.from({ length: 31 }, (_, index) => 20454 + index);
+    const longSummary: StatsSummary = {
+      ...summary,
+      daily: dayEpochs.map((dayEpoch) => ({ dayEpoch, runs: 1, findings: 0 })),
+      dailySecretsBlocked: dayEpochs.map((dayEpoch) => ({ dayEpoch, count: 0 })),
+      dailyDependencyRisks: dayEpochs.map((dayEpoch) => ({ dayEpoch, count: 0 })),
+    };
+    const console = renderCard(buildPopulatedStatsViewModel(longSummary, 'all', ENTITLED));
     expect(console.calls).toMatchSnapshot();
   });
 });

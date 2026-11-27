@@ -21,6 +21,7 @@
 import { StatsFact, type TelemetryFact } from '@/core/commands/invocation-context.ts';
 import { detectCallerAgent } from '@/core/host/environment/agent-detector.ts';
 
+import { HOOKS_TRIGGER, MANUAL_TRIGGER, UNIDENTIFIED_AGENT } from './stats-constants.ts';
 import type { StatsAnalyzer, StatsTrigger } from './store.ts';
 import { recordStatsEvent } from './store.ts';
 
@@ -57,7 +58,7 @@ const MANUAL_CALLER_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 
 function resolveTrigger(callerCommand: string): StatsTrigger {
-  return MANUAL_CALLER_COMMANDS.has(callerCommand) ? 'manual' : 'hooks';
+  return MANUAL_CALLER_COMMANDS.has(callerCommand) ? MANUAL_TRIGGER : HOOKS_TRIGGER;
 }
 
 export function commitStatsFacts(facts: readonly StatsFact[]): void {
@@ -67,7 +68,7 @@ export function commitStatsFacts(facts: readonly StatsFact[]): void {
       {
         callerCommand: envelope.caller_command,
         exitCode: envelope.exit_code,
-        callerAgent: detectCallerAgent() ?? 'unidentified',
+        callerAgent: detectCallerAgent() ?? UNIDENTIFIED_AGENT,
         runTrigger: resolveTrigger(envelope.caller_command),
         durationMs: envelope.scan_duration_ms,
       },
