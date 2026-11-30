@@ -215,7 +215,7 @@ function noProjectForRoot(
   };
 }
 
-/** Binding needs SonarQube Cloud and a GitHub, Azure DevOps, or GitLab.com remote. */
+/** Binding needs SonarQube Cloud and a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud remote. */
 function canBind({ remote }: MonorepoRoot, { auth }: DetectDeps): boolean {
   return auth.connectionType === 'cloud' && !!remote && remoteRepositorySlug(remote) !== null;
 }
