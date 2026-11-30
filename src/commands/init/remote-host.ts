@@ -40,7 +40,9 @@ function isAzureHost(host: string): boolean {
 }
 
 function isBindableHost(host: string): boolean {
-  return host === GITHUB_HOST || GITLAB_HOSTS.has(host) || isAzureHost(host);
+  return (
+    host === GITHUB_HOST || GITLAB_HOSTS.has(host) || host === BITBUCKET_HOST || isAzureHost(host)
+  );
 }
 
 /** Whether init recognizes the remote for binding. Self-hosted instances are not recognized. */
@@ -64,7 +66,8 @@ export function classifyRemoteHost(remote: string | undefined): InitRemoteHost |
 
 /**
  * The repository slug `sonar import --repo` expects: `owner/repo` on GitHub, `project/repo` on
- * Azure DevOps, and the full namespace/repository path on GitLab.com. Null for unsupported remotes.
+ * Azure DevOps, `workspace/repo` on Bitbucket Cloud, and the full namespace/repository path on
+ * GitLab.com. Null for unsupported remotes.
  */
 export function remoteRepositorySlug(remote: string): string | null {
   const parsed = parseGitRemote(remote);
@@ -79,6 +82,9 @@ export function remoteRepositorySlug(remote: string): string | null {
       return null;
     }
     return `${match[1]}/${match[2]}`;
+  }
+  if (host === BITBUCKET_HOST && !/^\/[^/]+\/[^/]+$/.test(path)) {
+    return null;
   }
   const parts = path.split('/').filter(Boolean);
   const validPath = GITLAB_HOSTS.has(host) ? parts.length >= 2 : parts.length === 2;
