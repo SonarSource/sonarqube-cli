@@ -515,7 +515,7 @@ async function resolveReposBySlug(
   allowImported: boolean,
 ): Promise<ResolvedRepo[]> {
   const { almKey, onlyPrivateProjects } = source;
-  const matches = await findReposBySlugs(source.fetchPage, slugs);
+  const matches = await findReposBySlugs(source.fetchPage, slugs, almKey);
 
   const notFound = slugs.filter((slug) => !matches.has(slug));
   if (notFound.length > 0) {
@@ -621,15 +621,25 @@ async function resolveStreamingImport(
 async function findReposBySlugs(
   fetchPage: FetchPage,
   slugs: string[],
+  almKey: string | undefined,
 ): Promise<Map<string, DopRepository>> {
   const remaining = new Set(slugs);
   const found = new Map<string, DopRepository>();
 
   for await (const { repositories } of iterateRepoPages(fetchPage)) {
     for (const repo of repositories) {
-      if (remaining.has(repo.slug)) {
-        found.set(repo.slug, repo);
-        remaining.delete(repo.slug);
+      const matchingSlugs = [...remaining].filter((slug) => {
+        // Cloud scopes this listing to the linked workspace but returns repository-only slugs.
+        const matchesBitbucketSlug =
+          almKey === 'bitbucket' &&
+          !repo.slug.includes('/') &&
+          /^[^/]+\/[^/]+$/.test(slug) &&
+          slug.split('/')[1] === repo.slug;
+        return slug === repo.slug || matchesBitbucketSlug;
+      });
+      for (const slug of matchingSlugs) {
+        found.set(slug, repo);
+        remaining.delete(slug);
       }
     }
     if (remaining.size === 0) break;

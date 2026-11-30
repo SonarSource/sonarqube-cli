@@ -518,6 +518,54 @@ describe('sonar import', () => {
       { timeout: 15000 },
     );
 
+    it.each([
+      ['bitbucket', 'workspace/repository', true],
+      ['bitbucket', 'repository', true],
+      ['bitbucket', 'workspace/subgroup/repository', false],
+      ['github', 'workspace/repository', false],
+      ['gitlab', 'workspace/repository', false],
+      ['microsoft', 'workspace/repository', false],
+    ])(
+      'matches repository-only API slugs for %s request %s (matches: %s)',
+      async (almKey, slug, matches) => {
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            {
+              key: 'my-org',
+              name: 'My Organization',
+              alm: { key: almKey },
+              actions: ADMIN_ACTIONS,
+            },
+          ])
+          .withDopRepositories('my-org', [
+            { id: '{repo-uuid}', name: 'repository', slug: 'repository' },
+          ])
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run(`import --non-interactive --repo ${slug}`, {
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+        });
+
+        expect(result.exitCode).toBe(matches ? 0 : 1);
+        const provisions = server
+          .getRecordedRequests()
+          .filter((request) => request.path === '/api/alm_integration/provision_projects');
+        expect(provisions).toHaveLength(matches ? 1 : 0);
+        if (matches) {
+          expect(new URLSearchParams(provisions[0].body ?? '').get('installationKeys')).toBe(
+            '{repo-uuid}',
+          );
+        } else {
+          expect(result.stdout + result.stderr).toContain('not found');
+        }
+      },
+      { timeout: 15000 },
+    );
+
     it(
       'paginates --repo resolution until every slug is found, across multiple server pages',
       async () => {

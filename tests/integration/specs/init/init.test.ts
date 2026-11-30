@@ -1379,8 +1379,6 @@ describe('sonar init', () => {
   });
 
   describe('Bitbucket Cloud binding', () => {
-    const SLUG = 'workspace/repository';
-
     function provisionRequests(server: FakeSonarQubeServer) {
       return server
         .getRecordedRequests()
@@ -1388,24 +1386,24 @@ describe('sonar init', () => {
     }
 
     it.each([
-      ['https://bitbucket.org/example/repository.git', 'example/repository'],
-      ['git@bitbucket.org:workspace/repository.git', SLUG],
-      ['ssh://git@bitbucket.org/workspace/repository.git', SLUG],
-      ['https://bitbucket.org/workspace/repository.git', SLUG],
-      ['git@ssh.bitbucket.org:workspace/repository.git', SLUG],
-      ['git@altssh.bitbucket.org:workspace/repository.git', SLUG],
-      ['ssh://git@ssh.bitbucket.org/workspace/repository.git', SLUG],
-      ['ssh://git@altssh.bitbucket.org:443/workspace/repository.git', SLUG],
+      'https://bitbucket.org/example/repository.git',
+      'git@bitbucket.org:workspace/repository.git',
+      'ssh://git@bitbucket.org/workspace/repository.git',
+      'https://bitbucket.org/workspace/repository.git',
+      'git@ssh.bitbucket.org:workspace/repository.git',
+      'git@altssh.bitbucket.org:workspace/repository.git',
+      'ssh://git@ssh.bitbucket.org/workspace/repository.git',
+      'ssh://git@altssh.bitbucket.org:443/workspace/repository.git',
     ])(
       'binds %s using the repository ID and saves its mapping',
-      async (remote, slug) => {
+      async (remote) => {
         const server = await newCloudServer()
           .withOrganizations([
             { key: ORG, name: ORG, alm: { key: 'bitbucket' }, actions: { admin: true } },
           ])
           .withDopRepositories(ORG, [
             { id: 'wrong-repo', name: 'repository', slug: 'other/subgroup/repository' },
-            { id: '{bitbucket-repo-uuid}', name: 'repository', slug },
+            { id: '{bitbucket-repo-uuid}', name: 'repository', slug: 'repository' },
           ])
           .start();
         harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
@@ -1441,7 +1439,7 @@ describe('sonar init', () => {
         const server = await newCloudServer()
           .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
           .withDopRepositories(ORG, [
-            { id: '{bitbucket-repo-uuid}', name: 'repository', slug: SLUG },
+            { id: '{bitbucket-repo-uuid}', name: 'repository', slug: 'repository' },
           ])
           .withOrganizationBindingAppearingAfter(ORG, 'bitbucket', 1)
           .start();
