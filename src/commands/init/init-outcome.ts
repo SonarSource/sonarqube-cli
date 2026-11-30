@@ -56,7 +56,7 @@ export type InitPath =
       path: 'bound-new';
       projectRoot: string;
       remote: string;
-      /** What `sonar import --repo` expects for the remote: `owner/repo`, or `project/repo` on Azure DevOps. */
+      /** What `sonar import --repo` expects for the remote: `owner/repo` on GitHub, `project/repo` on Azure DevOps, or the full GitLab.com namespace/repo. */
       repositorySlug: string;
       /** Cloud reuses its preflight organization; Server binding does not need one. */
       organization?: ResolvedOrg;
