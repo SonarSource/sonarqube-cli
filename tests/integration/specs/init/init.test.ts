@@ -900,8 +900,10 @@ describe('sonar init', () => {
         const [event] = readInitExecutedEvents(harness.sonarUserHome.path);
         expect(event.event_payload).toMatchObject({
           steps: expect.arrayContaining(['login:success', 'create_org:failed']),
+          // The chosen organization has no project for this directory, which ends the run.
+          stopped_at: 'link',
+          failure_reason: 'no_project_available',
         });
-        expect(event.event_payload.stopped_at).toBeNull();
         expect(result.stderr).toContain(
           'Organization creation is not available for this account. Choose one of your organizations instead.',
         );
