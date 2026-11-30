@@ -1274,6 +1274,8 @@ describe('sonar init', () => {
       ['https://gitlab.com/example/repository.git', 'example/repository'],
       ['git@gitlab.com:group/subgroup/repository.git', SLUG],
       ['ssh://git@gitlab.com/group/subgroup/repository.git', SLUG],
+      ['git@altssh.gitlab.com:group/subgroup/repository.git', SLUG],
+      ['ssh://git@altssh.gitlab.com:443/group/subgroup/repository.git', SLUG],
       ['https://gitlab.com/group/subgroup/repository.git', SLUG],
     ])(
       'binds %s using the repository ID and saves its mapping',

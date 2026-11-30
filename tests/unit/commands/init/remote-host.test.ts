@@ -63,6 +63,9 @@ describe('classifyRemoteHost', () => {
     ['git@github.com:example/repository.git', 'github'],
     ['https://gitlab.com/example/repository.git', 'gitlab'],
     ['git@gitlab.com:example/repository.git', 'gitlab'],
+    ['git@altssh.gitlab.com:group/subgroup/repository.git', 'gitlab'],
+    ['ssh://git@ALTSSH.GitLab.com:443/group/subgroup/repository.git', 'gitlab'],
+    ['ssh://git@altssh.gitlab.com.example.com:443/group/repository.git', 'other'],
     ['https://dev.azure.com/org/project/_git/repository', 'azure_devops'],
     ['git@ssh.dev.azure.com:v3/org/project/repository', 'azure_devops'],
     ['https://org.visualstudio.com/project/_git/repository', 'azure_devops'],
@@ -95,6 +98,8 @@ describe('isBindableRemote', () => {
     'git@gitlab.com:group/subgroup/repository.git',
     'gitlab.com:example/repository.git',
     'ssh://git@gitlab.com/group/subgroup/repository.git',
+    'git@altssh.gitlab.com:group/subgroup/repository.git',
+    'ssh://git@altssh.gitlab.com:443/group/subgroup/repository.git',
   ])('accepts %s', (remote) => {
     expect(isBindableRemote(remote)).toBe(true);
   });
@@ -103,6 +108,7 @@ describe('isBindableRemote', () => {
     'git@bitbucket.org:example/repository.git',
     'https://gitlab.example.com/example/repository.git',
     'https://gitlab.com.example.com/example/repository.git',
+    'ssh://git@altssh.gitlab.com.example.com:443/group/repository.git',
     'https://github.example.com/example/repository.git',
     'https://evilvisualstudio.com/project/_git/repository',
     '/local/path/to/repository',
@@ -139,6 +145,10 @@ describe('remoteRepositorySlug', () => {
       'group/subgroup/deeper/repository',
     ],
     ['https://GitLab.com/group/subgroup/repository.git', 'group/subgroup/repository'],
+    ['git@altssh.gitlab.com:group/subgroup/repository.git', 'group/subgroup/repository'],
+    ['ssh://git@altssh.gitlab.com:443/group/subgroup/repository.git', 'group/subgroup/repository'],
+    ['ssh://git@altssh.gitlab.com:443/repository.git', null],
+    ['ssh://git@altssh.gitlab.com.example.com:443/group/repository.git', null],
     ['https://gitlab.com/example', null],
     ['https://gitlab.example.com/example/repository.git', null],
     ['https://gitlab.com.example.com/example/repository.git', null],

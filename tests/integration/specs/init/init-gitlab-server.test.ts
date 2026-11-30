@@ -115,6 +115,8 @@ describe('sonar init: GitLab.com on Server', () => {
     ['https://gitlab.com/group/subgroup/repository.git', SLUG],
     ['git@gitlab.com:group/subgroup/repository.git', SLUG],
     ['ssh://git@gitlab.com/group/subgroup/repository.git', SLUG],
+    ['git@altssh.gitlab.com:group/subgroup/repository.git', SLUG],
+    ['ssh://git@altssh.gitlab.com:443/group/subgroup/repository.git', SLUG],
   ])(
     'binds %s through the selected integration and repository ID',
     async (remote, slug) => {
