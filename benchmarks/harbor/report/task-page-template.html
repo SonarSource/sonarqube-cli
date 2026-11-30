@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Harbor benchmark - tasks</title>
 <style>
-:root{color-scheme:light;--page:#fafaf8;--ink:#111;--ink-2:#6b6a66;--line:#e6e5e0;--wash:rgba(11,11,11,.05);--blue:#2a78d6;--select-wash:#dbe8f8;--code:#f1f1ee;--ok:#1d7a3a;--ok-wash:#e3f2e6}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f0f0f;--ink:#f0efec;--ink-2:#9a9992;--line:#2a2a28;--wash:rgba(255,255,255,.06);--blue:#3987e5;--select-wash:#1d3556;--code:#1b1b1a;--ok:#5fc27a;--ok-wash:#16301d}}
+:root{color-scheme:light;--page:#fafaf8;--ink:#111;--ink-2:#6b6a66;--line:#e6e5e0;--wash:rgba(11,11,11,.05);--blue:#2a78d6;--select-bg:#184f95;--select-wash:#dbe8f8;--code:#f1f1ee;--ok:#1d7a3a;--ok-wash:#e3f2e6}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f0f0f;--ink:#f0efec;--ink-2:#9a9992;--line:#2a2a28;--wash:rgba(255,255,255,.06);--blue:#3987e5;--select-bg:#2a78d6;--select-wash:#1d3556;--code:#1b1b1a;--ok:#5fc27a;--ok-wash:#16301d}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
 .top{display:flex;gap:28px;align-items:baseline;padding:18px 40px;border-bottom:1px solid var(--line)}
-.top b{font-size:16px}.top a{color:var(--ink-2);font-size:16px;text-decoration:none}.top a.here{color:var(--ink)}
+.top b{font-size:16px}.top a{color:var(--ink-2);font-size:16px;text-decoration:none;padding-bottom:4px;border-bottom:3px solid transparent}.top a.here{color:var(--ink);border-bottom-color:var(--select-bg)}
 .layout{display:grid;grid-template-columns:280px minmax(0,1fr)}
 aside{border-right:1px solid var(--line);padding:28px 18px;align-self:start}
 #nav summary{list-style:none;margin:0 0 10px 6px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);pointer-events:none}

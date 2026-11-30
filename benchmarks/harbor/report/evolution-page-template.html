@@ -21,8 +21,8 @@
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 .top { display: flex; gap: 28px; align-items: baseline; padding: 18px 40px; border-bottom: 1px solid var(--line); }
 .top b { font-size: 16px; }
-.top a { color: var(--ink-2); text-decoration: none; }
-.top a.here { color: var(--ink); }
+.top a { color: var(--ink-2); text-decoration: none; padding-bottom: 4px; border-bottom: 3px solid transparent; }
+.top a.here { color: var(--ink); border-bottom-color: var(--select-bg); }
 .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: calc(100vh - 58px); }
 aside { border-right: 1px solid var(--line); padding: 28px 18px 40px; display: grid; gap: 30px; align-content: start; align-self: start; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
 aside h2 { margin: 0 0 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
