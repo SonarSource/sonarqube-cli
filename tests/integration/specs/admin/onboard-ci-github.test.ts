@@ -275,18 +275,6 @@ describe('GitHub bulk CI onboarding', () => {
     expect(console.findCall('outro', 'Would open 1 PRs · skip 1 · fail 0')).toBeDefined();
   });
 
-  it.each(['main', 'pr'] as const)('records the %s trigger mode', async (triggerOn) => {
-    const { run, telemetryEvents } = await setup();
-
-    await run({ ...OPTIONS, triggerOn });
-
-    expect(telemetryEvents[0].payload).toMatchObject({
-      workflow_mode: 'generated',
-      trigger_mode: triggerOn,
-      selected_count: 1,
-    });
-  });
-
   it('selects repositories by short or full name, ignoring duplicates and comments', async () => {
     const { run, github, telemetryEvents } = await setup([
       { name: 'first' },
@@ -431,40 +419,52 @@ describe('GitHub bulk CI onboarding', () => {
     ).toBe(true);
   });
 
-  it('requires Provision Projects before prompting for a GitHub token', async () => {
-    const server = await harness
-      .newFakeServer()
-      .withAuthToken('server-token')
-      .withProvisionProjectsPermission(false)
-      .start();
-    harness.withAuth(server.baseUrl(), 'server-token');
+  it.each([
+    ['', 'generated', 'both'],
+    ['--trigger-on main', 'generated', 'main'],
+    ['--trigger-on pr', 'generated', 'pr'],
+    ['--workflow-template workflow.yml', 'template', 'template'],
+  ])(
+    'requires Provision Projects before prompting for a GitHub token (%s)',
+    async (flags, workflowMode, triggerMode) => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken('server-token')
+        .withProvisionProjectsPermission(false)
+        .start();
+      harness.withAuth(server.baseUrl(), 'server-token');
+      harness.cwd.writeFile('workflow.yml', TEMPLATE);
 
-    harness.state().withTelemetryEnabled();
-    const result = await harness.run(`admin onboard-ci github --org ${ORG}`, {
-      extraEnv: { GITHUB_TOKEN: '', SONARQUBE_CLI_MOCK_TTY: '1' },
-    });
+      harness.state().withTelemetryEnabled();
+      const result = await harness.run(`admin onboard-ci github --org ${ORG} ${flags}`, {
+        extraEnv: { GITHUB_TOKEN: '', SONARQUBE_CLI_MOCK_TTY: '1' },
+      });
 
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('Provision Projects');
-    const events = readTelemetryEvents(harness.sonarUserHome.path, 'Analytics.Cli.CliCiOnboarding');
-    expect(events).toHaveLength(1);
-    expect(events[0].event_payload).toMatchObject({
-      platform: 'GitHub',
-      workflow_mode: 'generated',
-      trigger_mode: 'both',
-      selected_count: null,
-      created_count: 0,
-      failed_count: 0,
-    });
-    await harness.run(`admin onboard-ci github --org ${ORG} --dry-run`);
-    expect(
-      readTelemetryEvents(harness.sonarUserHome.path, 'Analytics.Cli.CliCiOnboarding'),
-    ).toHaveLength(1);
-    expect(result.stdout).not.toContain('GitHub personal access token');
-    expect(
-      server.getRecordedRequests().some((request) => request.path.includes('dop-translation')),
-    ).toBe(false);
-  });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain('Provision Projects');
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].event_payload).toMatchObject({
+        platform: 'GitHub',
+        workflow_mode: workflowMode,
+        trigger_mode: triggerMode,
+        selected_count: null,
+        created_count: 0,
+        failed_count: 0,
+      });
+      await harness.run(`admin onboard-ci github --org ${ORG} ${flags} --dry-run`);
+      expect(
+        readTelemetryEvents(harness.sonarUserHome.path, 'Analytics.Cli.CliCiOnboarding'),
+      ).toHaveLength(1);
+      expect(result.stdout).not.toContain('GitHub personal access token');
+      expect(
+        server.getRecordedRequests().some((request) => request.path.includes('dop-translation')),
+      ).toBe(false);
+    },
+  );
 
   it('does not queue onboarding telemetry when telemetry is disabled', async () => {
     const { server } = await setup();
