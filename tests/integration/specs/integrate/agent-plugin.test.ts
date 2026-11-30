@@ -1,0 +1,224 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { delimiter, join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { TestHarness } from '../../harness';
+import { IS_WINDOWS } from '../../harness/platform.ts';
+import { installRecordingStub, type StubResponse } from '../../harness/recording-stub.ts';
+
+const AGENTS = [
+  {
+    agent: 'claude',
+    binary: 'claude',
+    empty: '[]',
+    installed: '[{"id":"sonarqube@other-marketplace","scope":"user","enabled":false}]',
+    commands: [['plugin', 'install', 'sonarqube@claude-plugins-official', '--scope', 'user']],
+  },
+  {
+    agent: 'codex',
+    binary: 'codex',
+    empty: '{"installed":[],"available":[{"name":"sonarqube"}]}',
+    installed: '{"installed":[{"pluginId":"sonarqube@sonar"}]}',
+    commands: [
+      ['plugin', 'marketplace', 'add', 'SonarSource/sonarqube-agent-plugins'],
+      ['plugin', 'add', 'sonarqube@sonar'],
+    ],
+  },
+  {
+    agent: 'copilot',
+    binary: 'copilot',
+    empty: '[]',
+    installed: '[{"name":"sonarqube","enabled":false}]',
+    commands: [['plugin', 'install', 'SonarSource/sonarqube-agent-plugins']],
+  },
+  {
+    agent: 'antigravity',
+    binary: 'agy',
+    empty: '[]',
+    installed: '[{"name":"sonarqube"}]',
+    commands: [['plugin', 'install', 'https://github.com/SonarSource/sonarqube-agent-plugins']],
+  },
+  {
+    agent: 'devin',
+    binary: 'devin',
+    empty: 'No plugins installed.',
+    installed: 'sonarqube 3.0.0',
+    commands: [['plugins', 'install', '--local', '--yes', 'SonarSource/sonarqube-agent-plugins']],
+  },
+  {
+    agent: 'pi',
+    binary: 'pi',
+    empty: 'No packages installed.',
+    installed: 'User packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins@v3.0.0',
+    commands: [['install', 'git:github.com/SonarSource/sonarqube-agent-plugins']],
+  },
+];
+
+describe('agent plugin installation', () => {
+  let harness: TestHarness;
+  let binDir: string;
+  let invocationFile: string;
+
+  beforeEach(async () => {
+    harness = await TestHarness.create();
+    harness.state().withSecretsBinaryInstalled();
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    binDir = harness.userHome.dir('bin').path;
+    invocationFile = harness.cliHome.file('plugin-invocations.jsonl').path;
+    harness.withExtraEnv({ PATH: [binDir, process.env.PATH].join(delimiter) });
+  });
+
+  afterEach(async () => {
+    await harness.dispose();
+  });
+
+  function stub(binary: string, sequence: readonly StubResponse[]): void {
+    installRecordingStub(join(binDir, IS_WINDOWS ? `${binary}.exe` : binary), {
+      invocationsFile: invocationFile,
+      sequence: [...sequence],
+    });
+  }
+
+  function invocations(): string[][] {
+    const file = harness.cliHome.file('plugin-invocations.jsonl');
+    return file.exists()
+      ? file
+          .asText()
+          .trim()
+          .split('\n')
+          .map((line) => (JSON.parse(line) as { argv: string[] }).argv)
+      : [];
+  }
+
+  for (const { agent, binary, empty, installed, commands } of AGENTS) {
+    it(`${agent} installs and verifies its missing plugin`, async () => {
+      stub(binary, [
+        { stdout: empty },
+        ...(agent === 'codex' ? [{ stdout: '{"marketplaces":[]}' }] : []),
+        ...commands.map(() => ({})),
+        { stdout: installed },
+      ]);
+      const result = await harness.run(`integrate ${agent} --non-interactive`);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('SonarQube plugin installed.');
+      expect(invocations().slice(agent === 'codex' ? 2 : 1, -1)).toEqual(commands);
+      expect(invocations().at(-1)).toEqual(invocations()[0]);
+      const mcp = harness.userHome.file(agent === 'codex' ? '.codex/config.toml' : '.unused');
+      if (agent === 'codex') {
+        expect(mcp.asText().match(/\[mcp_servers\.sonarqube\]/g)).toHaveLength(1);
+      }
+    }, 30000);
+
+    it(`${agent} leaves an existing plugin alone`, async () => {
+      stub(binary, [{ stdout: installed }]);
+      const result = await harness.run(`integrate ${agent} --non-interactive`);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('SonarQube plugin is already installed.');
+      expect(invocations()).toHaveLength(1);
+    }, 30000);
+  }
+
+  it('reuses an existing Codex marketplace', async () => {
+    stub('codex', [
+      { stdout: '{"installed":[]}' },
+      { stdout: '{"marketplaces":[{"name":"sonar"}]}' },
+      {},
+      { stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' },
+    ]);
+    const result = await harness.run('integrate codex --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('SonarQube plugin installed.');
+    expect(invocations()).not.toContainEqual([
+      'plugin',
+      'marketplace',
+      'add',
+      'SonarSource/sonarqube-agent-plugins',
+    ]);
+  }, 30000);
+
+  it('installs globally when Claude only lists another project installation', async () => {
+    stub('claude', [
+      { stdout: '[{"id":"sonarqube@sonar","scope":"project"}]' },
+      {},
+      { stdout: '[{"id":"sonarqube@sonar","scope":"user"}]' },
+    ]);
+    const result = await harness.run('integrate claude --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('SonarQube plugin installed.');
+  }, 30000);
+
+  it('preserves an unfamiliar Devin list instead of assuming the plugin is absent', async () => {
+    stub('devin', [{ stdout: 'Unexpected list format' }]);
+    const result = await harness.run('integrate devin --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain('Could not recognize the plugin list');
+    expect(invocations()).toHaveLength(1);
+  }, 30000);
+
+  it.each([
+    { label: 'outdated CLI', sequence: [{ exitCode: 1, stderr: 'unknown command plugin' }] },
+    { label: 'unrecognized output', sequence: [{ stdout: '{"plugins":[]}' }] },
+    { label: 'malformed JSON', sequence: [{ stdout: 'not json' }] },
+    {
+      label: 'installer requiring confirmation',
+      sequence: [{ stdout: '[]' }, { exitCode: 1, stderr: 'confirmation required' }],
+    },
+    {
+      label: 'cancelled installer exiting zero',
+      sequence: [{ stdout: '[]' }, {}, { stdout: '[]' }],
+    },
+  ])(
+    'continues integration for $label',
+    async ({ sequence }) => {
+      stub('claude', sequence);
+      const result = await harness.run('integrate claude --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Setup complete!');
+      expect(result.stdout).not.toContain('SonarQube plugin installed.');
+      expect(result.stderr).toContain('Install manually: claude plugin install');
+    },
+    30000,
+  );
+
+  it('continues when the agent CLI is missing', async () => {
+    harness.withExtraEnv({ PATH: binDir });
+    const result = await harness.run('integrate claude --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain('claude is not installed or is not on PATH.');
+  }, 30000);
+
+  it('bounds a stuck plugin check', async () => {
+    stub('claude', [{ delayMs: 20000 }]);
+    const result = await harness.run('integrate claude --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain('agent CLI timed out');
+    expect(invocations()).toHaveLength(1);
+  }, 30000);
+
+  it('prints Cursor installation instructions', async () => {
+    const result = await harness.run('integrate cursor --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('/add-plugin sonarqube');
+  }, 30000);
+});

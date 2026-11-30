@@ -1,0 +1,240 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
+import { stripAnsi } from '@/core/ui/colors.ts';
+import type { Console } from '@/core/ui/console.ts';
+
+const REPOSITORY = 'SonarSource/sonarqube-agent-plugins';
+const GIT_URL = `https://github.com/${REPOSITORY}`;
+const PI_SOURCE = `git:github.com/${REPOSITORY}`;
+const CHECK_TIMEOUT_MS = 10_000;
+const INSTALL_TIMEOUT_MS = 60_000;
+
+type PluginStatus = 'installed' | 'missing' | 'unknown';
+
+interface PluginInstaller {
+  command: string;
+  list: string[];
+  install: string[][];
+  status: (output: string) => PluginStatus;
+}
+
+function jsonStatus(output: string, key: string, codex = false): PluginStatus {
+  const parsed: unknown = JSON.parse(output);
+  const entries: unknown =
+    codex && parsed && typeof parsed === 'object' && 'installed' in parsed
+      ? parsed.installed
+      : parsed;
+  if (!Array.isArray(entries)) return 'unknown';
+  if (
+    !entries.every(
+      (entry: unknown) =>
+        entry &&
+        typeof entry === 'object' &&
+        key in entry &&
+        typeof (entry as Record<string, unknown>)[key] === 'string',
+    )
+  )
+    return 'unknown';
+  return entries.some(
+    (entry: Record<string, string>) =>
+      entry[key].split('@')[0] === 'sonarqube' &&
+      (key !== 'id' || entry.scope === 'user' || entry.scope === 'managed'),
+  )
+    ? 'installed'
+    : 'missing';
+}
+
+function piStatus(output: string): PluginStatus {
+  const text = stripAnsi(output);
+  if (text.trim() === 'No packages installed.') return 'missing';
+  if (!/^(User|Global|Project|Local) packages:/m.test(text)) return 'unknown';
+  const userPackages = text.split(/^(?:Project|Local) packages:/m)[0];
+  return userPackages
+    .split('\n')
+    .some((line) =>
+      /^  (?:git:github\.com\/|https:\/\/github\.com\/|git@github\.com:)SonarSource\/sonarqube-agent-plugins(?:\.git)?(?:@[^ ]+)?(?: \(filtered\))?$/.test(
+        line.trimEnd(),
+      ),
+    )
+    ? 'installed'
+    : 'missing';
+}
+
+// Devin does not document a JSON list format; preserve installs on unfamiliar output.
+function devinStatus(output: string): PluginStatus {
+  const text = stripAnsi(output).trim();
+  if (/^No plugins installed\.?$/i.test(text)) return 'missing';
+  if (/^(?:[-*]\s+)?sonarqube(?:\s|@|$)/m.test(text)) return 'installed';
+  return 'unknown';
+}
+
+const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
+  'claude-code': {
+    command: 'claude',
+    list: ['plugin', 'list', '--json'],
+    install: [['plugin', 'install', 'sonarqube@claude-plugins-official', '--scope', 'user']],
+    status: (output) => jsonStatus(output, 'id'),
+  },
+  codex: {
+    command: 'codex',
+    list: ['plugin', 'list', '--json'],
+    install: [
+      ['plugin', 'marketplace', 'add', REPOSITORY],
+      ['plugin', 'add', 'sonarqube@sonar'],
+    ],
+    status: (output) => jsonStatus(output, 'pluginId', true),
+  },
+  'copilot-cli': {
+    command: 'copilot',
+    list: ['plugin', 'list', '--json'],
+    install: [['plugin', 'install', REPOSITORY]],
+    status: (output) => jsonStatus(output, 'name'),
+  },
+  antigravity: {
+    command: 'agy',
+    list: ['plugin', 'list', '--json'],
+    install: [['plugin', 'install', GIT_URL]],
+    status: (output) => jsonStatus(output, 'name'),
+  },
+  devin: {
+    command: 'devin',
+    list: ['plugins', 'list'],
+    // Keep installation on this machine, like the rest of sonar integrate.
+    install: [['plugins', 'install', '--local', '--yes', REPOSITORY]],
+    status: devinStatus,
+  },
+  pi: {
+    command: 'pi',
+    list: ['list'],
+    install: [['install', PI_SOURCE]],
+    status: piStatus,
+  },
+};
+
+function manualInstall(installer: PluginInstaller): string {
+  return installer.install.map((args) => `${installer.command} ${args.join(' ')}`).join(' && ');
+}
+
+/** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */
+export async function ensureAgentPlugin(
+  integrationId: string,
+  installRoot: string,
+  console: Console,
+): Promise<void> {
+  if (integrationId === 'cursor') {
+    console.info('Install the SonarQube plugin in Cursor: /add-plugin sonarqube');
+    return;
+  }
+  if (integrationId === 'opencode') {
+    console.info(
+      'Install the SonarQube plugin using the instructions at https://github.com/SonarSource/sonarqube-agent-plugins#opencode',
+    );
+    return;
+  }
+  const installer = INSTALLERS[integrationId];
+  if (!installer) return;
+  const run = (args: string[], timeout: number) =>
+    spawnProcessWithTimeout(
+      installer.command,
+      args,
+      {
+        cwd: installRoot,
+        stdin: 'ignore',
+        killProcessTree: true,
+        env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+      },
+      timeout,
+      'Agent plugin command timed out',
+    );
+  const warn = (reason: string): void => {
+    console.warn(
+      `SonarQube plugin: ${reason} Continuing integration. Install manually: ${manualInstall(installer)}`,
+    );
+  };
+  try {
+    const listed = await run(installer.list, CHECK_TIMEOUT_MS);
+    if (listed.exitCode !== 0) {
+      warn(
+        `Could not list plugins with ${installer.command}; update the agent CLI or check its authentication.`,
+      );
+      return;
+    }
+    const status = installer.status(listed.stdout);
+    if (status === 'installed') {
+      console.info('SonarQube plugin is already installed.');
+      return;
+    }
+    if (status === 'unknown') {
+      warn(`Could not recognize the plugin list from ${installer.command}.`);
+      return;
+    }
+    let commands = installer.install;
+    if (integrationId === 'codex') {
+      const result = await run(['plugin', 'marketplace', 'list', '--json'], CHECK_TIMEOUT_MS);
+      const catalog: unknown = result.exitCode === 0 ? JSON.parse(result.stdout) : null;
+      if (
+        !catalog ||
+        typeof catalog !== 'object' ||
+        !('marketplaces' in catalog) ||
+        !Array.isArray(catalog.marketplaces)
+      ) {
+        warn('Could not check the Codex plugin marketplaces.');
+        return;
+      }
+      if (
+        catalog.marketplaces.some(
+          (entry: unknown) =>
+            entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
+        )
+      ) {
+        commands = commands.slice(1);
+      }
+    }
+    console.info(`Installing the SonarQube plugin with ${installer.command}...`);
+    for (const args of commands) {
+      const result = await run(args, INSTALL_TIMEOUT_MS);
+      if (result.exitCode !== 0) {
+        warn(
+          `${installer.command} could not complete installation without interaction; it may require confirmation, authentication, or an update.`,
+        );
+        return;
+      }
+    }
+    // Some installers exit successfully after a declined prompt.
+    const verified = await run(installer.list, CHECK_TIMEOUT_MS);
+    if (verified.exitCode !== 0 || installer.status(verified.stdout) !== 'installed') {
+      warn('Installation could not be verified; the installer may require confirmation.');
+      return;
+    }
+    console.discreetSuccess(
+      'SonarQube plugin installed. Restart your agent session to load its skills.',
+    );
+  } catch (error) {
+    if (error instanceof ProcessTimedOutError) {
+      warn('The agent CLI timed out; it may be waiting for confirmation or network access.');
+    } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      warn(`${installer.command} is not installed or is not on PATH.`);
+    } else {
+      warn(`Could not check or install the plugin with ${installer.command}.`);
+    }
+  }
+}

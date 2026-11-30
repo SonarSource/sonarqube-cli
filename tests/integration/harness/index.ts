@@ -42,6 +42,7 @@ import { FakeUpdateScriptServer } from './fake-update-script-server.js';
 import { File } from './file';
 import { type InteractiveSession, startInteractiveSession } from './interactive-session.js';
 import { buildHomeEnv, IS_WINDOWS } from './platform';
+import { installRecordingStub } from './recording-stub.ts';
 import type { CliResult, RunInteractiveOptions, RunOptions } from './types.js';
 
 export { FakeGitHubServer, FakeGitHubServerBuilder } from './fake-github-server.js';
@@ -96,7 +97,17 @@ export class TestHarness {
     //     `.native` expands it to the long form (`runneradmin`) that `git` and
     //     `process.cwd()` report, so seeded/expected paths match the CLI's.
     const tempDir = canonicalizePath(rawDir);
-    return Promise.resolve(new TestHarness(tempDir, options.homeName ?? 'home'));
+    const harness = new TestHarness(tempDir, options.homeName ?? 'home');
+    // Integration tests must never invoke real agent plugin installers from the host PATH.
+    const agentBin = harness.userHome.dir('agent-cli-stubs').path;
+    for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi']) {
+      installRecordingStub(join(agentBin, IS_WINDOWS ? `${command}.exe` : command), {
+        invocationsFile: harness.tempDir.file(`${command}-invocations.jsonl`).path,
+        fallback: { exitCode: 1 },
+      });
+    }
+    harness.systemEnvVars.PATH = harness.pathWith([agentBin], harness.systemEnvVars.PATH);
+    return Promise.resolve(harness);
   }
 
   /**
