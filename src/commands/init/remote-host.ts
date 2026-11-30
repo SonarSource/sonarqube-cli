@@ -33,7 +33,7 @@ const AZURE_LEGACY_PATH = /^\/(?:[^/]+\/)?([^/]+)\/_git\/([^/]+)$/;
 const LEGACY_DEFAULT_COLLECTION = 'defaultcollection';
 const AZURE_SSH_PATH = /^\/v3\/[^/]+\/([^/]+)\/([^/]+)$/;
 const GITLAB_HOSTS = new Set(['gitlab.com', 'altssh.gitlab.com']);
-const BITBUCKET_HOST = 'bitbucket.org';
+const BITBUCKET_HOSTS = new Set(['bitbucket.org', 'ssh.bitbucket.org', 'altssh.bitbucket.org']);
 
 function isAzureHost(host: string): boolean {
   return AZURE_HOSTS.has(host) || host.endsWith(AZURE_LEGACY_HOST_SUFFIX);
@@ -41,7 +41,7 @@ function isAzureHost(host: string): boolean {
 
 function isBindableHost(host: string): boolean {
   return (
-    host === GITHUB_HOST || GITLAB_HOSTS.has(host) || host === BITBUCKET_HOST || isAzureHost(host)
+    host === GITHUB_HOST || GITLAB_HOSTS.has(host) || BITBUCKET_HOSTS.has(host) || isAzureHost(host)
   );
 }
 
@@ -60,7 +60,7 @@ export function classifyRemoteHost(remote: string | undefined): InitRemoteHost |
   if (host === GITHUB_HOST) return 'github';
   if (host !== undefined && GITLAB_HOSTS.has(host)) return 'gitlab';
   if (host !== undefined && isAzureHost(host)) return 'azure_devops';
-  if (host === BITBUCKET_HOST) return 'bitbucket';
+  if (host !== undefined && BITBUCKET_HOSTS.has(host)) return 'bitbucket';
   return 'other';
 }
 
@@ -83,7 +83,7 @@ export function remoteRepositorySlug(remote: string): string | null {
     }
     return `${match[1]}/${match[2]}`;
   }
-  if (host === BITBUCKET_HOST && !/^\/[^/]+\/[^/]+$/.test(path)) {
+  if (BITBUCKET_HOSTS.has(host) && !/^\/[^/]+\/[^/]+$/.test(path)) {
     return null;
   }
   const parts = path.split('/').filter(Boolean);

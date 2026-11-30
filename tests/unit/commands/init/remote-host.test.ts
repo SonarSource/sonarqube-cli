@@ -174,3 +174,37 @@ describe('remoteRepositorySlug', () => {
     expect(remoteRepositorySlug(remote)).toBe(slug);
   });
 });
+
+describe('Bitbucket Cloud SSH aliases', () => {
+  it.each([
+    'git@ssh.bitbucket.org:workspace/repository.git',
+    'git@altssh.bitbucket.org:workspace/repository.git',
+    'ssh://git@ssh.bitbucket.org/workspace/repository.git',
+    'ssh://git@altssh.bitbucket.org/workspace/repository.git',
+    'ssh://git@altssh.bitbucket.org:443/workspace/repository.git',
+    'ssh://git@SSH.Bitbucket.org:22/workspace/repository',
+  ])('recognizes %s consistently', (remote) => {
+    expect(isBindableRemote(remote)).toBe(true);
+    expect(remoteRepositorySlug(remote)).toBe('workspace/repository');
+    expect(classifyRemoteHost(remote)).toBe('bitbucket');
+  });
+
+  it.each([
+    'git@ssh.bitbucket.org.example.com:workspace/repository.git',
+    'ssh://git@altssh.bitbucket.org.example.com:443/workspace/repository.git',
+    'git@ssh.bitbucket.example.com:workspace/repository.git',
+  ])('rejects look-alike %s', (remote) => {
+    expect(isBindableRemote(remote)).toBe(false);
+    expect(remoteRepositorySlug(remote)).toBeNull();
+    expect(classifyRemoteHost(remote)).toBe('other');
+  });
+
+  it.each([
+    'git@ssh.bitbucket.org:workspace',
+    'git@altssh.bitbucket.org:workspace/repository/extra',
+    'ssh://git@ssh.bitbucket.org/workspace//repository.git',
+    'ssh://git@altssh.bitbucket.org:443//repository.git',
+  ])('rejects malformed slug in %s', (remote) => {
+    expect(remoteRepositorySlug(remote)).toBeNull();
+  });
+});

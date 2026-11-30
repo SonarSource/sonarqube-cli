@@ -1392,6 +1392,10 @@ describe('sonar init', () => {
       ['git@bitbucket.org:workspace/repository.git', SLUG],
       ['ssh://git@bitbucket.org/workspace/repository.git', SLUG],
       ['https://bitbucket.org/workspace/repository.git', SLUG],
+      ['git@ssh.bitbucket.org:workspace/repository.git', SLUG],
+      ['git@altssh.bitbucket.org:workspace/repository.git', SLUG],
+      ['ssh://git@ssh.bitbucket.org/workspace/repository.git', SLUG],
+      ['ssh://git@altssh.bitbucket.org:443/workspace/repository.git', SLUG],
     ])(
       'binds %s using the repository ID and saves its mapping',
       async (remote, slug) => {
@@ -1428,6 +1432,8 @@ describe('sonar init', () => {
     it.each([
       'https://bitbucket.org/workspace/repository.git',
       'git@bitbucket.org:workspace/repository.git',
+      'git@ssh.bitbucket.org:workspace/repository.git',
+      'ssh://git@altssh.bitbucket.org:443/workspace/repository.git',
     ])(
       'offers interactive binding after Bitbucket organization authorization for %s',
       async (remote) => {

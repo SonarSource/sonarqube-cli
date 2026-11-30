@@ -43,6 +43,10 @@ describe('sonar init: Bitbucket Cloud on Server', () => {
   it.each([
     'https://bitbucket.org/workspace/repository.git',
     'git@bitbucket.org:workspace/repository.git',
+    'git@ssh.bitbucket.org:workspace/repository.git',
+    'git@altssh.bitbucket.org:workspace/repository.git',
+    'ssh://git@ssh.bitbucket.org/workspace/repository.git',
+    'ssh://git@altssh.bitbucket.org:443/workspace/repository.git',
   ])(
     'binds %s through the Server integration',
     async (remote) => {
