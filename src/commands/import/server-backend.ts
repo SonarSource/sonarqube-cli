@@ -103,7 +103,8 @@ export class ServerBackend implements ImportBackend {
     const settings = await this.loadSettings();
     const setting = await selectSetting(settings, options, console);
     console.info(`DevOps platform: ${setting.key} (${DOP_PLATFORM_LABELS[setting.type]})`);
-    if (dryRun) {
+    // A non-interactive preview must enforce the same token prerequisite as execution.
+    if (dryRun && canPrompt(options, console)) {
       return { setting, authorizationNeeded: (await this.statusOf(setting)).status !== 'valid' };
     }
     await this.requireConnectedPat(setting, options, console);

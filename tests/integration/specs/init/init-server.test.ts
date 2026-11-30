@@ -277,15 +277,18 @@ describe('sonar init: Server binding', () => {
   }
 
   it(
-    'previews token connection without opening the browser, listing repos, or creating a project',
+    'previews interactive token connection without opening the browser, listing repos, or creating a project',
     async () => {
       const server = await start((s) => s.withPatResponse(AZURE.key, MISSING));
-      const result = await harness.run('init --bind --non-interactive --dry-run');
+      const result = await harness.run('init --bind --dry-run', { extraEnv: ENV });
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Would create a project bound');
       expect(result.stdout).toContain('token would first be connected');
       expect(server.getRecordedRequests().some((r) => r.path.includes('search_azure_repos'))).toBe(
         false,
+      );
+      expect(server.getRecordedRequests().filter((r) => r.path.endsWith('check_pat'))).toHaveLength(
+        1,
       );
       expectNoCreation(server);
     },
@@ -300,6 +303,59 @@ describe('sonar init: Server binding', () => {
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain("run 'sonar init' again");
       expect(result.stderr).not.toContain('sonar import');
+      expectNoCreation(server);
+    },
+    TIMEOUT,
+  );
+
+  for (const missing of [true, false]) {
+    it.each(['explicit flag', 'closed stdin', 'CI'])(
+      `matches execution failure when a dry run cannot connect a token (missing=${missing}, mode=%s)`,
+      async (mode) => {
+        const server = await start((s) =>
+          s.withPatResponse(
+            AZURE.key,
+            missing ? MISSING : { status: 400, message: 'Invalid personal access token' },
+          ),
+        );
+        const command = `init --bind${mode === 'explicit flag' ? ' --non-interactive' : ''}`;
+        const extraEnv =
+          mode === 'CI' ? { ...ENV, CI: 'true' } : { CI: 'false', SONARQUBE_CLI_MOCK_TTY: '' };
+        const preview = await harness.run(`${command} --dry-run`, { extraEnv });
+        const execution = await harness.run(command, { extraEnv });
+        expect(preview.exitCode).toBe(1);
+        expect(preview.exitCode).toBe(execution.exitCode);
+        expect(preview.stderr).toBe(execution.stderr);
+        expect(preview.stderr).toContain("run 'sonar init' again");
+        expect(preview.stdout).not.toContain('Would create a project bound');
+        expect(preview.stdout).not.toContain('Connect your DevOps platform personal access token');
+        expect(
+          server.getRecordedRequests().filter((r) => r.path.endsWith('check_pat')),
+        ).toHaveLength(2);
+        expect(
+          server.getRecordedRequests().some((r) => r.path.includes('search_azure_repos')),
+        ).toBe(false);
+        expectNoCreation(server);
+      },
+      TIMEOUT,
+    );
+  }
+
+  it(
+    'previews noninteractive binding when a valid token is already connected',
+    async () => {
+      const server = await start();
+      const result = await harness.run('init --bind --non-interactive --dry-run');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Would create a project bound');
+      expect(result.stdout).toContain('on SonarQube Server');
+      expect(result.stdout).not.toContain('token would first be connected');
+      expect(server.getRecordedRequests().filter((r) => r.path.endsWith('check_pat'))).toHaveLength(
+        1,
+      );
+      expect(server.getRecordedRequests().some((r) => r.path.includes('search_azure_repos'))).toBe(
+        false,
+      );
       expectNoCreation(server);
     },
     TIMEOUT,

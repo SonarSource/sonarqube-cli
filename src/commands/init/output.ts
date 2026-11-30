@@ -113,9 +113,12 @@ function describeDryRun(action: DryRunAction): string[] {
       return [
         `Would link this directory to the existing project '${action.projectKey}' in ${SHARED_PROJECT_CONFIG_FILE_NAME}.`,
       ];
-    case 'bind':
+    case 'bind': {
+      const destination = action.organization
+        ? `in organization '${action.organization}'`
+        : 'on SonarQube Server';
       return [
-        `Would create a project bound to the repository '${action.repositorySlug}'${action.organization ? ` in organization '${action.organization}'` : ' on SonarQube Server'}, and save it in ${SHARED_PROJECT_CONFIG_FILE_NAME}.`,
+        `Would create a project bound to the repository '${action.repositorySlug}' ${destination}, and save it in ${SHARED_PROJECT_CONFIG_FILE_NAME}.`,
         ...(action.authorizationNeeded
           ? [
               action.organization
@@ -124,6 +127,7 @@ function describeDryRun(action: DryRunAction): string[] {
             ]
           : []),
       ];
+    }
   }
 }
 
