@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { TestHarness } from './index.ts';
@@ -55,7 +55,11 @@ export interface RecordedInvocation {
 const STUB_SOURCE_DIR = join(import.meta.dir, '..', 'resources');
 const EXECUTABLE_PERMS = 0o755;
 
-export function installRecordingStub(destPath: string, config: RecordingStubConfig): void {
+export function installRecordingStub(
+  destPath: string,
+  config: RecordingStubConfig,
+  options: { linkBinary?: boolean } = {},
+): void {
   const source = join(STUB_SOURCE_DIR, IS_WINDOWS ? 'recording-stub.exe' : 'recording-stub');
   if (!existsSync(source)) {
     throw new Error(
@@ -63,7 +67,16 @@ export function installRecordingStub(destPath: string, config: RecordingStubConf
     );
   }
   mkdirSync(join(destPath, '..'), { recursive: true });
-  copyFileSync(source, destPath, constants.COPYFILE_FICLONE);
+  if (options.linkBinary) {
+    try {
+      linkSync(source, destPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+      copyFileSync(source, destPath);
+    }
+  } else {
+    copyFileSync(source, destPath);
+  }
   if (!IS_WINDOWS) {
     chmodSync(destPath, EXECUTABLE_PERMS);
   }
