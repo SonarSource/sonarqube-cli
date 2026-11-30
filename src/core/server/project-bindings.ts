@@ -27,6 +27,17 @@ import { stripGitRemoteUrlUserinfo } from './git-remote-url.ts';
 import type { SonarHttpClient } from './http-client.ts';
 import { hasNextPage, type Paging } from './paging.ts';
 
+const DOP_PLATFORMS = ['github', 'gitlab', 'azure', 'bitbucket', 'bitbucketcloud'] as const;
+
+export type DopPlatform = (typeof DOP_PLATFORMS)[number];
+
+export interface DopSetting {
+  id: string;
+  key: string;
+  type: DopPlatform;
+  url?: string;
+}
+
 /** `unknown` covers every lookup that failed or answered unusably, so callers never read it as `unbound`. */
 export type GitRemoteBinding =
   | { kind: 'unbound' }
@@ -178,25 +189,28 @@ export class ProjectBindingsClient {
   // Admin / CI setup — SonarQube Server only (SQS v2 endpoints)
   // ---------------------------------------------------------------------------
 
-  listGitlabDopSettings(): ResultAsync<
-    Array<{ id: string; key: string; url: string }>,
-    HttpClientError
-  > {
+  listDopSettings(platform?: DopPlatform): ResultAsync<DopSetting[], HttpClientError> {
     return this.client
-      .get<{
-        dopSettings: Array<{ id: string; key: string; type: string; url: string }>;
-      }>('/api/v2/dop-translation/dop-settings')
-      .map((result) => result.dopSettings.filter((s) => s.type === 'gitlab'));
+      .get<DopSettingsResponse>('/api/v2/dop-translation/dop-settings')
+      .map((result) =>
+        result.dopSettings.flatMap(({ id, key, type, url }) =>
+          isDopPlatform(type) && (!platform || type === platform)
+            ? [{ id, key, type, ...(url ? { url } : {}) }]
+            : [],
+        ),
+      );
   }
 
   // filters by dopSettingId to avoid cross-ALM collisions (GitHub, Azure also populate `repository`)
-  getAllProjectBindings(dopSettingId: string): ResultAsync<Map<string, string>, HttpClientError> {
+  getAllProjectBindings(
+    dopSettingId: string,
+  ): ResultAsync<Map<string, Set<string>>, HttpClientError> {
     const pageSize = 500;
 
     const fetchPage = (
       pageIndex: number,
-      bindingMap: Map<string, string>,
-    ): ResultAsync<Map<string, string>, HttpClientError> =>
+      bindingMap: Map<string, Set<string>>,
+    ): ResultAsync<Map<string, Set<string>>, HttpClientError> =>
       this.client
         .get<ProjectBindingsPageResponse>('/api/v2/dop-translation/project-bindings', {
           pageSize,
@@ -210,8 +224,12 @@ export class ProjectBindingsClient {
             : fetchPage(pageIndex + 1, bindingMap);
         });
 
-    return fetchPage(1, new Map<string, string>());
+    return fetchPage(1, new Map<string, Set<string>>());
   }
+}
+
+interface DopSettingsResponse {
+  dopSettings: Array<{ id: string; key: string; type: string; url?: string | null }>;
 }
 
 interface ProjectBindingsPageResponse {
@@ -221,11 +239,19 @@ interface ProjectBindingsPageResponse {
 
 function mergeBindingsPage(
   result: ProjectBindingsPageResponse,
-  bindingMap: Map<string, string>,
+  bindingMap: Map<string, Set<string>>,
 ): void {
+  // SQS preserves repository casing; normalize keys for case-insensitive lookups.
   for (const binding of result.projectBindings) {
-    bindingMap.set(binding.repository, binding.projectKey);
+    const repository = binding.repository.toLowerCase();
+    const projectKeys = bindingMap.get(repository) ?? new Set<string>();
+    projectKeys.add(binding.projectKey);
+    bindingMap.set(repository, projectKeys);
   }
+}
+
+function isDopPlatform(type: string): type is DopPlatform {
+  return (DOP_PLATFORMS as readonly string[]).includes(type);
 }
 
 function isLastPage(

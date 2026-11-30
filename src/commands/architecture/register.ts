@@ -63,7 +63,10 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
     .command('architecture')
     .alias('arch')
     .description('Read and set the architecture of a project')
-    .rootHelp({ category: 'data', label: 'architecture|arch <command>' });
+    .rootHelp({
+      category: 'guide',
+      summary: "Read and set a project's architecture",
+    });
 
   const currentArchitecture = architecture
     .command('current')
@@ -130,6 +133,7 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
 
   const directives = architecture
     .command('directives')
+    .rootHelp({ hidden: true })
     .description('Read, create, update and delete project directives');
   directives
     .command('get')
@@ -156,6 +160,7 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
 
   const findings = architecture
     .command('findings')
+    .rootHelp({ hidden: true })
     .description('Read architecture deviations, flaws and smells');
   findings
     .command('get')
@@ -184,10 +189,8 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
   architecture
     .command('install-skill')
     .stage(Stage.Beta())
-    .description(
-      'Install the architecture skill for Claude Code and Cursor, and its coding instructions in CLAUDE.md and AGENTS.md',
-    )
-    .option('--global', 'Install the skill in the home directory, without coding instructions')
+    .description('Install the architecture skill for Claude Code and Cursor in this repository')
+    .option('--global', 'Install in the home directory instead of the repository')
     .option('--force', 'Replace a SKILL.md that was not written by this command')
     .authenticatedAction((ctx, options: InstallSkillOptions) => installSkill(options, ctx));
 }

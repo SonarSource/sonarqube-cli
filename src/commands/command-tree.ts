@@ -33,7 +33,8 @@ import {
   Stage,
 } from '@/core/commands/sonar-command.ts';
 import { CONFIG_KEY_NAMES, type ConfigKey } from '@/core/config/config-schema.ts';
-import { resolveGitlabToken } from '@/core/gitlab/token.ts';
+import { resolveDevOpsToken } from '@/core/devops/token.ts';
+import { GitHubClient } from '@/core/github/client.ts';
 import { CURRENT_DISTRIBUTION } from '@/core/host/distribution.ts';
 import { initSentry } from '@/core/observability/sentry.ts';
 import { GENERIC_HTTP_METHODS } from '@/core/server/http-client.ts';
@@ -51,12 +52,21 @@ import { runPostUpdateActionsSafely } from '@/core/update/post-update.ts';
 
 import { version as VERSION } from '../../package.json';
 import {
-  assertOnPremiseConnection,
-  collectScannerProperty,
+  onboardCiGithub,
+  type OnboardCiGithubOptions,
+  validateOnboardCiGithubOptions,
+} from './admin/onboard-ci/github/index.ts';
+import {
   onboardCiGitlab,
-  type OnboardCiGitlabOptions,
   validateOnboardCiGitlabOptions,
 } from './admin/onboard-ci/gitlab/index.ts';
+import type { OnboardCiGitlabInput } from './admin/onboard-ci/gitlab/types.ts';
+import {
+  addOnboardCiOptions,
+  assertOnPremiseConnection,
+  assertProvisionProjectsPermission,
+} from './admin/onboard-ci/shared.ts';
+import { OnboardingTelemetry } from './admin/onboard-ci/telemetry.ts';
 import { allowlistSecretsAdd } from './allowlist/secrets/add.ts';
 import {
   allowlistSecretsClear,
@@ -65,6 +75,18 @@ import {
 import { allowlistSecretsRemove } from './allowlist/secrets/remove.ts';
 import { allowlistSecretsShow } from './allowlist/secrets/show.ts';
 import { analyzeAll, type AnalyzeAllOptions } from './analyze/analyze-all.ts';
+import {
+  analyzeContainer,
+  type AnalyzeContainerOptions,
+  CONTAINER_SCAN_FORMATS,
+} from './analyze/container.ts';
+import {
+  CONTAINER_SCAN_ENGINES,
+  CONTAINER_SCAN_SEVERITIES,
+  type ContainerScanSeverity,
+  DEFAULT_CONTAINER_FAIL_ON,
+  DEFAULT_CONTAINER_TIMEOUT_SECS,
+} from './analyze/container-scanner-runner.ts';
 import type { Severity } from './analyze/dependency-risk-helpers/sca-scanner.ts';
 import { SEVERITIES } from './analyze/dependency-risk-helpers/view-model/build/severity.ts';
 import {
@@ -190,7 +212,7 @@ import {
   VALID_FORMATS as QUALITY_GATE_VALID_FORMATS,
 } from './quality-gate/status';
 import { remediate, type RemediateOptions } from './remediate';
-import { runMcp } from './run/mcp.ts';
+import { type McpRunOptions, runMcp } from './run/mcp.ts';
 import { stats, STATS_SINCE_CHOICES, type StatsOptions } from './stats/index.ts';
 import { systemReset, type SystemResetOptions } from './system/reset.ts';
 import {
@@ -317,7 +339,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const auth = COMMAND_TREE.command('auth')
     .description('Manage authentication tokens and credentials')
     .rootHelp({
-      category: 'cli-management',
+      category: 'setup',
+      summary: 'Manage authentication',
     })
     .showUpdateNotification();
 
@@ -329,7 +352,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     )
     .option(
       '-s, --server <server>',
-      'SonarQube Server URL, SonarQube Cloud EU (https://sonarcloud.io), or SonarQube Cloud US (https://sonarqube.us). Defaults to SonarQube Cloud EU.',
+      'SonarQube Server URL, SonarQube Cloud EU (https://sonarcloud.io), SonarQube Cloud US (https://sonarqube.us), or SonarQube Cloud AU (https://sonarqube.au). Defaults to SonarQube Cloud EU.',
     )
     .option('-o, --org <org>', 'SonarQube Cloud organization key (required for SonarQube Cloud)')
     .option('--with-token', 'Read an existing token from standard input')
@@ -362,7 +385,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const list = COMMAND_TREE.command('list')
     .description('List issues, projects and organizations from SonarQube Cloud or Server')
     .rootHelp({
-      category: 'data',
+      category: 'verify',
+      summary: 'Find issues, projects and orgs',
     });
 
   const pageOption = new SonarOption('--page <page>', 'Page number')
@@ -423,7 +447,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .alias('qg')
     .description('Fetch quality gate status from SonarQube Cloud or Server')
     .rootHelp({
-      category: 'data',
+      category: 'verify',
+      summary: "Check a project's quality gate",
+      label: 'quality-gate|qg',
     });
 
   qualityGate
@@ -457,7 +483,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   COMMAND_TREE.command('import')
     .description('Import repositories from a connected DevOps platform into SonarQube')
     .rootHelp({
-      category: 'integrate',
+      category: 'setup',
+      summary: 'Import repos from your DevOps platform',
     })
     .stage(Stage.Beta())
     .option(
@@ -509,7 +536,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
 
   COMMAND_TREE.command('api')
     .rootHelp({
-      category: 'data',
+      category: 'verify',
+      summary: 'Call the SonarQube API',
       label: 'api <method> <endpoint>',
     })
     .argument(
@@ -535,7 +563,10 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const integrateCommand = COMMAND_TREE.command('integrate')
     .description('Setup SonarQube integration for AI coding agents, git and others')
     .rootHelp({
-      category: 'integrate',
+      category: 'setup',
+      summary: 'Set up SonarQube with AI coding agents or Git',
+      label: 'integrate [target]',
+      targets: true,
     })
     .showUpdateNotification((opts) => !opts.nonInteractive)
     .option('--non-interactive', 'Non-interactive mode (no prompts); requires an explicit agent')
@@ -608,7 +639,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   COMMAND_TREE.command('context')
     .description('Augment AI agents with context from your codebase')
     .rootHelp({
-      category: 'data',
+      category: 'guide',
+      summary: 'Give agents codebase context',
+      requiresVortex: true,
       label: 'context [action] [args...]',
     })
     .argument('[action]', 'Action forwarded to sonar-context-augmentation')
@@ -718,7 +751,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const analyze = COMMAND_TREE.command('analyze')
     .description('Analyze code for quality and security issues')
     .rootHelp({
-      category: 'core',
+      category: 'verify',
+      summary: 'Run secrets scan and Vortex analysis',
       expandSubcommands: true,
     })
     .showUpdateNotification()
@@ -728,6 +762,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   analyze
     .command('secrets')
     .description('Scan files or stdin for hardcoded secrets')
+    .rootHelp({ summary: 'Find hardcoded secrets' })
     .argument('[paths...]', 'File or directory paths to scan for secrets')
     .option('--stdin', 'Read from standard input instead of paths')
     .option(
@@ -833,7 +868,69 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   });
 
   analyze
+    .command('container')
+    .description('Analyze a local container image with SonarQube Cloud Advanced Security')
+    .rootHelp({ summary: 'Scan a local container image', cloudOnly: true })
+    .argument(
+      '<image>',
+      'Docker or Podman image reference, Docker or OCI .tar archive, or OCI layout directory',
+    )
+    .addOption(
+      new SonarOption('--container-engine <engine>', 'Engine to export a local image from').choices(
+        CONTAINER_SCAN_ENGINES,
+      ),
+    )
+    .option('--registry <host>', 'Override the image registry')
+    .option('--repository <path>', 'Override the image repository')
+    .option('--tag <tag>', 'Override the image tag')
+    .addOption(
+      new SonarOption('--timeout-secs <seconds>', 'Timeout in seconds per scanner operation')
+        .argParser((value) => {
+          const seconds = Number(value);
+          if (!/^\d+$/.test(value) || !Number.isSafeInteger(seconds) || seconds < 1) {
+            throw new InvalidArgumentError('Expected a positive integer.');
+          }
+          return seconds;
+        })
+        .default(DEFAULT_CONTAINER_TIMEOUT_SECS),
+    )
+    .addOption(
+      new SonarOption(
+        '--fail-on <severity>',
+        'Fail when a finding reaches this severity (case-insensitive). Use none to disable the threshold',
+      )
+        .choices(CONTAINER_SCAN_SEVERITIES)
+        .argParser((value) => {
+          const severity = value.toLowerCase();
+          if (!CONTAINER_SCAN_SEVERITIES.includes(severity as ContainerScanSeverity)) {
+            throw new InvalidArgumentError(
+              `Allowed choices are ${CONTAINER_SCAN_SEVERITIES.join(', ')}.`,
+            );
+          }
+          return severity;
+        })
+        .default(DEFAULT_CONTAINER_FAIL_ON),
+    )
+    .addOption(formatOption(CONTAINER_SCAN_FORMATS, 'json'))
+    .showUpdateNotification(isTableFormatOption)
+    .addHelpText(
+      'after',
+      [
+        '',
+        'Examples:',
+        '  $ sonar analyze container my-app:1.4.0',
+        '  $ sonar analyze container my-app:1.4.0 --format table',
+        '  $ sonar analyze container my-app:1.4.0 --container-engine podman',
+        '  $ sonar analyze container ./my-image.tar --tag 1.4.0 --fail-on medium > container-scan.json',
+      ].join('\n'),
+    )
+    .authenticatedAction((ctx, image: string, options: AnalyzeContainerOptions) =>
+      analyzeContainer(image, options, ctx),
+    );
+
+  analyze
     .command('dependency-risks')
+    .rootHelp({ summary: 'Find dependency risks and license violations' })
     .description('Analyze project dependencies for security and license risks')
     .option('-p, --project <project>', 'Project key (auto-detected when omitted)')
     .addOption(dependencyRisksFormatOption)
@@ -845,7 +942,10 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     );
 
   applySqaaOptions(
-    analyze.command('agentic').description('Run server-side Vortex analysis. Limitations apply'),
+    analyze
+      .command('agentic')
+      .description('Run server-side Vortex analysis. Limitations apply')
+      .rootHelp({ summary: 'Run server-side analysis', requiresVortex: true }),
     { telemetryCallerCommand: SQAA_ANALYZE_AGENTIC_CALLER_COMMAND },
   );
 
@@ -861,7 +961,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   COMMAND_TREE.command('remediate')
     .description('Trigger AI agent remediation for eligible issues (SonarQube Cloud only)')
     .rootHelp({
-      category: 'core',
+      category: 'solve',
+      summary: 'Send issues to SonarQube Remediation Agent',
+      cloudOnly: true,
     })
     .option(
       '-p, --project <project>',
@@ -875,14 +977,12 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
 
   COMMAND_TREE.command('init')
     .description(
-      // Creating a project without repository binding is Alpha.
-      runtime.isAlphaEnabled
-        ? 'Set up Sonar for this project: login, pick an organization and bind or create a new Sonar project'
-        : 'Set up Sonar for this project: login, pick an organization and link an existing Sonar project or create one bound to the repository',
+      'Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository',
     )
     .stage(Stage.Beta())
     .rootHelp({
-      category: 'core',
+      category: 'setup',
+      summary: 'Set up SonarQube for this project',
       label: 'init',
     })
     .option('--path <directory>', 'Directory to onboard (default: current directory)')
@@ -904,57 +1004,6 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       '--bind',
       'Create a project bound to the repository without prompting (SonarQube Cloud, organization linked to your DevOps platform). With --monorepo, a root whose project already exists is offered for linking, and fails when declined or without a terminal',
     )
-    .addOption(
-      new SonarOption(
-        '--create',
-        'Create a project without repository binding and without prompting, optionally configured by --project, --name and --visibility',
-      ).stage(Stage.Alpha),
-    )
-    .addOption(
-      new SonarOption(
-        '--project <key>',
-        'Key of the new project (default: generated); not used with a bound project',
-      ).stage(Stage.Alpha),
-    )
-    .addOption(
-      new SonarOption(
-        '--name <name>',
-        'Name of the new project (default: the repository name); not used with a bound project',
-      ).stage(Stage.Alpha),
-    )
-    .addOption(
-      new SonarOption(
-        '--visibility <visibility>',
-        'Visibility of the new project: private or public (default: private); not used with a bound project',
-      ).stage(Stage.Alpha),
-    )
-    // Hidden while the CLI ships no SonarScanner: the first-analysis flags still parse, but are not advertised.
-    .addOption(
-      new SonarOption(
-        '--scan',
-        'Run the first analysis of a newly created unbound project without asking',
-      ).hideHelp(),
-    )
-    .addOption(
-      new SonarOption(
-        '--scanner-property <key=value>',
-        'Extra scanner property for the first analysis, e.g. sonar.exclusions=**/*.test.ts (repeatable)',
-      )
-        .argParser(collectScannerProperty)
-        .hideHelp(),
-    )
-    .addOption(
-      new SonarOption(
-        '--verbose',
-        'Stream the scanner logs while the first analysis runs',
-      ).hideHelp(),
-    )
-    .addOption(
-      new SonarOption(
-        '--detach',
-        'Run the first analysis in the background without waiting for the results',
-      ).hideHelp(),
-    )
     .option(
       '--dry-run',
       'Preview what init would do without changing anything. Requires being signed in already',
@@ -968,8 +1017,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const linkCommand = COMMAND_TREE.command('link')
     .description('Link a project to the active connection in .sonar-config.json')
     .rootHelp({
-      category: 'core',
-      label: 'link',
+      category: 'setup',
+      summary: 'Link this directory to a project',
+      label: 'link [project-key]',
     })
     .argument(
       '[projectKey]',
@@ -1004,7 +1054,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   // Configure things related to the CLI
   const configure = COMMAND_TREE.command('config').description('Configure CLI settings');
   configure.rootHelp({
-    category: 'cli-management',
+    category: 'cli',
   });
 
   configure
@@ -1057,7 +1107,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const system = COMMAND_TREE.command('system')
     .description('System diagnostics and maintenance commands for the SonarQube CLI installation')
     .rootHelp({
-      category: 'cli-management',
+      category: 'cli',
+      summary: 'Inspect or reset the CLI',
     });
 
   system
@@ -1097,7 +1148,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   const allowlist = COMMAND_TREE.command('allowlist')
     .description('Manage local allowlists for SonarQube analyzers')
     .rootHelp({
-      category: 'cli-management',
+      category: 'verify',
+      summary: 'Mark known-safe secrets as allowed',
     });
 
   const allowlistSecretsCmd = allowlist
@@ -1154,7 +1206,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     const updateCommand = COMMAND_TREE.command('update')
       .description('Update SonarQube CLI to the latest version')
       .rootHelp({
-        category: 'cli-management',
+        category: 'cli',
+        summary: 'Update CLI to latest version',
+        label: 'update [status]',
       })
       .enablePositionalOptions()
       .rejectUnknownSubcommands()
@@ -1187,27 +1241,28 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     'Run SonarQube services',
   );
 
-  // Hidden command for running MCP server. Spawns MCP Docker container and proxies stdio for MCP transport.
+  // Hidden command for running MCP server. Connects to hosted MCP or spawns an MCP Docker container and proxies stdio for MCP transport.
   runCommand
     .command('mcp')
-    .description('Run the SonarQube MCP server (stdio transport, for use in agent MCP configs)')
+    .description('Run the SonarQube MCP server for an agent (always connected over stdio)')
+    .addOption(
+      new SonarOption(
+        '--transport <transport>',
+        'Choose the MCP backend: stdio (container), http (hosted), or auto. Overrides the mcp.transport configuration. When omitted, uses that configuration or auto.',
+      ).choices(['stdio', 'http', 'auto']),
+    )
     .option('--debug', 'Enable debug logging in the MCP server container')
     .option('--read-only', 'Start the MCP server in read-only mode')
     .option(
       '--toolsets <toolsets>',
       'Comma-separated list of toolsets to enable (e.g. issues,quality-gates,duplications,dependency-risks,coverage,vortex,portfolios)',
     )
-    .option('-p, --project <project>', 'Project key (overrides auto-discovery)')
+    .option('-p, --project <project>', 'Container project key (overrides auto-discovery)')
     .addHelpText(
       `after`,
-      `${projectKeyExtraHelp}\nOn Windows, SONARQUBE_CLI_MCP_WSL=auto (default) tries WSL only when no native container runtime is installed. Set always to use WSL only or never to disable WSL.`,
+      `auto prefers hosted MCP with container fallback. stdio forces a container. http requires hosted MCP.\n--project applies only to container mode and is ignored in hosted mode. For hosted tools, supply the project key in tool call arguments.\n${projectKeyExtraHelp}\nOn Windows, SONARQUBE_CLI_MCP_WSL=auto (default) tries WSL only when no native container runtime is installed. Set always to use WSL only or never to disable WSL.`,
     )
-    .anonymousAction(
-      (
-        ctx,
-        options: { debug?: boolean; readOnly?: boolean; toolsets?: string; project?: string },
-      ) => runMcp(ctx, options),
-    );
+    .anonymousAction((ctx, options: McpRunOptions) => runMcp(ctx, options));
 
   // Hidden callback command — internal handlers for agent and git hooks.
   // Shell hook scripts call `sonar hook <event>` to delegate all business logic to TypeScript.
@@ -1406,49 +1461,75 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       gitPrePush(options, files ?? [], ctx),
     );
 
-  COMMAND_TREE.command('admin')
+  const onboardCi = COMMAND_TREE.command('admin')
     .stage(Stage.Alpha)
     .description('Administrative operations for platform engineers')
     .command('onboard-ci')
-    .description('Open CI configuration MRs across repositories')
-    .command('gitlab')
+    .description('Open CI configuration pull/merge requests across repositories');
+
+  addOnboardCiOptions(onboardCi.command('gitlab'), {
+    reposFileDescription:
+      'Path to a file listing repositories to process, one per line, relative to --group (e.g. subgroup/my-repo); omit to process all repositories in the group',
+    pullRequestTrigger: 'mr',
+  })
     .description('Open CI configuration MRs across GitLab repositories')
     .requiredOption(
       '--group <group>',
       'GitLab group or subgroup path to process (all nested subgroups included)',
     )
-    .option(
-      '--binding-name <name>',
-      'Name of the GitLab configuration in SonarQube (auto-detected if only one exists)',
-    )
-    .option(
-      '--repos-file <file>',
-      'Path to a file listing repositories to process, one per line, relative to --group (e.g. subgroup/my-repo); omit to process all repositories in the group',
-    )
-    .option(
-      '--sonar-token-var-name <name>',
-      'Name of the GitLab CI/CD variable that holds the SonarQube analysis token',
-      'SONAR_TOKEN',
-    )
-    .option('--trigger-on <events>', 'Pipeline triggers: mr | main | both', 'both')
     .option('--stage <name>', 'GitLab CI stage for the generated job (omit to use no stage)')
     .option('--allow-failure', 'Add allow_failure: true to the generated job', false)
-    .option(
-      '--scanner-property <key=value>',
-      'Additional scanner property to inject into the CI script (repeatable; e.g. --scanner-property sonar.scanner.engineJarPath=/path/to/jar)',
-      collectScannerProperty,
-      [] as string[],
-    )
     .option(
       '--job-template <file>',
       "Path to a YAML file defining the full CI job body (image, tags, stage, script, variables, rules); {{SONAR_PROJECT_KEY}} is substituted with each repository's SonarQube project key. Mutually exclusive with --stage, --allow-failure, --trigger-on, --scanner-property, and --sonar-token-var-name",
     )
-    .option('--dry-run', 'Preview what would be processed without making any changes', false)
-    .authenticatedAction(async (ctx, options: OnboardCiGitlabOptions) => {
-      validateOnboardCiGitlabOptions(options);
-      assertOnPremiseConnection(ctx.auth);
-      const gitlabToken = await resolveGitlabToken(ctx.console);
-      return onboardCiGitlab(ctx.connection, gitlabToken, options, ctx.console);
+    .authenticatedAction(async (ctx, input: OnboardCiGitlabInput) => {
+      let telemetry: OnboardingTelemetry | null = null;
+      if (!input.dryRun) {
+        telemetry = new OnboardingTelemetry('GitLab');
+        ctx.recordTelemetry(telemetry);
+      }
+      const options = validateOnboardCiGitlabOptions(input);
+      assertOnPremiseConnection(ctx.auth, 'GitLab');
+      await assertProvisionProjectsPermission(ctx.connection.httpClient);
+      const gitlabToken = await resolveDevOpsToken(ctx.console, 'GitLab');
+      return onboardCiGitlab(ctx.connection, gitlabToken, options, ctx.console, telemetry);
+    });
+
+  addOnboardCiOptions(onboardCi.command('github'), {
+    reposFileDescription:
+      'Path to a file listing repositories to process, one name or owner/repo per line; omit to process all repositories in the organization',
+    pullRequestTrigger: 'pr',
+  })
+    .description('Open CI configuration PRs across GitHub.com repositories')
+    .requiredOption('--org <org>', 'GitHub organization to process')
+    .option(
+      '--workflow-template <file>',
+      'Complete workflow YAML with {{SONAR_PROJECT_KEY}} placeholders; cannot be combined with --trigger-on, --scanner-property or --sonar-token-var-name',
+    )
+    .authenticatedAction(async (ctx, options: OnboardCiGithubOptions) => {
+      let telemetry: OnboardingTelemetry | null = null;
+      if (!options.dryRun) {
+        telemetry = new OnboardingTelemetry('GitHub');
+        ctx.recordTelemetry(telemetry);
+      }
+      const workflowTemplate = validateOnboardCiGithubOptions(options);
+      assertOnPremiseConnection(ctx.auth, 'GitHub');
+      await assertProvisionProjectsPermission(ctx.connection.httpClient);
+      const token = await resolveDevOpsToken(ctx.console, 'GitHub');
+      const github = new GitHubClient(token, {
+        onWarning: (message) => {
+          ctx.console.warn(message);
+        },
+      });
+      return onboardCiGithub(
+        ctx.connection,
+        github,
+        options,
+        ctx.console,
+        workflowTemplate,
+        telemetry,
+      );
     });
 
   // Hidden flush command — only registered when running as a telemetry worker.

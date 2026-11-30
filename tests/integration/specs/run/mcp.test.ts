@@ -29,6 +29,7 @@ import { SONARQUBE_MCP_DOCKER_IMAGE_NAME } from '@/core/config-constants.ts';
 
 import { IS_WINDOWS, TestHarness } from '../../harness';
 import { spawnCliProcess } from '../../harness/cli-runner.ts';
+import { HostedMcpFixture, INITIALIZE, line, messages, TOKEN } from './fixtures/hosted-mcp.ts';
 
 const EXECUTABLE_MODE = 0o755;
 const PATH_SEP = IS_WINDOWS ? ';' : ':';
@@ -516,7 +517,7 @@ describe('run mcp', () => {
           message: "Not authenticated. Run 'sonar auth login' to authenticate.",
         },
       });
-      expect(result.stderr).toBe('');
+      expect(result.stderr).toContain('MCP startup failed: Not authenticated.');
     },
     { timeout: 15000 },
   );
@@ -534,7 +535,7 @@ describe('run mcp', () => {
 
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toBe('');
-      expect(result.stderr).toBe('');
+      expect(result.stderr).toContain('MCP startup failed: Not authenticated.');
     },
     { timeout: 15000 },
   );
@@ -584,5 +585,105 @@ describe('run mcp', () => {
       expect(result.stdout).not.toContain('Found sonar-project.properties');
     },
     { timeout: 15000 },
+  );
+});
+
+describe('run mcp transport selection', () => {
+  let harness: TestHarness;
+  let fixture: HostedMcpFixture;
+  beforeEach(async () => {
+    harness = await TestHarness.create();
+    fixture = new HostedMcpFixture(harness);
+  });
+  afterEach(async () => {
+    await harness.dispose();
+    await fixture.server.stop(true);
+  });
+
+  it.each(['flag', 'config'])(
+    'forces the container via %s without checking hosted health',
+    async (source) => {
+      if (source === 'config') fixture.setConfig('mcp.transport', 'stdio');
+      const result = await harness.run(source === 'flag' ? 'run mcp --transport stdio' : 'run mcp');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toBe('fallback-container\n');
+      expect(fixture.healthRequests).toBe(0);
+      expect(fixture.requests).toHaveLength(0);
+      expect(harness.cwd.file('docker.jsonl').asText()).toContain('run');
+    },
+    15000,
+  );
+
+  it.each(['flag', 'config'])(
+    'fails without a container when HTTP forced via %s is unavailable',
+    async (source) => {
+      if (source === 'config') fixture.setConfig('mcp.transport', 'http');
+      fixture.healthStatus = 404;
+      const result = await harness.runWithStdin(
+        source === 'flag' ? 'run mcp --transport http' : 'run mcp',
+        line(INITIALIZE),
+      );
+      expect(result.exitCode).toBe(1);
+      expect(messages(result.stdout)[0]?.error?.message).toContain(
+        'health check returned HTTP 404',
+      );
+      expect(result.stdout).toContain('Hosted MCP unavailable');
+      expect(harness.cwd.file('docker.jsonl').exists()).toBe(false);
+    },
+    15000,
+  );
+
+  it('rejects an invalid transport before starting MCP', async () => {
+    const result = await harness.run('run mcp --transport invalid');
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('Allowed choices are stdio, http, auto');
+    expect(fixture.healthRequests).toBe(0);
+    expect(harness.cwd.file('docker.jsonl').exists()).toBe(false);
+  });
+
+  it.each(['auto', 'http'])(
+    'explicit --transport %s overrides configured stdio',
+    async (transport) => {
+      fixture.setConfig('mcp.transport', 'stdio');
+      const session = await fixture.connect(`run mcp --transport ${transport}`);
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(fixture.healthRequests).toBe(1);
+      expect(harness.cwd.file('docker.jsonl').exists()).toBe(false);
+    },
+    15000,
+  );
+
+  it.each([404, 503])(
+    'falls back on health HTTP %s',
+    async (status) => {
+      fixture.healthStatus = status;
+      const result = await harness.run('run mcp');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toBe('fallback-container\n');
+      expect(result.stderr).toContain(`health check returned HTTP ${status}`);
+      expect(result.stderr).toContain('configure and enable hosted MCP');
+      expect(harness.cwd.file('docker.jsonl').asText()).toContain('run');
+    },
+    15000,
+  );
+
+  it.each(['eu', 'us'])(
+    'falls back on Cloud %s without the Server admin hint',
+    async (region) => {
+      harness.withAuth(fixture.server.url.origin, TOKEN, 'test-org');
+      if (region === 'us')
+        harness.withExtraEnv({
+          SONARQUBE_CLI_SONARCLOUD_US_URL: fixture.server.url.origin,
+          SONARQUBE_CLI_SONARCLOUD_US_API_URL: fixture.server.url.origin,
+        });
+      fixture.healthStatus = 404;
+      const result = await harness.run('run mcp');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toBe('fallback-container\n');
+      expect(result.stderr).toContain('local container fallback');
+      expect(result.stderr).not.toContain('ask an administrator');
+    },
+    15000,
   );
 });

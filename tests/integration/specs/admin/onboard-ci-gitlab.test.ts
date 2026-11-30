@@ -23,6 +23,7 @@ import * as yaml from 'js-yaml';
 
 import { ALPHA_ENV_VAR } from '@/core/commands/stage.ts';
 
+import { readTelemetryEvents } from '../../../_common/telemetry-helpers.ts';
 import type { FakeGitLabProject, FakeGitLabServer } from '../../harness/fake-gitlab-server.js';
 import type { FakeSonarQubeServer } from '../../harness/fake-sonarqube-server.js';
 import { TestHarness } from '../../harness/index.js';
@@ -42,6 +43,7 @@ async function startServers(
     bindings?: Array<{ projectKey: string; repository: string; dopSettingId: string }>;
     hasProvisionProjects?: boolean;
     analyzedProjectKeys?: string[];
+    componentShowStatus?: number;
     branchFailureProjectIds?: number[];
   } = {},
 ): Promise<{ sqsServer: FakeSonarQubeServer; gitlabServer: FakeGitLabServer }> {
@@ -51,14 +53,17 @@ async function startServers(
   }
   const gitlabServer = await gitlabBuilder.start();
 
-  const sqsServer = await harness
+  const sqsBuilder = harness
     .newFakeServer()
     .withAuthToken('test-token')
     .withDopSettings(dopSettings(gitlabServer.baseUrl()))
     .withProjectBindings(opts.bindings ?? [])
     .withProvisionProjectsPermission(opts.hasProvisionProjects ?? true)
-    .withAnalyzedProjects(opts.analyzedProjectKeys ?? [])
-    .start();
+    .withAnalyzedProjects(opts.analyzedProjectKeys ?? []);
+  if (opts.componentShowStatus !== undefined) {
+    sqsBuilder.withComponentShowStatus(opts.componentShowStatus);
+  }
+  const sqsServer = await sqsBuilder.start();
 
   harness.withAuth(sqsServer.baseUrl(), 'test-token');
   return { sqsServer, gitlabServer };
@@ -69,7 +74,11 @@ describe('sonar admin onboard-ci gitlab', () => {
 
   beforeEach(async () => {
     harness = await TestHarness.create();
-    harness.withExtraEnv({ [ALPHA_ENV_VAR]: 'true', GITLAB_TOKEN: 'gl-token' });
+    harness.withExtraEnv({
+      [ALPHA_ENV_VAR]: 'true',
+      GITLAB_TOKEN: 'gl-token',
+      __SQ_CLI_TEST_FAST_WRITES: '1',
+    });
   });
 
   afterEach(async () => {
@@ -285,6 +294,47 @@ describe('sonar admin onboard-ci gitlab', () => {
     });
   });
 
+  it.each([false, true])(
+    'skips repositories with multiple project keys (dry run: %s)',
+    async (dryRun) => {
+      const { gitlabServer } = await startServers(harness, {
+        gitlabProjects: [
+          {
+            id: 1,
+            name: 'sample',
+            path_with_namespace: `${GROUP}/sample`,
+            default_branch: 'main',
+            rootFiles: [],
+          },
+        ],
+        bindings: ['first', 'second'].map((projectKey) => ({
+          projectKey,
+          repository: '1',
+          dopSettingId: DOP_SETTING_ID,
+        })),
+      });
+      const result = await harness.run(
+        `admin onboard-ci gitlab --group ${GROUP}${dryRun ? ' --dry-run' : ''}`,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain(
+        'skipped (repository is bound to multiple SonarQube project keys)',
+      );
+      expect(result.stdout).not.toContain('MULTIPLE_PROJECT_KEYS');
+      const report = harness.cwd
+        .file(dryRun ? 'sonar-onboard-ci-report-dry.json' : 'sonar-onboard-ci-report.json')
+        .asJson();
+      expect(report[dryRun ? 'wouldSkip' : 'skipped']).toEqual([
+        { repo: `${GROUP}/sample`, reason: 'MULTIPLE_PROJECT_KEYS' },
+      ]);
+      expect(report[dryRun ? 'wouldOpenMr' : 'opened']).toEqual([]);
+      expect(report.failed).toEqual([]);
+      expect(gitlabServer.getRecordedRequests().every((request) => request.method === 'GET')).toBe(
+        true,
+      );
+    },
+  );
+
   describe('skip conditions', () => {
     it('skips repo when Jenkinsfile is present (OTHER_CI_DETECTED)', async () => {
       const { gitlabServer } = await startServers(harness, {
@@ -309,7 +359,21 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(gitlabServer.createdMrs).toHaveLength(0);
     });
 
-    it('skips repo when .gitlab-ci.yml already references SONAR_HOST_URL (ALREADY_CONFIGURED)', async () => {
+    it.each([
+      {
+        name: 'SONAR_HOST_URL',
+        content:
+          'include:\n  - local: other.yml\nvariables:\n  SONAR_HOST_URL: https://sonar.example.com\n',
+      },
+      {
+        name: 'Gradle tasks before sonar',
+        content: 'scan:\n  script:\n    - ./gradlew build sonar -Dsonar.token=$ANALYSIS_TOKEN\n',
+      },
+      {
+        name: 'Gradle options before sonar',
+        content: 'scan:\n  script:\n    - gradle --info build sonar\n',
+      },
+    ])('skips existing analysis detected by $name', async ({ content }) => {
       const { gitlabServer } = await startServers(harness, {
         gitlabProjects: [
           {
@@ -320,8 +384,7 @@ describe('sonar admin onboard-ci gitlab', () => {
             rootFiles: [
               {
                 name: '.gitlab-ci.yml',
-                content:
-                  'include:\n  - local: other.yml\nvariables:\n  SONAR_HOST_URL: https://sonar.example.com\n',
+                content,
               },
             ],
           },
@@ -338,7 +401,7 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(gitlabServer.createdMrs).toHaveLength(0);
     });
 
-    it('skips a manually-configured sonarqube-analysis job that uses neither sonar-scanner nor SONAR_HOST_URL literally (ALREADY_CONFIGURED)', async () => {
+    it('skips an existing sonarqube-analysis job using a wrapper script', async () => {
       const { gitlabServer } = await startServers(harness, {
         gitlabProjects: [
           {
@@ -349,7 +412,7 @@ describe('sonar admin onboard-ci gitlab', () => {
             rootFiles: [
               {
                 name: '.gitlab-ci.yml',
-                content: 'sonarqube-analysis:\n  script:\n    - mvn verify sonar:sonar\n',
+                content: 'sonarqube-analysis:\n  script:\n    - ./run-analysis.sh\n',
               },
             ],
           },
@@ -429,11 +492,84 @@ describe('sonar admin onboard-ci gitlab', () => {
         ],
       });
 
+      harness.state().withTelemetryEnabled();
+      const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
+
+      expect(result.exitCode).toBe(0);
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].event_payload).toMatchObject({
+        platform: 'GitLab',
+        created_count: 0,
+        failed_count: 0,
+      });
+      expect(result.stdout).toContain('MR already open');
+      expect(gitlabServer.createdMrs).toHaveLength(0);
+      expect(harness.cwd.file('sonar-onboard-ci-report.json').asJson().skipped).toEqual([
+        {
+          repo: `${GROUP}/open-mr-repo`,
+          reason: 'MR_ALREADY_OPEN',
+          mrUrl: 'http://localhost/mr/1',
+        },
+      ]);
+    });
+
+    it('preserves the branch when an MR opens after assessment', async () => {
+      let mrLookups = 0;
+      const { gitlabServer } = await startServers(harness, {
+        gitlabProjects: [
+          {
+            id: 5,
+            name: 'open-mr-repo',
+            path_with_namespace: `${GROUP}/open-mr-repo`,
+            default_branch: 'main',
+            existingBranches: ['sonar/add-sonar-analysis-job'],
+            get hasOpenSonarMr() {
+              return ++mrLookups > 1;
+            },
+          },
+        ],
+        bindings: [
+          { projectKey: 'mycompany_open-mr-repo', repository: '5', dopSettingId: DOP_SETTING_ID },
+        ],
+      });
+
       const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('MR already open');
+      expect(gitlabServer.deletedBranches).toHaveLength(0);
+      expect(gitlabServer.createdBranches).toHaveLength(0);
+      expect(gitlabServer.committedFiles).toHaveLength(0);
       expect(gitlabServer.createdMrs).toHaveLength(0);
+    });
+
+    it('fails without writes when a bound SonarQube project is missing', async () => {
+      const { gitlabServer } = await startServers(harness, {
+        gitlabProjects: [
+          {
+            id: 6,
+            name: 'missing-project',
+            path_with_namespace: `${GROUP}/missing-project`,
+            default_branch: 'main',
+          },
+        ],
+        bindings: [{ projectKey: 'missing-key', repository: '6', dopSettingId: DOP_SETTING_ID }],
+        componentShowStatus: 404,
+      });
+
+      const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout + result.stderr).toContain(
+        "Bound SonarQube project 'missing-key' is missing or inaccessible.",
+      );
+      expect(gitlabServer.getRecordedRequests().every((request) => request.method === 'GET')).toBe(
+        true,
+      );
     });
 
     it('skips repo whose SonarQube project already has analyses (ALREADY_CONFIGURED)', async () => {
@@ -696,11 +832,18 @@ describe('sonar admin onboard-ci gitlab', () => {
         ],
       });
 
+      harness.state().withTelemetryEnabled();
       const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP} --dry-run`);
 
       expect(result.exitCode).toBe(0);
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events).toHaveLength(0);
       expect(result.stdout).toContain('DRY RUN');
       expect(result.stdout).toContain('would open MR');
+      expect(result.stdout).toContain('Would open 1 MRs · skip 1 · fail 0');
       expect(result.stdout).toContain('No changes were made');
       expect(gitlabServer.createdMrs).toHaveLength(0);
       expect(gitlabServer.committedFiles).toHaveLength(0);
@@ -1115,7 +1258,7 @@ describe('sonar admin onboard-ci gitlab', () => {
   });
 
   describe('happy path', () => {
-    it('opens an MR for a repo bound in SonarQube', async () => {
+    it('opens an MR when repeated bindings contain only one distinct project key', async () => {
       const { gitlabServer } = await startServers(harness, {
         gitlabProjects: [
           {
@@ -1128,12 +1271,24 @@ describe('sonar admin onboard-ci gitlab', () => {
         ],
         bindings: [
           { projectKey: 'mycompany_my-repo', repository: '60', dopSettingId: DOP_SETTING_ID },
+          { projectKey: 'mycompany_my-repo', repository: '60', dopSettingId: DOP_SETTING_ID },
         ],
       });
 
+      harness.state().withTelemetryEnabled();
       const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
 
       expect(result.exitCode).toBe(0);
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].event_payload).toMatchObject({
+        platform: 'GitLab',
+        created_count: 1,
+        failed_count: 0,
+      });
       expect(result.stdout).toContain('Opened 1 MRs');
       expect(gitlabServer.createdMrs).toHaveLength(1);
       expect(gitlabServer.createdMrs[0].projectId).toBe(60);
@@ -1173,6 +1328,19 @@ describe('sonar admin onboard-ci gitlab', () => {
         branch: 'sonar/add-sonar-analysis-job',
       });
       expect(gitlabServer.createdMrs).toHaveLength(1);
+
+      const requestCount = gitlabServer.getRecordedRequests().length;
+      const rerun = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
+
+      expect(rerun.exitCode).toBe(0);
+      expect(rerun.stdout).toContain('MR already open');
+      expect(gitlabServer.createdMrs).toHaveLength(1);
+      expect(
+        gitlabServer
+          .getRecordedRequests()
+          .slice(requestCount)
+          .every((request) => request.method === 'GET'),
+      ).toBe(true);
     });
 
     it('handles a mix of repos: opens MRs, skips others, and prints summary', async () => {
@@ -1215,7 +1383,7 @@ describe('sonar admin onboard-ci gitlab', () => {
     });
 
     it('writes a report file', async () => {
-      await startServers(harness, {
+      const { gitlabServer } = await startServers(harness, {
         gitlabProjects: [
           {
             id: 64,
@@ -1238,8 +1406,13 @@ describe('sonar admin onboard-ci gitlab', () => {
       const report = harness.cwd.file('sonar-onboard-ci-report.json').asJson() as {
         opened: Array<{ repo: string; projectKey: string; mrUrl: string }>;
       };
-      expect(report.opened).toHaveLength(1);
-      expect(report.opened[0].repo).toBe(`${GROUP}/my-repo`);
+      expect(report.opened).toEqual([
+        {
+          repo: `${GROUP}/my-repo`,
+          projectKey: 'mycompany_my-repo',
+          mrUrl: gitlabServer.createdMrs[0].webUrl,
+        },
+      ]);
     });
 
     it('injects --scanner-property values into the generated CI script', async () => {
@@ -1360,9 +1533,20 @@ describe('sonar admin onboard-ci gitlab', () => {
         branchFailureProjectIds: [93],
       });
 
+      harness.state().withTelemetryEnabled();
       const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
 
       expect(result.exitCode).toBe(1);
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].event_payload).toMatchObject({
+        platform: 'GitLab',
+        created_count: 1,
+        failed_count: 1,
+      });
       expect(result.stdout).toContain('Opened 1 MRs');
       expect(result.stderr).toContain('1 repositories failed to process');
       expect(gitlabServer.createdMrs).toHaveLength(1);
