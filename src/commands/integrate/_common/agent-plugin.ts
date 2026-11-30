@@ -18,7 +18,11 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
+import {
+  ProcessTimedOutError,
+  spawnProcessWithTimeout,
+  type SpawnResult,
+} from '@/core/process/process.ts';
 import { stripAnsi } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 
@@ -71,7 +75,7 @@ function piStatus(output: string): PluginStatus {
   return userPackages
     .split('\n')
     .some((line) =>
-      /^  (?:git:github\.com\/|https:\/\/github\.com\/|git@github\.com:)SonarSource\/sonarqube-agent-plugins(?:\.git)?(?:@[^ ]+)?(?: \(filtered\))?$/.test(
+      /^ {2}(?:git:github\.com\/|https:\/\/github\.com\/|git@github\.com:)SonarSource\/sonarqube-agent-plugins(?:\.git)?(?:@[^ ]+)?(?: \(filtered\))?$/.test(
         line.trimEnd(),
       ),
     )
@@ -134,6 +138,30 @@ function manualInstall(installer: PluginInstaller): string {
   return installer.install.map((args) => `${installer.command} ${args.join(' ')}`).join(' && ');
 }
 
+type RunAgentCommand = (args: string[], timeout: number) => Promise<SpawnResult>;
+
+async function resolveInstallCommands(
+  integrationId: string,
+  installer: PluginInstaller,
+  run: RunAgentCommand,
+): Promise<string[][] | undefined> {
+  if (integrationId !== 'codex') return installer.install;
+  const result = await run(['plugin', 'marketplace', 'list', '--json'], CHECK_TIMEOUT_MS);
+  const catalog: unknown = result.exitCode === 0 ? JSON.parse(result.stdout) : null;
+  if (
+    !catalog ||
+    typeof catalog !== 'object' ||
+    !('marketplaces' in catalog) ||
+    !Array.isArray(catalog.marketplaces)
+  )
+    return undefined;
+  const registered = catalog.marketplaces.some(
+    (entry: unknown) =>
+      entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
+  );
+  return registered ? installer.install.slice(1) : installer.install;
+}
+
 /** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */
 export async function ensureAgentPlugin(
   integrationId: string,
@@ -187,27 +215,10 @@ export async function ensureAgentPlugin(
       warn(`Could not recognize the plugin list from ${installer.command}.`);
       return;
     }
-    let commands = installer.install;
-    if (integrationId === 'codex') {
-      const result = await run(['plugin', 'marketplace', 'list', '--json'], CHECK_TIMEOUT_MS);
-      const catalog: unknown = result.exitCode === 0 ? JSON.parse(result.stdout) : null;
-      if (
-        !catalog ||
-        typeof catalog !== 'object' ||
-        !('marketplaces' in catalog) ||
-        !Array.isArray(catalog.marketplaces)
-      ) {
-        warn('Could not check the Codex plugin marketplaces.');
-        return;
-      }
-      if (
-        catalog.marketplaces.some(
-          (entry: unknown) =>
-            entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
-        )
-      ) {
-        commands = commands.slice(1);
-      }
+    const commands = await resolveInstallCommands(integrationId, installer, run);
+    if (!commands) {
+      warn('Could not check the Codex plugin marketplaces.');
+      return;
     }
     console.info(`Installing the SonarQube plugin with ${installer.command}...`);
     for (const args of commands) {
@@ -229,12 +240,16 @@ export async function ensureAgentPlugin(
       'SonarQube plugin installed. Restart your agent session to load its skills.',
     );
   } catch (error) {
-    if (error instanceof ProcessTimedOutError) {
-      warn('The agent CLI timed out; it may be waiting for confirmation or network access.');
-    } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      warn(`${installer.command} is not installed or is not on PATH.`);
-    } else {
-      warn(`Could not check or install the plugin with ${installer.command}.`);
-    }
+    reportPluginError(error, installer.command, warn);
+  }
+}
+
+function reportPluginError(error: unknown, command: string, warn: (reason: string) => void): void {
+  if (error instanceof ProcessTimedOutError) {
+    warn('The agent CLI timed out; it may be waiting for confirmation or network access.');
+  } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    warn(`${command} is not installed or is not on PATH.`);
+  } else {
+    warn(`Could not check or install the plugin with ${command}.`);
   }
 }

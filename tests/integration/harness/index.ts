@@ -20,7 +20,7 @@
 
 // TestHarness — main entry point for integration tests
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +53,25 @@ export { hookScriptName, hookScriptPath, IS_WINDOWS, normalizePath } from './pla
 export type { CliResult, RecordedRequest, RunInteractiveOptions } from './types.js';
 
 const RM_BUDGET_MS = 2_000;
+let agentCliStubDir: string | undefined;
+
+function getAgentCliStubDir(): string {
+  if (agentCliStubDir) return agentCliStubDir;
+  const binDir = mkdtempSync(join(tmpdir(), 'sonar-agent-cli-stubs-'));
+  // Reuse linked binaries across harnesses: copying six Bun runtimes per test overwhelms Windows I/O.
+  for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi']) {
+    installRecordingStub(
+      join(binDir, IS_WINDOWS ? `${command}.exe` : command),
+      { invocationsFile: join(binDir, `${command}-invocations.jsonl`), fallback: { exitCode: 1 } },
+      { linkBinary: true },
+    );
+  }
+  process.on('exit', () => {
+    rmSync(binDir, { recursive: true, force: true, maxRetries: 2 });
+  });
+  agentCliStubDir = binDir;
+  return binDir;
+}
 
 export class TestHarness {
   public readonly cwd: Dir;
@@ -99,14 +118,10 @@ export class TestHarness {
     const tempDir = canonicalizePath(rawDir);
     const harness = new TestHarness(tempDir, options.homeName ?? 'home');
     // Integration tests must never invoke real agent plugin installers from the host PATH.
-    const agentBin = harness.userHome.dir('agent-cli-stubs').path;
-    for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi']) {
-      installRecordingStub(join(agentBin, IS_WINDOWS ? `${command}.exe` : command), {
-        invocationsFile: harness.tempDir.file(`${command}-invocations.jsonl`).path,
-        fallback: { exitCode: 1 },
-      });
-    }
-    harness.systemEnvVars.PATH = harness.pathWith([agentBin], harness.systemEnvVars.PATH);
+    harness.systemEnvVars.PATH = harness.pathWith(
+      [getAgentCliStubDir()],
+      harness.systemEnvVars.PATH,
+    );
     return Promise.resolve(harness);
   }
 
