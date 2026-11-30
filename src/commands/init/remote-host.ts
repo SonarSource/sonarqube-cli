@@ -40,7 +40,7 @@ function isAzureHost(host: string): boolean {
 }
 
 function isBindableHost(host: string): boolean {
-  return host === GITHUB_HOST || isAzureHost(host);
+  return host === GITHUB_HOST || host === GITLAB_HOST || isAzureHost(host);
 }
 
 /** Whether init recognizes the remote for binding. Self-hosted instances are not recognized. */
@@ -64,7 +64,7 @@ export function classifyRemoteHost(remote: string | undefined): InitRemoteHost |
 
 /**
  * The repository slug `sonar import --repo` expects: `owner/repo` on GitHub, `project/repo` on
- * Azure DevOps. Null when the remote is not a recognized bindable one.
+ * Azure DevOps, and the full namespace/repository path on GitLab.com. Null for unsupported remotes.
  */
 export function remoteRepositorySlug(remote: string): string | null {
   const parsed = parseGitRemote(remote);
@@ -81,5 +81,6 @@ export function remoteRepositorySlug(remote: string): string | null {
     return `${match[1]}/${match[2]}`;
   }
   const parts = path.split('/').filter(Boolean);
-  return parts.length === 2 ? parts.join('/') : null;
+  const validPath = host === GITLAB_HOST ? parts.length >= 2 : parts.length === 2;
+  return validPath ? parts.join('/') : null;
 }

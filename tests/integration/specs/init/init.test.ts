@@ -482,7 +482,7 @@ describe('sonar init', () => {
     'leaves --bind out of the options it lists when the remote cannot be bound',
     async () => {
       await signInToCloud(() => {});
-      withRemote(GITLAB_REMOTE);
+      withRemote('https://gitlab.example.com/example/repository.git');
 
       const result = await harness.run('init --non-interactive');
 
@@ -1055,11 +1055,11 @@ describe('sonar init', () => {
       async function startWithExistingProject() {
         const { projectKey } = generateProjectProposal(
           harness.cwd.path,
-          'https://gitlab.com/example/repository.git',
+          'https://gitlab.example.com/example/repository.git',
           ORG,
         );
         const server = await startServer((s) => s.withProject(projectKey));
-        withRemote(GITLAB_REMOTE);
+        withRemote('https://gitlab.example.com/example/repository.git');
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
         return { projectKey, server };
       }
@@ -1261,6 +1261,121 @@ describe('sonar init', () => {
     );
   });
 
+  describe('GitLab.com binding', () => {
+    const SLUG = 'group/subgroup/repository';
+
+    function provisionRequests(server: FakeSonarQubeServer) {
+      return server
+        .getRecordedRequests()
+        .filter((request) => request.path === '/api/alm_integration/provision_projects');
+    }
+
+    it.each([
+      ['https://gitlab.com/example/repository.git', 'example/repository'],
+      ['git@gitlab.com:group/subgroup/repository.git', SLUG],
+      ['ssh://git@gitlab.com/group/subgroup/repository.git', SLUG],
+      ['https://gitlab.com/group/subgroup/repository.git', SLUG],
+    ])(
+      'binds %s using the repository ID and saves its mapping',
+      async (remote, slug) => {
+        const server = await newCloudServer()
+          .withOrganizations([
+            { key: ORG, name: ORG, alm: { key: 'gitlab' }, actions: { admin: true } },
+          ])
+          .withDopRepositories(ORG, [
+            { id: 'wrong-repo', name: 'repository', slug: 'other/subgroup/repository' },
+            { id: 'gitlab-repo', name: 'repository', slug },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote(remote);
+
+        const result = await harness.run('init --non-interactive --bind');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Created project');
+        const requests = provisionRequests(server);
+        expect(requests).toHaveLength(1);
+        expect(new URLSearchParams(requests[0].body ?? '').get('installationKeys')).toBe(
+          'gitlab-repo',
+        );
+        const config = harness.cwd.file('.sonar-config.json').asJson() as {
+          project: { projectKey: string; organization: string };
+        };
+        expect(config.project.organization).toBe(ORG);
+        expect(result.stdout).toContain(config.project.projectKey);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'offers interactive binding after GitLab organization authorization',
+      async () => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        const server = await newCloudServer()
+          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .withDopRepositories(ORG, [{ id: 'gitlab-repo', name: 'repository', slug: SLUG }])
+          .withOrganizationBindingAppearingAfter(ORG, 'gitlab', 1)
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote('git@gitlab.com:group/subgroup/repository.git');
+
+        const session = harness.runInteractive('init');
+        await session.accept('Bind this repository');
+        await session.accept('Authorize it in the browser');
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Created project');
+        expect(result.stdout).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(provisionRequests(server)).toHaveLength(1);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'creates nothing when GitLab authorization is declined',
+      async () => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        const server = await newCloudServer()
+          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote(GITLAB_REMOTE);
+
+        const session = harness.runInteractive('init --bind');
+        await session.decline('Authorize it in the browser');
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(1);
+        expect(provisionRequests(server)).toHaveLength(0);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'requires a browser link for a noninteractive unlinked organization',
+      async () => {
+        const server = await newCloudServer()
+          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote(GITLAB_REMOTE);
+
+        const result = await harness.run('init --non-interactive --bind');
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(provisionRequests(server)).toHaveLength(0);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+  });
+
   describe('intent options', () => {
     function projectsCreated(server: FakeSonarQubeServer) {
       return server.getRecordedRequests().filter((r) => r.path === '/api/projects/create');
@@ -1374,13 +1489,13 @@ describe('sonar init', () => {
       async () => {
         const server = await newCloudServer().start();
         harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
-        withRemote(GITLAB_REMOTE);
+        withRemote('https://gitlab.example.com/example/repository.git');
 
         const result = await harness.run('init --non-interactive --bind');
 
         expect(result.exitCode).toBe(2);
         expect(result.stderr).toContain(
-          '--bind is unavailable: the git remote is not a GitHub or Azure DevOps repository.',
+          '--bind is unavailable: the git remote is not a GitHub, Azure DevOps, or GitLab.com repository.',
         );
         expect(result.stderr).toContain("Run 'sonar init' again with --link <key>");
         expect(result.stderr).not.toContain('--create');
