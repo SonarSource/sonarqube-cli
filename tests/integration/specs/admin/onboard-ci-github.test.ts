@@ -147,6 +147,10 @@ describe('GitHub bulk CI onboarding', () => {
         let telemetry: OnboardingTelemetry | null = null;
         if (!options.dryRun) {
           telemetry = new OnboardingTelemetry('GitHub');
+          telemetry.setWorkflowOptions({
+            template: options.workflowTemplate !== undefined,
+            triggerOn: options.triggerOn,
+          });
           telemetryEvents.push(telemetry);
         }
         return onboardCiGithub(connection, client, options, console, workflowTemplate, telemetry);
@@ -219,6 +223,9 @@ describe('GitHub bulk CI onboarding', () => {
     expect(error).toMatchObject({ message: '1 repositories failed to process.' });
     expect(telemetryEvents[0].payload).toEqual({
       platform: 'GitHub',
+      workflow_mode: 'generated',
+      trigger_mode: 'both',
+      selected_count: 3,
       created_count: 1,
       failed_count: 1,
     });
@@ -268,8 +275,24 @@ describe('GitHub bulk CI onboarding', () => {
     expect(console.findCall('outro', 'Would open 1 PRs · skip 1 · fail 0')).toBeDefined();
   });
 
+  it.each(['main', 'pr'] as const)('records the %s trigger mode', async (triggerOn) => {
+    const { run, telemetryEvents } = await setup();
+
+    await run({ ...OPTIONS, triggerOn });
+
+    expect(telemetryEvents[0].payload).toMatchObject({
+      workflow_mode: 'generated',
+      trigger_mode: triggerOn,
+      selected_count: 1,
+    });
+  });
+
   it('selects repositories by short or full name, ignoring duplicates and comments', async () => {
-    const { run, github } = await setup([{ name: 'first' }, { name: 'second' }, { name: 'third' }]);
+    const { run, github, telemetryEvents } = await setup([
+      { name: 'first' },
+      { name: 'second' },
+      { name: 'third' },
+    ]);
     harness.cwd.writeFile(
       'repos.txt',
       `# Selected repositories\nfirst\n${ORG}/second\nfirst\nunknown\n`,
@@ -278,6 +301,7 @@ describe('GitHub bulk CI onboarding', () => {
 
     await run({ ...OPTIONS, reposFile: path });
 
+    expect(telemetryEvents[0].payload.selected_count).toBe(2);
     expect(
       github
         .getRecordedRequests()
@@ -297,11 +321,17 @@ describe('GitHub bulk CI onboarding', () => {
     expect(telemetryEvents.map(({ payload }) => payload)).toEqual([
       {
         platform: 'GitHub',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 1,
         failed_count: 0,
       },
       {
         platform: 'GitHub',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 0,
         failed_count: 0,
       },
@@ -338,6 +368,9 @@ describe('GitHub bulk CI onboarding', () => {
       await run();
       expect(telemetryEvents[0].payload).toEqual({
         platform: 'GitHub',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 0,
         failed_count: 0,
       });
@@ -356,7 +389,12 @@ describe('GitHub bulk CI onboarding', () => {
     harness.cwd.writeFile('workflow.yml', 'changed after validation');
 
     await run(options, workflowTemplate);
-    expect(telemetryEvents[0].payload.created_count).toBe(1);
+    expect(telemetryEvents[0].payload).toMatchObject({
+      workflow_mode: 'template',
+      trigger_mode: 'template',
+      selected_count: 1,
+      created_count: 1,
+    });
 
     expect(await client.getFileContent(`${ORG}/sample`, WORKFLOW_PATH, CI_BRANCH)).toBe(
       TEMPLATE.replaceAll('{{SONAR_PROJECT_KEY}}', 'sample-key'),
@@ -364,11 +402,12 @@ describe('GitHub bulk CI onboarding', () => {
   });
 
   it('writes an empty report when no repositories are selected', async () => {
-    const { run, github } = await setup();
+    const { run, github, telemetryEvents } = await setup();
     harness.cwd.writeFile('repos.txt', '# Nothing selected\n');
 
     await run({ ...OPTIONS, reposFile: harness.cwd.file('repos.txt').path });
 
+    expect(telemetryEvents[0].payload.selected_count).toBe(0);
     expect(harness.cwd.file('sonar-onboard-ci-report.json').asJson()).toEqual({
       opened: [],
       skipped: [],
@@ -411,6 +450,9 @@ describe('GitHub bulk CI onboarding', () => {
     expect(events).toHaveLength(1);
     expect(events[0].event_payload).toMatchObject({
       platform: 'GitHub',
+      workflow_mode: 'generated',
+      trigger_mode: 'both',
+      selected_count: null,
       created_count: 0,
       failed_count: 0,
     });

@@ -1490,6 +1490,10 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
         ctx.recordTelemetry(telemetry);
       }
       const options = validateOnboardCiGitlabOptions(input);
+      telemetry?.setWorkflowOptions({
+        template: options.jobTemplate !== undefined,
+        triggerOn: options.triggerOn,
+      });
       assertOnPremiseConnection(ctx.auth, 'GitLab');
       await assertProvisionProjectsPermission(ctx.connection.httpClient);
       const gitlabToken = await resolveDevOpsToken(ctx.console, 'GitLab');
@@ -1514,6 +1518,10 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
         ctx.recordTelemetry(telemetry);
       }
       const workflowTemplate = validateOnboardCiGithubOptions(options);
+      telemetry?.setWorkflowOptions({
+        template: options.workflowTemplate !== undefined,
+        triggerOn: options.triggerOn,
+      });
       assertOnPremiseConnection(ctx.auth, 'GitHub');
       await assertProvisionProjectsPermission(ctx.connection.httpClient);
       const token = await resolveDevOpsToken(ctx.console, 'GitHub');
