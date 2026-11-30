@@ -21,6 +21,7 @@
 import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { Console, MultiSelectOption } from '@/core/ui/console.ts';
 
+import { resolveBitbucketWorkspace } from './bitbucket-workspace.ts';
 import type { DopRepository, ImportApiClient } from './import-api.ts';
 import {
   type FetchPage,
@@ -311,6 +312,7 @@ export interface RepoSource {
   notFoundHint: string;
   almKey: string | undefined;
   onlyPrivateProjects: OnlyPrivateProjects;
+  bitbucketWorkspace?: string;
 }
 
 /**
@@ -354,6 +356,11 @@ export async function resolveRepos(
     });
   }
 
+  const bitbucketWorkspace =
+    almKey === 'bitbucket' && opts.repo?.some((slug) => slug.includes('/'))
+      ? await resolveBitbucketWorkspace(client, orgKey)
+      : undefined;
+
   return selectRepos(
     {
       fetchPage: (pageIndex, pageSize) =>
@@ -362,7 +369,11 @@ export async function resolveRepos(
       platformScope: "the selected organization's DevOps platform",
       noRepositoriesHint:
         'The organization may have no repositories visible to its connected DevOps platform, or the platform connection may need to be reconfigured.',
-      notFoundHint: 'Check that the repository slug(s) are correct and visible to the org.',
+      notFoundHint:
+        almKey === 'bitbucket'
+          ? 'Check that the repository workspace matches the linked Bitbucket workspace. To link an existing project, run sonar init --link <key>.'
+          : 'Check that the repository slug(s) are correct and visible to the org.',
+      bitbucketWorkspace,
       almKey,
       onlyPrivateProjects,
     },
@@ -515,7 +526,12 @@ async function resolveReposBySlug(
   allowImported: boolean,
 ): Promise<ResolvedRepo[]> {
   const { almKey, onlyPrivateProjects } = source;
-  const matches = await findReposBySlugs(source.fetchPage, slugs, almKey);
+  const matches = await findReposBySlugs(
+    source.fetchPage,
+    slugs,
+    almKey,
+    source.bitbucketWorkspace,
+  );
 
   const notFound = slugs.filter((slug) => !matches.has(slug));
   if (notFound.length > 0) {
@@ -564,7 +580,7 @@ async function resolveReposBySlug(
     );
   }
 
-  return slugs.map((slug) => {
+  const repos = slugs.map((slug) => {
     const repo = matches.get(slug);
     if (!repo) {
       throw new CommandFailedError(`Repository '${slug}' not found.`);
@@ -575,6 +591,9 @@ async function resolveReposBySlug(
       boundProjectIds: repo.boundProjectIds,
     };
   });
+  return almKey === 'bitbucket'
+    ? [...new Map(repos.map((repo) => [repo.installationKey, repo])).values()]
+    : repos;
 }
 
 /**
@@ -622,6 +641,7 @@ async function findReposBySlugs(
   fetchPage: FetchPage,
   slugs: string[],
   almKey: string | undefined,
+  bitbucketWorkspace: string | undefined,
 ): Promise<Map<string, DopRepository>> {
   const remaining = new Set(slugs);
   const found = new Map<string, DopRepository>();
@@ -634,6 +654,7 @@ async function findReposBySlugs(
           almKey === 'bitbucket' &&
           !repo.slug.includes('/') &&
           /^[^/]+\/[^/]+$/.test(slug) &&
+          slug.split('/')[0] === bitbucketWorkspace &&
           slug.split('/')[1] === repo.slug;
         return slug === repo.slug || matchesBitbucketSlug;
       });

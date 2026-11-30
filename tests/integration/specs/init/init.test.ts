@@ -1386,7 +1386,7 @@ describe('sonar init', () => {
     }
 
     it.each([
-      'https://bitbucket.org/example/repository.git',
+      'https://bitbucket.org/workspace/repository',
       'git@bitbucket.org:workspace/repository.git',
       'ssh://git@bitbucket.org/workspace/repository.git',
       'https://bitbucket.org/workspace/repository.git',
@@ -1399,7 +1399,12 @@ describe('sonar init', () => {
       async (remote) => {
         const server = await newCloudServer()
           .withOrganizations([
-            { key: ORG, name: ORG, alm: { key: 'bitbucket' }, actions: { admin: true } },
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: 'bitbucket', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
           ])
           .withDopRepositories(ORG, [
             { id: 'wrong-repo', name: 'repository', slug: 'other/subgroup/repository' },
@@ -1437,7 +1442,14 @@ describe('sonar init', () => {
       async (remote) => {
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
         const server = await newCloudServer()
-          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: '', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
           .withDopRepositories(ORG, [
             { id: '{bitbucket-repo-uuid}', name: 'repository', slug: 'repository' },
           ])
@@ -1466,7 +1478,14 @@ describe('sonar init', () => {
       async () => {
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
         const server = await newCloudServer()
-          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: '', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
           .start();
         harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
         withRemote('https://bitbucket.org/workspace/repository.git');
@@ -1486,7 +1505,14 @@ describe('sonar init', () => {
       'requires a browser link for a noninteractive unlinked organization%s',
       async (dryRun) => {
         const server = await newCloudServer()
-          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: '', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
           .start();
         harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
         withRemote('https://bitbucket.org/workspace/repository.git');

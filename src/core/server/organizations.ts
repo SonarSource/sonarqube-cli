@@ -31,7 +31,7 @@ const MAX_ORGANIZATIONS_PER_PAGE = 500;
 export interface Organization {
   key: string;
   name: string;
-  alm?: { key: string };
+  alm?: { key: string; url?: string };
   actions?: { admin: boolean };
   onlyPrivateProjects?: { enabled: boolean };
 }

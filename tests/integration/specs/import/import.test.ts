@@ -519,15 +519,22 @@ describe('sonar import', () => {
     );
 
     it.each([
-      ['bitbucket', 'workspace/repository', true],
-      ['bitbucket', 'repository', true],
-      ['bitbucket', 'workspace/subgroup/repository', false],
-      ['github', 'workspace/repository', false],
-      ['gitlab', 'workspace/repository', false],
-      ['microsoft', 'workspace/repository', false],
+      ['bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'alice/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository,repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'a/repository,b/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/subgroup/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository', false, ''],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/alice'],
+      ['bitbucket', 'workspace/repository', false, 'https://github.com/workspace'],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/workspace/extra'],
+      ['github', 'workspace/repository', false, 'https://bitbucket.org/workspace'],
+      ['gitlab', 'workspace/repository', false, 'https://bitbucket.org/workspace'],
+      ['microsoft', 'workspace/repository', false, 'https://bitbucket.org/workspace'],
     ])(
       'matches repository-only API slugs for %s request %s (matches: %s)',
-      async (almKey, slug, matches) => {
+      async (almKey, slug, matches, almUrl) => {
         const server = await harness
           .newFakeServer()
           .withAuthToken('test-token')
@@ -535,7 +542,7 @@ describe('sonar import', () => {
             {
               key: 'my-org',
               name: 'My Organization',
-              alm: { key: almKey },
+              alm: { key: almKey, ...(almUrl ? { url: almUrl } : {}) },
               actions: ADMIN_ACTIONS,
             },
           ])
@@ -561,6 +568,9 @@ describe('sonar import', () => {
           );
         } else {
           expect(result.stdout + result.stderr).toContain('not found');
+          if (almKey === 'bitbucket') {
+            expect(result.stdout + result.stderr).toContain('sonar init --link <key>');
+          }
         }
       },
       { timeout: 15000 },
