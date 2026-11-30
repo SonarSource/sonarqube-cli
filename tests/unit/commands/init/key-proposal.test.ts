@@ -36,6 +36,12 @@ describe('generateProjectProposal', () => {
     const ssh = generateProjectProposal(root, 'git@github.com:Example/My-Repo.git', 'org');
 
     expect(https).toEqual(ssh);
+    expect(
+      generateProjectProposal(root, 'ssh://git@ssh.github.com:443/Example/My-Repo.git', 'org'),
+    ).toEqual(https);
+    expect(
+      generateProjectProposal(root, 'ssh://git@SsH.GitHub.Com:443/Example/My-Repo', 'org'),
+    ).toEqual(https);
     expect(https.projectName).toBe('My-Repo');
     expect(https.projectKey).toMatch(/^org_my-repo-[0-9a-f]{12}$/);
   });
