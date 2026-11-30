@@ -27,7 +27,9 @@ import type {
   IntegrationInvocation,
   SubfeatureDeclaration,
 } from '@/core/framework/features';
+import { recordedFeatureResources } from '@/core/framework/features';
 import { wholeFileRemover } from '@/core/framework/resources';
+import { pathComparisonKey } from '@/core/io/fs-utils.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
 import { ScaClient } from '@/core/server/sca.ts';
@@ -71,7 +73,11 @@ export function isVortexFeature(feature: InstalledIntegrationFeature): boolean {
  */
 export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
   subfeatures: SubfeatureDeclaration<TOptions>[],
-  legacyCagSkillPath?: (context: IntegrationContext) => string,
+  legacyCagSkill?: {
+    integrationId: string;
+    path: (context: IntegrationContext) => string;
+    requiresRecordedOwner?: boolean;
+  },
 ): FeatureContainer<TOptions> {
   const subfeatureIds = subfeatures.map((subfeature) => subfeature.id);
 
@@ -82,15 +88,50 @@ export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
     isAvailable: vortexAvailability,
     replacedIds: subfeatureIds,
     defaultInstallSubfeatureIds: subfeatureIds,
-    legacyCleanups: legacyCagSkillPath
+    legacyCleanups: legacyCagSkill
       ? [
-          wholeFileRemover({
-            id: CONTEXT_AUGMENTATION_SKILL_RESOURCE_ID,
-            targetPath: legacyCagSkillPath,
-          }),
+          removeLegacyCagSkill(
+            legacyCagSkill.integrationId,
+            legacyCagSkill.path,
+            legacyCagSkill.requiresRecordedOwner,
+          ),
         ]
       : [],
     subfeatures,
+  };
+}
+
+function removeLegacyCagSkill(
+  integrationId: string,
+  path: (context: IntegrationContext) => string,
+  requiresRecordedOwner = false,
+) {
+  const remover = wholeFileRemover({
+    id: CONTEXT_AUGMENTATION_SKILL_RESOURCE_ID,
+    targetPath: path,
+  });
+  return {
+    ...remover,
+    async remove(context: IntegrationContext): Promise<void> {
+      const target = pathComparisonKey(path(context));
+      let canRemove = !requiresRecordedOwner;
+      for (const integration of context.state.integrations.installed) {
+        const isCurrentIntegration = integration.integrationId === integrationId;
+        if (isCurrentIntegration && canRemove) continue;
+        const ownsTarget = integration.features
+          .flatMap(recordedFeatureResources)
+          .some(
+            (resource) =>
+              (!isCurrentIntegration || resource.id === remover.id) &&
+              resource.path !== undefined &&
+              pathComparisonKey(resource.path) === target,
+          );
+        if (!ownsTarget) continue;
+        if (!isCurrentIntegration) return;
+        canRemove = true;
+      }
+      if (canRemove) await remover.remove(context);
+    },
   };
 }
 
