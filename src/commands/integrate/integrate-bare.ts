@@ -137,6 +137,7 @@ export async function integrateBare(
 
   const detected = detectInstalledAgents();
   if (options.all) {
+    noteConflictingAgents(detected, console);
     if (
       options.nonInteractive ||
       (console.canPrompt() && (await previewBulkSetup(console, detected)))

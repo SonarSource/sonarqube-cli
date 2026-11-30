@@ -69,9 +69,7 @@ export const CURSOR_HOOKS_CONFIG_RESOURCE_ID = 'cursor-hooks-config';
 
 const RULES_DIR = 'rules';
 const SQAA_RULE_FILE = 'sonar-agentic-analysis.mdc';
-// Shared cross-tool skills directory. Cursor reads `.agents/skills` (same as
-// Codex and Antigravity), so the CAG skill is written there rather than to a
-// Cursor-specific `.cursor/skills` to avoid a duplicate skill of the same name.
+// Older Cursor installs wrote the CAG skill to `.agents/skills`, like Codex.
 const AGENTS_SKILLS_DIR = join('.agents', 'skills');
 const CAG_SKILL_NAME = 'sonar-context-augmentation';
 
@@ -86,11 +84,6 @@ function resolveCursorSqaaRulePath(context: IntegrationContext): string {
   return join(context.targetRoot, CURSOR_CONFIG_DIR, RULES_DIR, SQAA_RULE_FILE);
 }
 
-// Context Augmentation is delivered as a native, on-demand skill (the same
-// rendered SKILL.md the other agents receive), written to the shared
-// `.agents/skills` directory that Cursor auto-discovers — not an always-applied
-// rule, and not a Cursor-private `.cursor/skills` copy that would duplicate the
-// skill Codex/Antigravity already install there.
 function resolveCursorCagSkillPath(context: IntegrationContext): string {
   return join(context.targetRoot, AGENTS_SKILLS_DIR, CAG_SKILL_NAME, 'SKILL.md');
 }
@@ -145,7 +138,11 @@ function createCursorVortexFeature() {
         hookConfigResource: createSessionStartHookConfigResource(),
       }),
     ],
-    { integrationId: CURSOR_INTEGRATION_ID, path: resolveCursorCagSkillPath },
+    {
+      integrationId: CURSOR_INTEGRATION_ID,
+      path: resolveCursorCagSkillPath,
+      requiresRecordedOwner: true,
+    },
   );
   return {
     ...feature,

@@ -38,20 +38,22 @@ import {
   detectInstalledAgents,
 } from '@/core/host/environment/installed-agent-detector.ts';
 import type { CliState } from '@/core/state/state.ts';
-import { loadState, updateState } from '@/core/state/state-repository.ts';
+import { loadState } from '@/core/state/state-repository.ts';
 import type { Console } from '@/core/ui/console.ts';
 
+import { COPILOT_PROMPT_SECRETS_MARKER } from '../copilot/hooks.ts';
 import {
   AGENT_INTEGRATION_HANDLERS,
   AGENT_INTEGRATION_IDS,
   BULK_SETUP_OPTIONS,
 } from '../integration-handlers.ts';
 import { withAgentInstallLock } from './agent-install-lock.ts';
+import { MCP_CONFIG_RESOURCE_ID } from './features/mcp-server-feature.ts';
 
 type AgentSetupStatus = 'Ready to configure' | 'Already configured' | 'Skipped' | 'Needs review';
 
-const SONAR_CONFIGURATION =
-  /"sonarqube"\s*:|\[mcp_servers\.(?:["']sonarqube["']|sonarqube)\]|sonar-(?:secrets|sqaa|vortex|context-augmentation|agentic-analysis)/i;
+const SONAR_MCP = /"sonarqube"\s*:|\[mcp_servers\.(?:["']sonarqube["']|sonarqube)\]/i;
+const SONAR_HOOK = /sonar-(?:secrets|sqaa|vortex|context-augmentation|agentic-analysis)/i;
 
 function configFiles(agent: DetectedAgentId): string[] {
   const home = homedir();
@@ -88,7 +90,12 @@ async function hasExistingConfig(agent: DetectedAgentId): Promise<boolean> {
   for (const file of configFiles(agent)) {
     try {
       const content = await readFile(file, 'utf8');
-      if (SONAR_CONFIGURATION.test(content) || hasSonarMcpEntry(file, content)) {
+      if (
+        SONAR_MCP.test(content) ||
+        hasSonarMcpEntry(file, content) ||
+        SONAR_HOOK.test(content) ||
+        (agent === 'copilot' && content.includes(COPILOT_PROMPT_SECRETS_MARKER))
+      ) {
         return true;
       }
     } catch (error) {
@@ -120,17 +127,30 @@ export async function agentSetupStatus(
   const id = AGENT_INTEGRATION_IDS[agent];
   const onboarding = state.integrations.onboarding?.[id];
   if (onboarding?.status === 'skipped') return 'Skipped';
-  if (onboarding?.status === 'retry_setup') return 'Ready to configure';
+  const features = state.integrations.installed.find(
+    (integration) => integration.integrationId === id,
+  )?.features;
+  if (features?.length) {
+    // An interrupted install may have recorded hooks but not the MCP configuration.
+    const recordedMcp = features.some((feature) =>
+      feature.resources.some((resource) => resource.id === MCP_CONFIG_RESOURCE_ID),
+    );
+    return !recordedMcp && (await hasExistingConfig(agent)) ? 'Needs review' : 'Already configured';
+  }
   if (
-    state.integrations.installed.some(
-      (integration) => integration.integrationId === id && integration.features.length > 0,
-    ) ||
     (Object.hasOwn(state.agents, id) && state.agents[id].configured) ||
     state.agentExtensions.some((extension) => extension.agentId === id)
   ) {
     return 'Already configured';
   }
   return (await hasExistingConfig(agent)) ? 'Needs review' : 'Ready to configure';
+}
+
+function setupMessage(agent: DetectedAgentId, status: AgentSetupStatus | 'Configured'): string {
+  const label = `${agentDisplayName(agent)}: ${status}`;
+  return status === 'Needs review'
+    ? `${label}. Inspect the existing configuration before running 'sonar integrate ${agent}'.`
+    : label;
 }
 
 export async function previewBulkSetup(
@@ -141,7 +161,7 @@ export async function previewBulkSetup(
   const state = loadState();
   const statuses = await Promise.all(agents.map((agent) => agentSetupStatus(agent, state)));
   agents.forEach((agent, index) => {
-    console.print(agentDisplayName(agent) + ': ' + statuses[index]);
+    console.print(setupMessage(agent, statuses[index]));
   });
   return (
     (await console.confirmPrompt('Set up the new coding agents listed above?', false)) === true
@@ -157,31 +177,24 @@ export async function integrateAllAgents(
     return;
   }
 
-  const failed = await agents.reduce(async (previous, agent) => {
-    const alreadyFailed = await previous;
+  let failed = false;
+  for (const agent of agents) {
     try {
       const outcome = await withAgentInstallLock(async () => {
         const status = await agentSetupStatus(agent, loadState());
         if (status !== 'Ready to configure') return status;
 
-        const id = AGENT_INTEGRATION_IDS[agent];
-        updateState((state) => {
-          state.integrations.onboarding ??= {};
-          state.integrations.onboarding[id] = { status: 'retry_setup' };
-        });
-        await AGENT_INTEGRATION_HANDLERS[id](BULK_SETUP_OPTIONS, ctx);
+        await AGENT_INTEGRATION_HANDLERS[AGENT_INTEGRATION_IDS[agent]](BULK_SETUP_OPTIONS, ctx);
         return 'Configured';
       });
-      ctx.console.print(agentDisplayName(agent) + ': ' + outcome);
-      return alreadyFailed;
+      ctx.console.print(setupMessage(agent, outcome));
     } catch (error) {
-      ctx.console.warn(agentDisplayName(agent) + ': Retry setup. ' + (error as Error).message);
-      return true;
+      failed = true;
+      const guidance = (await hasExistingConfig(agent))
+        ? setupMessage(agent, 'Needs review')
+        : `${agentDisplayName(agent)}: Retry setup with 'sonar integrate --all --non-interactive'.`;
+      ctx.console.warn(`${guidance} ${(error as Error).message}`);
     }
-  }, Promise.resolve(false));
-  if (failed) {
-    throw new CommandFailedError('Some agents could not be configured.', {
-      remediationHint: "Retry with 'sonar integrate --all --non-interactive'.",
-    });
   }
+  if (failed) throw new CommandFailedError('Some agents could not be configured.');
 }

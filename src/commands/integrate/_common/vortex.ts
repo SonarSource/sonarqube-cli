@@ -76,6 +76,7 @@ export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
   legacyCagSkill?: {
     integrationId: string;
     path: (context: IntegrationContext) => string;
+    requiresRecordedOwner?: boolean;
   },
 ): FeatureContainer<TOptions> {
   const subfeatureIds = subfeatures.map((subfeature) => subfeature.id);
@@ -88,7 +89,13 @@ export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
     replacedIds: subfeatureIds,
     defaultInstallSubfeatureIds: subfeatureIds,
     legacyCleanups: legacyCagSkill
-      ? [removeLegacyCagSkill(legacyCagSkill.integrationId, legacyCagSkill.path)]
+      ? [
+          removeLegacyCagSkill(
+            legacyCagSkill.integrationId,
+            legacyCagSkill.path,
+            legacyCagSkill.requiresRecordedOwner,
+          ),
+        ]
       : [],
     subfeatures,
   };
@@ -97,6 +104,7 @@ export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
 function removeLegacyCagSkill(
   integrationId: string,
   path: (context: IntegrationContext) => string,
+  requiresRecordedOwner = false,
 ) {
   const remover = wholeFileRemover({
     id: CONTEXT_AUGMENTATION_SKILL_RESOURCE_ID,
@@ -106,15 +114,23 @@ function removeLegacyCagSkill(
     ...remover,
     async remove(context: IntegrationContext): Promise<void> {
       const target = pathComparisonKey(path(context));
-      // Older Codex and Cursor installations could both record this skill.
-      const hasOtherOwner = context.state.integrations.installed
-        .filter((integration) => integration.integrationId !== integrationId)
-        .flatMap((integration) => integration.features)
-        .flatMap(recordedFeatureResources)
-        .some(
-          (resource) => resource.path !== undefined && pathComparisonKey(resource.path) === target,
-        );
-      if (!hasOtherOwner) await remover.remove(context);
+      let canRemove = !requiresRecordedOwner;
+      for (const integration of context.state.integrations.installed) {
+        const isCurrentIntegration = integration.integrationId === integrationId;
+        if (isCurrentIntegration && canRemove) continue;
+        const ownsTarget = integration.features
+          .flatMap(recordedFeatureResources)
+          .some(
+            (resource) =>
+              (!isCurrentIntegration || resource.id === remover.id) &&
+              resource.path !== undefined &&
+              pathComparisonKey(resource.path) === target,
+          );
+        if (!ownsTarget) continue;
+        if (!isCurrentIntegration) return;
+        canRemove = true;
+      }
+      if (canRemove) await remover.remove(context);
     },
   };
 }

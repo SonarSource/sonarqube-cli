@@ -85,7 +85,11 @@ const codexVortexFeature = (() => {
         hookConfigResource: createCagHookConfigResource(),
       }),
     ],
-    { integrationId: CODEX_INTEGRATION_ID, path: resolveCodexSkillPath },
+    {
+      integrationId: CODEX_INTEGRATION_ID,
+      path: resolveCodexSkillPath,
+      requiresRecordedOwner: true,
+    },
   );
   return {
     ...feature,

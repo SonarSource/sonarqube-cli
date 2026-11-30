@@ -152,6 +152,36 @@ describe('shared legacy Context Augmentation skill', () => {
     await harness.dispose();
   });
 
+  it(
+    'preserves an unrecorded skill during bulk setup with Vortex entitlement',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(TOKEN)
+        .withVortexEntitlement(ORG_KEY, ORG_UUID)
+        .start();
+      const serverUrl = server.baseUrl();
+      harness.withAuth(serverUrl, TOKEN, ORG_KEY);
+      harness.state().withContextAugmentationBinaryInstalled().withSecretsBinaryInstalled();
+      harness.userHome.writeFile('.codex/config.toml', '');
+      harness.userHome.writeFile('.cursor/mcp.json', '{}');
+      harness.userHome.writeFile(relativePath, legacyContent);
+
+      const result = await harness.run('integrate --all --non-interactive', {
+        extraEnv: {
+          SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+          SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
+        },
+      });
+
+      expect(result.exitCode).toBe(0);
+      expectVortexHookInstalled(harness.userHome, 'codex', 'global');
+      expectVortexHookInstalled(harness.userHome, 'cursor', 'global');
+      expect(harness.userHome.file(relativePath).asText()).toBe(legacyContent);
+    },
+    { timeout: 30000 },
+  );
+
   it.each([
     ['codex', 'cursor', CURSOR_INTEGRATION_ID],
     ['cursor', 'codex', CODEX_INTEGRATION_ID],
