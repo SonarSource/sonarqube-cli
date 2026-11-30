@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { TestHarness } from './index.ts';
@@ -43,6 +43,8 @@ export interface RecordingStubConfig {
   /** Keyed by the first argument (the subcommand). */
   responses?: Record<string, StubResponse>;
   fallback?: StubResponse;
+  /** Per-invocation responses, then fall back to the subcommand response. */
+  sequence?: StubResponse[];
 }
 
 export interface RecordedInvocation {
@@ -61,7 +63,7 @@ export function installRecordingStub(destPath: string, config: RecordingStubConf
     );
   }
   mkdirSync(join(destPath, '..'), { recursive: true });
-  copyFileSync(source, destPath);
+  copyFileSync(source, destPath, constants.COPYFILE_FICLONE);
   if (!IS_WINDOWS) {
     chmodSync(destPath, EXECUTABLE_PERMS);
   }
