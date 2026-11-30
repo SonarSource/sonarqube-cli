@@ -713,14 +713,32 @@ command = "another-tool stop"
       );
       expect(normalizePath(result.stdout)).toContain('Codex: INSTALLED (~/.codex/hooks.json)');
       if (kind.startsWith('sonar')) {
-        expect(result.stdout).toContain(`Managed Sonar hooks (${managedPath}): SessionStart`);
+        expect(result.stdout).toContain(`Managed SonarQube hooks (${managedPath}): SessionStart`);
         expect(result.stdout).not.toContain('SessionStart, Stop');
       } else {
-        expect(result.stdout).not.toContain('Managed Sonar hooks');
+        expect(result.stdout).not.toContain('Managed SonarQube hooks');
       }
     },
     { timeout: 15000 },
   );
+
+  it('skips runtime checks for configured MCP without authentication', async () => {
+    const mcpConfigPath = join(harness.userHome.path, '.claude.json');
+    harness
+      .state()
+      .withRawState(JSON.stringify(mcpStateWithFeature(harness.userHome.path, mcpConfigPath)));
+    harness.userHome.writeFile('.claude.json', VALID_MCP_CONFIG);
+    const result = await harness.run('system status --format json', {
+      extraEnv: { SONARQUBE_CLI_MCP_WSL: 'invalid' },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout).mcp).toMatchObject({
+      connectionMode: null,
+      fallbackReason: null,
+      startupError: "Not authenticated. Run 'sonar auth login' to authenticate.",
+      containerRuntime: null,
+    });
+  });
 
   it.skipIf(IS_WINDOWS)(
     'reports a ready Docker runtime for configured MCP',
@@ -731,6 +749,11 @@ command = "another-tool stop"
         .state()
         .withRawState(JSON.stringify(mcpStateWithFeature(harness.userHome.path, mcpConfigPath)));
       harness.userHome.writeFile('.claude.json', VALID_MCP_CONFIG);
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withExtraEnv({
+        SONARQUBE_CLI_SERVER: server.baseUrl(),
+        SONARQUBE_CLI_TOKEN: 'test-token',
+      });
 
       const result = await harness.run('system status');
 
@@ -750,6 +773,11 @@ command = "another-tool stop"
         .state()
         .withRawState(JSON.stringify(mcpStateWithFeature(harness.userHome.path, mcpConfigPath)));
       harness.userHome.writeFile('.claude.json', VALID_MCP_CONFIG);
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withExtraEnv({
+        SONARQUBE_CLI_SERVER: server.baseUrl(),
+        SONARQUBE_CLI_TOKEN: 'test-token',
+      });
 
       const result = await harness.run('system status', {
         extraEnv: { PATH: harness.cwd.path },
@@ -771,6 +799,11 @@ command = "another-tool stop"
         .state()
         .withRawState(JSON.stringify(mcpStateWithFeature(harness.userHome.path, mcpConfigPath)));
       harness.userHome.writeFile('.claude.json', VALID_MCP_CONFIG);
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withExtraEnv({
+        SONARQUBE_CLI_SERVER: server.baseUrl(),
+        SONARQUBE_CLI_TOKEN: 'test-token',
+      });
 
       const result = await harness.run('system status --json', {
         extraEnv: { PATH: harness.cwd.path },
@@ -799,6 +832,11 @@ command = "another-tool stop"
         .state()
         .withRawState(JSON.stringify(mcpStateWithFeature(harness.userHome.path, mcpConfigPath)));
       harness.userHome.writeFile('.claude.json', VALID_MCP_CONFIG);
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withExtraEnv({
+        SONARQUBE_CLI_SERVER: server.baseUrl(),
+        SONARQUBE_CLI_TOKEN: 'test-token',
+      });
 
       const result = await harness.run('system status --json', {
         extraEnv: { SONARQUBE_CLI_MCP_WSL: 'invalid' },
@@ -1428,7 +1466,7 @@ command = "another-tool stop"
       const lines = stdout.split('\n');
       const mcpLines = lines.filter((line) => line.includes('• MCP Server:'));
       expect(mcpLines).toHaveLength(2);
-      expect(lines.filter((line) => line.includes('MCP Runtime:'))).toHaveLength(1);
+      expect(lines.filter((line) => line.includes('MCP Runtime:'))).toHaveLength(0);
 
       // Both should show CONFIGURED status
       mcpLines.forEach((line) => {
@@ -1606,7 +1644,7 @@ command = "another-tool stop"
     { timeout: 15000 },
   );
 
-  it('shows NETWORK section with proxy and note when HTTPS_PROXY is set', async () => {
+  it('shows NETWORK section with proxy when HTTPS_PROXY is set', async () => {
     const server = await harness.newFakeServer().withAuthToken('my-token').start();
     harness.state().withAuth(server.baseUrl(), 'my-token');
 
@@ -1618,7 +1656,7 @@ command = "another-tool stop"
     expect(result.stdout).toContain('NETWORK');
     expect(result.stdout).toContain('HTTPS_PROXY, HTTP_PROXY, NO_PROXY environment variables');
     expect(result.stdout).toContain('***:***@proxy.corp.com');
-    expect(result.stdout).toContain('Not all CLI features currently support');
+    expect(result.stdout).not.toContain('Not all CLI features currently support');
   });
 
   it('shows NETWORK section with no-config message when no network env vars are set', async () => {

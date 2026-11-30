@@ -27,7 +27,6 @@ import { parse as parseToml } from 'smol-toml';
 import { isSonarQubeCloud, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { TokenCheckResult } from '@/core/auth/token.ts';
 import { checkTokenStatus } from '@/core/auth/token.ts';
-import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { type CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { resolveFormatOption } from '@/core/commands/params.ts';
 import { getBanner } from '@/core/commands/root-help.ts';
@@ -46,19 +45,19 @@ import {
   runtimeHealthMessage,
   runtimeStatusLine,
 } from '@/core/host/environment/runtime-health-messages.ts';
+import type { ContainerRuntimeHealth } from '@/core/host/environment/tool-detector.ts';
 import {
-  checkContainerRuntimeHealth,
-  type ContainerRuntimeHealth,
-} from '@/core/host/environment/tool-detector.ts';
-import {
+  CONTAINER_SCANNER_BINARY_NAME,
   CONTEXT_AUGMENTATION_BINARY_NAME,
   SCA_SCANNER_BINARY_NAME,
 } from '@/core/host/install/install-types.ts';
 import { SECRETS_SPEC } from '@/core/host/install/secrets.ts';
 import {
   SCA_SCANNER_CLI_VERSION,
+  SONAR_CONTAINER_SCANNER_VERSION,
   SONAR_CONTEXT_AUGMENTATION_VERSION,
 } from '@/core/host/install/signatures.ts';
+import { checkMcpEndpoint, type McpEndpointStatus } from '@/core/host/mcp/mcp-endpoint.ts';
 import { mcpLoopbackAdvice, readMcpContainerSettings } from '@/core/host/mcp/mcp-network.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import type { CliState } from '@/core/state/state.ts';
@@ -121,12 +120,14 @@ const PINNED_VERSIONS: Partial<Record<string, string>> = {
   [SECRETS_SPEC.name]: SECRETS_SPEC.version,
   [CONTEXT_AUGMENTATION_BINARY_NAME]: SONAR_CONTEXT_AUGMENTATION_VERSION,
   [SCA_SCANNER_BINARY_NAME]: SCA_SCANNER_CLI_VERSION,
+  [CONTAINER_SCANNER_BINARY_NAME]: SONAR_CONTAINER_SCANNER_VERSION,
 };
 
 const BINARY_DISPLAY_NAMES: Record<string, string> = {
-  'sonar-secrets': 'Secrets Detection',
-  'sonar-context-augmentation': 'Vortex Context',
-  'sca-scanner-cli': 'Dependency Risks Scanner',
+  [SECRETS_SPEC.name]: 'Secrets Detection',
+  [CONTEXT_AUGMENTATION_BINARY_NAME]: 'Vortex Context',
+  [SCA_SCANNER_BINARY_NAME]: 'Dependency Risks Scanner',
+  [CONTAINER_SCANNER_BINARY_NAME]: 'Container Scanner',
 };
 
 export const VALID_FORMATS = ['text', 'json'] as const;
@@ -439,7 +440,6 @@ async function resolveAuthenticatedChecks(
   if (!connection) {
     return { tokenStatus: null, vortex: { status: 'not_applicable' } };
   }
-
   const { auth } = connection;
   const [tokenStatus, vortex] = await Promise.all([
     checkTokenStatus(auth.serverUrl, auth.token),
@@ -463,27 +463,29 @@ export async function systemStatus(
   );
 
   const connectionPromise = ctx.resolveConnection();
-  const [authenticated, updateResult, runtimeResult] = await Promise.all([
+  const [authenticated, updateResult, endpointStatus] = await Promise.all([
     connectionPromise.then(async (connection) => ({
       connection,
       checks: await resolveAuthenticatedChecks(connection),
     })),
     getCliUpdateInfo(),
-    integrations.some((integration) => integration.mcp?.config === 'configured')
-      ? checkContainerRuntimeHealth()
-          .then((runtime) => ({ runtime, runtimeError: null }))
-          .catch((error: unknown) => {
-            if (error instanceof InvalidOptionError) {
-              return { runtime: null, runtimeError: error.message };
-            }
-            throw error;
-          })
-      : { runtime: null, runtimeError: null },
+    connectionPromise.then(checkMcpEndpoint),
   ]);
-  const { runtime, runtimeError } = runtimeResult;
   const { connection, checks } = authenticated;
   const auth = connection?.auth ?? null;
   const { tokenStatus, vortex } = checks;
+  const mcp: McpEndpointStatus =
+    tokenStatus?.status === 'invalid'
+      ? {
+          transportSelection: endpointStatus.transportSelection,
+          connectionMode: null,
+          serverUrl: null,
+          fallbackReason: null,
+          startupError: "Invalid token. Run 'sonar auth login' to reauthenticate.",
+          containerRuntime: null,
+        }
+      : endpointStatus;
+  const { containerRuntime, startupError } = mcp;
 
   const binaries = state.dependencies.installed
     .filter((d): d is typeof d & { path: string; version: string } => !!(d.path && d.version))
@@ -514,17 +516,20 @@ export async function systemStatus(
     present: existsSync(path) && statSync(path).isDirectory(),
   }));
 
+  const mcpConfigured = integrations.some(
+    (integration) => integration.mcp?.config === 'configured',
+  );
   const hasMcpIssues =
-    runtimeError !== null ||
-    (runtime !== null && runtime.status !== 'ready') ||
+    (mcpConfigured &&
+      (startupError !== null ||
+        (containerRuntime !== null && containerRuntime.status !== 'ready'))) ||
     integrations.some((integration) => integration.mcp?.config === 'invalid');
   const hasHooksIssues = integrations.some((i) => i.hooks?.config === 'invalid');
 
   const network = await getNetworkConfig();
 
   const hasIssues =
-    tokenStatus === null ||
-    tokenStatus.status === 'invalid' ||
+    tokenStatus?.status !== 'valid' ||
     hasMcpIssues ||
     hasHooksIssues ||
     network.error !== undefined ||
@@ -532,13 +537,13 @@ export async function systemStatus(
   const recommendations = buildRecommendations(
     tokenStatus,
     updateResult,
-    { integrations, runtime, runtimeError },
+    { integrations, containerRuntime, startupError, mcpConfigured },
     network,
     vortex,
     vortexInstalled,
     auth,
   );
-  if (auth && integrations.some((integration) => integration.mcp?.config === 'configured')) {
+  if (mcpConfigured && auth && mcp.connectionMode === 'container' && !mcp.startupError) {
     const mcpAdvice = mcpLoopbackAdvice(auth, await readMcpContainerSettings());
     if (mcpAdvice) {
       recommendations.push(`MCP container networking: ${mcpAdvice}`);
@@ -546,12 +551,13 @@ export async function systemStatus(
   }
 
   const data: StatusData = {
+    mcp,
     auth,
     tokenStatus,
     binaries,
     cache,
     integrations,
-    runtime,
+    containerRuntime,
     network,
     vortex,
     hasIssues,
@@ -576,12 +582,13 @@ type BinaryInfo = {
 type CacheInfo = { id: string; name: string; path: string; present: boolean };
 
 interface StatusData {
+  mcp: McpEndpointStatus;
   auth: ResolvedAuth | null;
   tokenStatus: TokenCheckResult | null;
   binaries: BinaryInfo[];
   cache: CacheInfo[];
   integrations: IntegrationInfo[];
-  runtime: ContainerRuntimeHealth | null;
+  containerRuntime: ContainerRuntimeHealth | null;
   network: ResolvedNetworkConfig;
   vortex: VortexEntitlementResult;
   hasIssues: boolean;
@@ -589,11 +596,14 @@ interface StatusData {
 }
 
 function runtimeRecommendations(
-  runtime: ContainerRuntimeHealth | null,
-  runtimeError: string | null,
+  containerRuntime: ContainerRuntimeHealth | null,
+  startupError: string | null,
+  mcpConfigured: boolean,
+  tokenStatus: TokenCheckResult | null,
 ): string[] {
-  if (runtimeError) return [runtimeError];
-  const message = runtimeHealthMessage(runtime);
+  if (!mcpConfigured || tokenStatus === null || tokenStatus.status === 'invalid') return [];
+  if (startupError) return [startupError];
+  const message = runtimeHealthMessage(containerRuntime);
   return message ? [message] : [];
 }
 
@@ -602,8 +612,9 @@ function buildRecommendations(
   updateResult: UpdateCheckResult | null,
   mcp: {
     integrations: IntegrationInfo[];
-    runtime: ContainerRuntimeHealth | null;
-    runtimeError: string | null;
+    containerRuntime: ContainerRuntimeHealth | null;
+    startupError: string | null;
+    mcpConfigured: boolean;
   },
   network: ResolvedNetworkConfig,
   vortexEntitlement: VortexEntitlementResult,
@@ -611,7 +622,7 @@ function buildRecommendations(
   auth: ResolvedAuth | null,
 ): string[] {
   const recommendations: string[] = [];
-  const { integrations, runtime, runtimeError } = mcp;
+  const { integrations, containerRuntime, startupError } = mcp;
   if (tokenStatus === null) recommendations.push("Run 'sonar auth login' to authenticate");
   if (tokenStatus?.status === 'invalid')
     recommendations.push("Run 'sonar auth login' to reauthenticate");
@@ -642,7 +653,9 @@ function buildRecommendations(
     recommendations.push(`Run '${integrateCmd}' to reinstall MCP configuration`);
   }
 
-  recommendations.push(...runtimeRecommendations(runtime, runtimeError));
+  recommendations.push(
+    ...runtimeRecommendations(containerRuntime, startupError, mcp.mcpConfigured, tokenStatus),
+  );
 
   const seenHooksIntegrations = new Set<string>();
   for (const integration of integrations) {
@@ -686,7 +699,7 @@ function printJsonStatus(version: string, data: StatusData, console: Console): v
     binaries,
     cache,
     integrations,
-    runtime,
+    containerRuntime,
     network,
     vortex,
     hasIssues,
@@ -735,7 +748,8 @@ function printJsonStatus(version: string, data: StatusData, console: Console): v
               }
             : {}),
         })),
-        mcpRuntime: runtime,
+        mcpRuntime: containerRuntime,
+        mcp: data.mcp,
         vortex: buildVortexJson(vortex),
         network: {
           proxy: network.proxy
@@ -818,7 +832,7 @@ function renderCacheSection(cache: CacheInfo[], console: Console): void {
 
 function renderIntegrationsSection(
   integrations: IntegrationInfo[],
-  runtime: ContainerRuntimeHealth | null,
+  containerRuntime: ContainerRuntimeHealth | null,
   console: Console,
 ): void {
   if (integrations.length === 0) return;
@@ -838,7 +852,30 @@ function renderIntegrationsSection(
       console.text(`    • Secrets Hook: ${integrationConfigStatusLine(i.hooks.config)}`);
     }
   }
-  if (runtime) console.text(`  • MCP Runtime: ${runtimeStatusLine(runtime)}`);
+  if (containerRuntime) console.text(`  • MCP Runtime: ${runtimeStatusLine(containerRuntime)}`);
+}
+
+export function renderMcpEndpoint(status: McpEndpointStatus, console: Console): void {
+  console.blank();
+  console.text('MCP (sonar run mcp)');
+  if (status.startupError) {
+    console.text(`  • Cannot start: ${status.startupError}`);
+    return;
+  }
+  const source =
+    status.transportSelection?.source === 'config'
+      ? `, from mcp.transport=${status.transportSelection.mode}`
+      : '';
+  if (status.connectionMode === 'hosted') {
+    console.text(`  • Transport: HTTP (hosted)${source}`);
+    console.text(`  • Endpoint: ${status.serverUrl}`);
+  } else if (status.connectionMode === 'container') {
+    console.text(`  • Transport: stdio (local container)${source}`);
+    console.text(`  • SonarQube server URL: ${status.serverUrl}`);
+  }
+  if (status.fallbackReason) console.text(`  • Using container because ${status.fallbackReason}.`);
+  if (status.containerRuntime)
+    console.text(`  • Container runtime: ${runtimeStatusLine(status.containerRuntime)}`);
 }
 
 function renderRecommendationsSection(recommendations: string[], console: Console): void {
@@ -896,10 +933,6 @@ function renderNetworkSection(network: ResolvedNetworkConfig, console: Console):
     console.text('  No advanced network configuration detected.');
     return;
   }
-  console.text(
-    '  Note: Not all CLI features currently support proxy and certificate configuration. ' +
-      'Secrets hook, Vortex Context and Software Composition Analysis might currently not pick up the network configuration.',
-  );
   if (network.proxy) {
     renderProxySubsection(network.proxy, console);
   }
@@ -918,7 +951,7 @@ function renderTextStatus(version: string, data: StatusData, console: Console): 
     binaries,
     cache,
     integrations,
-    runtime,
+    containerRuntime,
     network,
     vortex,
     hasIssues,
@@ -938,7 +971,8 @@ function renderTextStatus(version: string, data: StatusData, console: Console): 
   renderNetworkSection(network, console);
   renderBinariesSection(binaries, console);
   renderCacheSection(cache, console);
-  renderIntegrationsSection(integrations, runtime, console);
+  renderIntegrationsSection(integrations, containerRuntime, console);
+  renderMcpEndpoint(data.mcp, console);
   renderVortexSection(vortex, console);
   renderRecommendationsSection(recommendations, console);
 }

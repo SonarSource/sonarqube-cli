@@ -25,17 +25,25 @@ export const CLI_INIT_EXECUTED = 'CliInitExecuted';
 export const CLI_PROJECT_INIT_CREATION_ATTEMPTED = 'CliProjectInitCreationAttempted';
 
 export type RunStepId = 'login' | 'create_org' | 'detect' | 'org_bind' | 'integrate';
-export type ProjectStepId = 'project_bind' | 'create_project' | 'link' | 'first_analysis';
+export type ProjectStepId = 'project_bind' | 'create_project' | 'link';
 export type InitStepId = RunStepId | ProjectStepId;
 
 export type InitStepOutcome = 'success' | 'already_done' | 'skipped' | 'declined' | 'failed';
 
 export type InitFailureReason =
-  'auth' | 'no_org' | 'other_org' | 'network' | 'permission' | 'cancelled' | 'unknown';
+  | 'auth'
+  | 'no_org'
+  | 'other_org'
+  | 'network'
+  | 'permission'
+  | 'cancelled'
+  | 'unknown'
+  | 'no_project_available';
 /** Organization problems end the run before any project is attempted. */
 export type ProjectFailureReason = Exclude<InitFailureReason, 'no_org' | 'other_org'>;
 
-export type InitPathId = 'already_done' | 'link_existing' | 'bound_new' | 'unbound_new';
+/** `no_project` means no project was linked or created for this root, not that discovery succeeded. */
+export type InitPathId = 'already_done' | 'link_existing' | 'bound_new' | 'no_project';
 
 export type InitRemoteHost = 'github' | 'gitlab' | 'azure_devops' | 'bitbucket' | 'other';
 
@@ -52,8 +60,6 @@ export type InitExecutedPayload = {
   is_monorepo: boolean;
   remote_host: InitRemoteHost | null;
   repo_id: string | null;
-  duration_ms: number;
-  user_wait_ms: number;
 };
 
 /** Domain payload for CliProjectInitCreationAttempted: one per project root the run reached. */
@@ -64,7 +70,6 @@ export type ProjectInitPayload = {
   failure_reason: ProjectFailureReason | null;
   project_index: number;
   project_uuid: string | null;
-  first_analysis_duration_ms: number | null;
 };
 
 export function encodeStep<S extends InitStepId>(

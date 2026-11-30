@@ -72,6 +72,10 @@ class StepLog<S extends InitStepId> {
     return this.pending;
   }
 
+  has(step: S): boolean {
+    return this.steps.some((entry) => entry.step === step);
+  }
+
   /** Marks the step in progress, if any, as failed; the first stop recorded wins. */
   fail(error: unknown): Stop<S> {
     if (this.stop) {
@@ -105,12 +109,16 @@ class StepLog<S extends InitStepId> {
 export class ProjectInitRecorder {
   private readonly log = new StepLog<ProjectStepId>();
   private projectKey: string | undefined;
-  private firstAnalysisDurationMs: number | null = null;
 
   constructor(
     readonly index: number,
     private path: InitPathId,
+    readonly label?: string,
   ) {}
+
+  initPath(): InitPathId {
+    return this.path;
+  }
 
   setPath(path: InitPathId): void {
     this.path = path;
@@ -118,10 +126,6 @@ export class ProjectInitRecorder {
 
   setProjectKey(projectKey: string): void {
     this.projectKey = projectKey;
-  }
-
-  setFirstAnalysisDuration(durationMs: number): void {
-    this.firstAnalysisDurationMs = Math.round(durationMs);
   }
 
   begin(step: ProjectStepId): void {
@@ -134,6 +138,10 @@ export class ProjectInitRecorder {
 
   inProgress(): ProjectStepId | undefined {
     return this.log.inProgress();
+  }
+
+  has(step: ProjectStepId): boolean {
+    return this.log.has(step);
   }
 
   fail(error: unknown): Stop<ProjectStepId> {
@@ -161,7 +169,6 @@ export class ProjectInitRecorder {
       failure_reason: stop ? toProjectFailureReason(stop.reason) : null,
       project_index: this.index,
       project_uuid: projectUuid,
-      first_analysis_duration_ms: this.firstAnalysisDurationMs,
     };
   }
 }
@@ -171,8 +178,6 @@ export interface InitRunContext {
   isInteractive: boolean;
   remoteHost: InitRemoteHost | null;
   repoRoot: string | null;
-  /** Time spent on prompts and browser steps during the run. */
-  userWaitMs: number;
 }
 
 /**
@@ -180,7 +185,6 @@ export interface InitRunContext {
  * CliProjectInitCreationAttempted fact per project root, or none when the roots were never known.
  */
 export class InitTelemetryRecorder {
-  private readonly startedAt = performance.now();
   private readonly log = new StepLog<RunStepId>();
   private projects: ProjectInitRecorder[] | undefined;
   private active: ProjectInitRecorder | undefined;
@@ -196,15 +200,39 @@ export class InitTelemetryRecorder {
     this.log.record(step, outcome);
   }
 
-  /** The roots are known: the run reports one project event per path, in this order. */
-  setProjects(paths: readonly InitPathId[]): ProjectInitRecorder[] {
-    this.projects = paths.map((path, index) => new ProjectInitRecorder(index, path));
+  has(step: RunStepId): boolean {
+    return this.log.has(step);
+  }
+
+  /**
+   * The roots are known: the run reports one project event per path, in this order. `labels`
+   * name the roots, so a step that handles several of them can find each one.
+   */
+  setProjects(paths: readonly InitPathId[], labels?: readonly string[]): ProjectInitRecorder[] {
+    this.projects = paths.map(
+      (path, index) => new ProjectInitRecorder(index, path, labels?.[index]),
+    );
     this.active = this.projects.length === 1 ? this.projects[0] : undefined;
     return this.projects;
   }
 
+  /** A single-project run knows its directory's path once detection settles; later calls update it. */
+  detected(path: InitPathId): ProjectInitRecorder {
+    if (!this.projects) {
+      this.log.record('detect', path === 'already_done' ? 'already_done' : 'success');
+      this.setProjects([path]);
+    }
+    const [project] = this.projects ?? [];
+    project.setPath(path);
+    return project;
+  }
+
   project(index: number): ProjectInitRecorder | undefined {
     return this.projects?.[index];
+  }
+
+  projectLabelled(label: string): ProjectInitRecorder | undefined {
+    return this.projects?.find((project) => project.label === label);
   }
 
   /** The root a thrown error is attributed to while it is being onboarded. */
@@ -229,20 +257,26 @@ export class InitTelemetryRecorder {
     this.runStop = this.log.fail(error);
   }
 
-  stopAt(step: RunStepId, reason: InitFailureReason): void {
+  stopAt(step: InitStepId, reason: InitFailureReason): void {
     this.runStop ??= { step, reason };
   }
 
   /** The user declined every option, which the run reports as a cancellation at the last refusal. */
-  stopAtDeclined(): void {
+  stopAtDeclined(): boolean {
     const project = this.isMonorepo ? undefined : this.active;
     const projectStep = project?.lastDeclined();
     if (project && projectStep) {
       project.stopAt(projectStep, 'cancelled');
       this.runStop ??= { step: projectStep, reason: 'cancelled' };
-      return;
+      return true;
     }
-    this.runStop ??= { step: this.log.lastDeclined() ?? null, reason: 'cancelled' };
+    const runStep = this.log.lastDeclined();
+    // A run that ends with nothing created, but where nothing was declined, was not cancelled.
+    if (runStep) {
+      this.runStop ??= { step: runStep, reason: 'cancelled' };
+      return true;
+    }
+    return false;
   }
 
   /** Records the run's facts on `ctx`, once the run has ended. */
@@ -260,8 +294,6 @@ export class InitTelemetryRecorder {
           is_monorepo: this.isMonorepo,
           remote_host: run.remoteHost,
           repo_id: hashRepoRoot(run.repoRoot),
-          duration_ms: Math.round(performance.now() - this.startedAt),
-          user_wait_ms: run.userWaitMs,
         },
         run.auth,
       ),

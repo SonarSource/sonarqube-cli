@@ -48,6 +48,7 @@ import type { ProxyGroup, ResolvedNetworkConfig } from '@/core/host/connectivity
 import type { ClientCertConfig } from '@/core/host/connectivity/types.ts';
 import * as pkcs12Module from '@/core/host/crypto/pkcs12.ts';
 import * as toolDetector from '@/core/host/environment/tool-detector.ts';
+import { HostedMcpClient } from '@/core/host/mcp/hosted-mcp-client.ts';
 import {
   clientCertCachePath,
   getMcpContainerCommand,
@@ -152,9 +153,14 @@ describe('runMcp', () => {
   let cwdSpy: ReturnType<typeof spyOn>;
   let createInterfaceSpy: ReturnType<typeof spyOn>;
   let networkConfigSpy: ReturnType<typeof spyOn>;
+  let healthSpy: ReturnType<typeof spyOn>;
   let stdinIsTtyDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
+    healthSpy = spyOn(HostedMcpClient.prototype, 'checkHealth').mockResolvedValue({
+      available: false,
+      reason: 'health check returned HTTP 404',
+    });
     discoverProjectSpy = spyOn(projectInfo, 'discoverProject').mockResolvedValue({
       projectKey: undefined,
       repoRoot: undefined,
@@ -163,6 +169,7 @@ describe('runMcp', () => {
   });
 
   afterEach(() => {
+    healthSpy.mockRestore();
     detectRuntimeSpy?.mockRestore();
     discoverProjectSpy.mockRestore();
     spawnSpy?.mockRestore();

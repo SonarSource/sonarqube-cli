@@ -29,7 +29,9 @@ import { QuietConsole } from '@/core/ui/quiet-console.ts';
 import { requireAnswer } from '../answer.ts';
 import type { MonorepoRootResult } from '../init-outcome.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
-import { authorizeOrganization } from './bind.ts';
+import { classifyInitFailure } from '../telemetry/failure-reason.ts';
+import type { InitFailureReason, InitStepOutcome } from '../telemetry/init-telemetry.ts';
+import { authorizeUnlessLinked } from './bind.ts';
 import type { DetectDeps } from './detect.ts';
 import { describeFailure, isRunFatal } from './linked-projects.ts';
 import { writeMapping } from './mapping.ts';
@@ -45,33 +47,37 @@ export interface BindableRoot {
 
 /**
  * The repository slug the new roots can be bound through, or null when they cannot be: binding
- * needs SonarQube Cloud, a GitHub or Azure DevOps remote, and a terminal to ask on, unless
- * `--bind` already gave the consent.
+ * needs SonarQube Cloud and a GitHub or Azure DevOps remote.
  */
-function bindableSlug(
-  remote: string | undefined,
-  { auth, interactive, intent }: DetectDeps,
-): string | null {
-  // `--create` is the consent to create without binding, so it never asks.
-  if (
-    !remote ||
-    intent?.kind === 'create' ||
-    (!interactive && intent?.kind !== 'bind') ||
-    auth.connectionType !== 'cloud'
-  ) {
+function bindableSlug(remote: string | undefined, { auth }: DetectDeps): string | null {
+  if (!remote || auth.connectionType !== 'cloud') {
     return null;
   }
   return remoteRepositorySlug(remote);
 }
 
-function allFailed(roots: readonly BindableRoot[], reason: string): MonorepoRootResult[] {
-  return roots.map(({ path }) => ({ path, kind: 'failed', reason }));
+function allFailed(
+  roots: readonly BindableRoot[],
+  reason: string,
+  failure?: InitFailureReason,
+): MonorepoRootResult[] {
+  return roots.map(({ path }) => ({ path, kind: 'failed', reason, failure }));
+}
+
+function recordBindDecision(
+  roots: readonly BindableRoot[],
+  { telemetry }: DetectDeps,
+  outcome: InitStepOutcome,
+): void {
+  for (const { path } of roots) {
+    telemetry?.projectLabelled(path)?.record('project_bind', outcome);
+  }
 }
 
 /**
  * Provisions every root through one batched import. A repository takes its monorepo binding once,
- * so this never runs per root. Resolves to each root's result, or to undefined when the roots
- * should be created without binding instead: the user declined, or the repository cannot be bound.
+ * so this never runs per root. Resolves to each root's result, or to undefined when the roots are
+ * not bound: the user declined, or the repository cannot be bound.
  */
 export async function bindNewRoots(
   roots: readonly BindableRoot[],
@@ -81,10 +87,11 @@ export async function bindNewRoots(
   if (roots.length === 0) {
     return undefined;
   }
-  // `--bind` is the consent to bind, so what it cannot do is reported, never replaced by an unbound project.
+  // `--bind` is the consent to bind, so what it cannot do is reported as a failure.
   const required = deps.intent?.kind === 'bind';
   const slug = bindableSlug(remote, deps);
   if (slug === null) {
+    recordBindDecision(roots, deps, required ? 'failed' : 'skipped');
     return required
       ? allFailed(
           roots,
@@ -94,14 +101,17 @@ export async function bindNewRoots(
   }
   const { auth, http, console, dryRun } = deps;
   const noun = roots.length === 1 ? 'project' : 'projects';
+  // Without a terminal, binding is the default: nobody is there to decline it.
   const consent =
     required ||
+    !deps.interactive ||
     requireAnswer(
       await console.confirmPrompt(
         `Bind the ${roots.length} new ${noun} to the repository '${slug}'?`,
         true,
       ),
     );
+  recordBindDecision(roots, deps, consent ? 'success' : 'declined');
   if (!consent) {
     return undefined;
   }
@@ -119,7 +129,7 @@ export async function bindNewRoots(
     return roots.map(({ path, projectKey }) => ({ path, kind: 'would-bind', projectKey }));
   }
   // One authorization serves every root: the batch below reuses the key it returns.
-  const almKey = linkedAlmKey ?? (await authorizeOrganization(api, auth, org.key, deps));
+  const almKey = await authorizeUnlessLinked(linkedAlmKey, api, auth, org.key, deps);
   if (!almKey) {
     return required
       ? allFailed(roots, 'The organization authorization was declined. Nothing was created.')
@@ -149,7 +159,7 @@ async function importBatch(
       throw error;
     }
     // The repository cannot be imported at all, which every root shares; the summary says so per root.
-    return allFailed(roots, describeFailure(error));
+    return allFailed(roots, describeFailure(error), classifyInitFailure(error));
   }
   const { selection } = plan;
   if (selection.kind !== 'batch' || selection.repos.length !== 1) {

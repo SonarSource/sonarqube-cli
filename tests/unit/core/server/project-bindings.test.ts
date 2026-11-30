@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { SONARCLOUD_API_URL, SONARCLOUD_URL } from '@/core/config-constants.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
-import { ProjectBindingsClient } from '@/core/server/project-bindings.ts';
+import { type DopSetting, ProjectBindingsClient } from '@/core/server/project-bindings.ts';
 
 import { lastFetchUrl, mockFetch } from '../../helpers/mock-fetch.ts';
 
@@ -269,33 +269,40 @@ describe('ProjectBindingsClient', () => {
     });
   });
 
-  describe('listGitlabDopSettings', () => {
-    it('returns only gitlab-type settings', async () => {
-      fetchSpy = mockFetch({
-        dopSettings: [
-          { id: 'g1', key: 'my-gitlab', type: 'gitlab', url: 'https://gitlab.com' },
-          { id: 'gh1', key: 'my-github', type: 'github', url: 'https://github.com' },
-        ],
-      });
-      const result = await client.listGitlabDopSettings().orThrow();
-      expect(result).toHaveLength(1);
-      expect(result[0]).toMatchObject({ id: 'g1', key: 'my-gitlab', url: 'https://gitlab.com' });
+  describe('listDopSettings', () => {
+    it('filters settings by platform', async () => {
+      const gitlab = {
+        id: 'g1',
+        key: 'my-gitlab',
+        type: 'gitlab',
+        url: 'https://gitlab.com',
+      } satisfies DopSetting;
+      const github = {
+        id: 'gh1',
+        key: 'my-github',
+        type: 'github',
+        url: 'https://api.github.com',
+      } satisfies DopSetting;
+      fetchSpy = mockFetch({ dopSettings: [gitlab, github] });
+
+      expect(await client.listDopSettings('gitlab').orThrow()).toEqual([gitlab]);
+      expect(await client.listDopSettings('github').orThrow()).toEqual([github]);
     });
 
-    it('returns empty array when no gitlab settings exist', async () => {
+    it('returns an empty list when nothing is configured', async () => {
       fetchSpy = mockFetch({ dopSettings: [] });
-      expect(await client.listGitlabDopSettings().orThrow()).toEqual([]);
+      expect(await client.listDopSettings('github').orThrow()).toEqual([]);
     });
   });
 
   describe('getAllProjectBindings', () => {
-    it('returns a map of repository → projectKey for a single page', async () => {
+    it('returns project keys grouped by repository for a single page', async () => {
       fetchSpy = mockFetch({
         projectBindings: [{ projectKey: 'my-project', repository: '123' }],
         page: { total: 1, pageSize: 500, pageIndex: 1 },
       });
       const result = await client.getAllProjectBindings('dop-id').orThrow();
-      expect(result.get('123')).toBe('my-project');
+      expect(result.get('123')).toEqual(new Set(['my-project']));
       expect(result.size).toBe(1);
     });
 
@@ -327,7 +334,37 @@ describe('ProjectBindingsClient', () => {
         } as Response);
       const result = await client.getAllProjectBindings('dop-id').orThrow();
       expect(result.size).toBe(3);
-      expect(result.get('3')).toBe('p3');
+      expect(result.get('3')).toEqual(new Set(['p3']));
+    });
+
+    it('preserves distinct projects across pages and deduplicates repeated bindings', async () => {
+      fetchSpy = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          okJsonResponse({
+            projectBindings: [
+              { repository: 'Org/Repo', projectKey: 'first' },
+              { repository: 'org/other', projectKey: 'other' },
+            ],
+            page: { total: 4, pageSize: 2, pageIndex: 1 },
+          }),
+        )
+        .mockResolvedValueOnce(
+          okJsonResponse({
+            projectBindings: [
+              { repository: 'org/repo', projectKey: 'second' },
+              { repository: 'ORG/REPO', projectKey: 'first' },
+            ],
+            page: { total: 4, pageSize: 2, pageIndex: 2 },
+          }),
+        );
+      const result = await client.getAllProjectBindings('dop-id').orThrow();
+      expect(result).toEqual(
+        new Map([
+          ['org/repo', new Set(['first', 'second'])],
+          ['org/other', new Set(['other'])],
+        ]),
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
     it('passes dopSettingId as a query parameter', async () => {

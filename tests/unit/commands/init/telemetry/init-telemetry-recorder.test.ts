@@ -52,7 +52,6 @@ const RUN: InitRunContext = {
   isInteractive: true,
   remoteHost: 'github',
   repoRoot: '/some/repo',
-  userWaitMs: 1500,
 };
 
 let resolveUuids: Mock<typeof projectUuid.resolveProjectUuids>;
@@ -90,11 +89,10 @@ describe('InitTelemetryRecorder', () => {
     const recorder = new InitTelemetryRecorder(false);
     recorder.record('login', 'already_done');
     recorder.record('detect', 'success');
-    const [project] = recorder.setProjects(['unbound_new']);
+    const [project] = recorder.setProjects(['bound_new']);
     project.record('project_bind', 'skipped');
     project.record('create_project', 'success');
     project.setProjectKey('my-project');
-    project.record('first_analysis', 'skipped');
     recorder.record('integrate', 'declined');
 
     const { run, projects } = await emit(recorder);
@@ -109,17 +107,14 @@ describe('InitTelemetryRecorder', () => {
       remote_host: 'github',
     });
     expect(run.repo_id).toHaveLength(64);
-    expect(run.duration_ms).toBeGreaterThanOrEqual(0);
-    expect(run.user_wait_ms).toBe(1500);
     expect(projects).toEqual([
       {
-        init_path: 'unbound_new',
-        steps: ['project_bind:skipped', 'create_project:success', 'first_analysis:skipped'],
+        init_path: 'bound_new',
+        steps: ['project_bind:skipped', 'create_project:success'],
         stopped_at: null,
         failure_reason: null,
         project_index: 0,
         project_uuid: 'uuid-of-my-project',
-        first_analysis_duration_ms: null,
       },
     ]);
   });
@@ -145,7 +140,7 @@ describe('InitTelemetryRecorder', () => {
     const recorder = new InitTelemetryRecorder(false);
     recorder.record('login', 'success');
     recorder.record('detect', 'success');
-    const [project] = recorder.setProjects(['unbound_new']);
+    const [project] = recorder.setProjects(['bound_new']);
     project.begin('create_project');
     recorder.fail(new ForbiddenApiError('forbidden'));
 
@@ -165,7 +160,7 @@ describe('InitTelemetryRecorder', () => {
     const recorder = new InitTelemetryRecorder(true);
     recorder.record('login', 'already_done');
     recorder.record('detect', 'success');
-    const [linked, failed] = recorder.setProjects(['link_existing', 'unbound_new']);
+    const [linked, failed] = recorder.setProjects(['link_existing', 'bound_new']);
     linked.record('link', 'success');
     linked.setProjectKey('linked-key');
     failed.begin('create_project');
@@ -208,10 +203,10 @@ describe('InitTelemetryRecorder', () => {
     const recorder = new InitTelemetryRecorder(false);
     recorder.record('login', 'already_done');
     recorder.record('detect', 'success');
-    const [project] = recorder.setProjects(['unbound_new']);
+    const [project] = recorder.setProjects(['bound_new']);
     project.record('project_bind', 'declined');
     project.record('create_project', 'declined');
-    recorder.stopAtDeclined();
+    expect(recorder.stopAtDeclined()).toBe(true);
 
     const { run, projects } = await emit(recorder);
 
@@ -221,6 +216,21 @@ describe('InitTelemetryRecorder', () => {
       stopped_at: 'create_project',
       failure_reason: 'cancelled',
     });
+  });
+
+  it('does not report a run as cancelled when nothing was declined', async () => {
+    const recorder = new InitTelemetryRecorder(false);
+    recorder.record('detect', 'success');
+    const [project] = recorder.setProjects(['no_project']);
+    project.record('project_bind', 'skipped');
+    project.record('link', 'skipped');
+    expect(recorder.stopAtDeclined()).toBe(false);
+
+    const { run, projects } = await emit(recorder);
+
+    expect(run.stopped_at).toBeNull();
+    expect(run.failure_reason).toBeNull();
+    expect(projects[0].stopped_at).toBeNull();
   });
 
   it('keeps the first stop when a later error reaches it', async () => {
@@ -235,14 +245,49 @@ describe('InitTelemetryRecorder', () => {
     expect(run.failure_reason).toBe('no_org');
   });
 
-  it('records the first analysis duration in whole milliseconds', async () => {
+  it('records detection once for a single-project run and follows its path changes', async () => {
     const recorder = new InitTelemetryRecorder(false);
-    const [project] = recorder.setProjects(['unbound_new']);
-    project.record('first_analysis', 'success');
-    project.setFirstAnalysisDuration(1234.6);
+    recorder.begin('detect');
+    recorder.detected('bound_new').record('project_bind', 'declined');
+    recorder.detected('no_project').record('link', 'skipped');
 
-    const { projects } = await emit(recorder);
+    const { run, projects } = await emit(recorder);
 
-    expect(projects[0].first_analysis_duration_ms).toBe(1235);
+    expect(run.steps).toEqual(['detect:success']);
+    expect(projects).toHaveLength(1);
+    expect(projects[0]).toMatchObject({
+      init_path: 'no_project',
+      steps: ['project_bind:declined', 'link:skipped'],
+    });
+  });
+
+  it('records an already set up directory as an already done detection', async () => {
+    const recorder = new InitTelemetryRecorder(false);
+    recorder.detected('already_done');
+
+    const { run } = await emit(recorder);
+
+    expect(run.steps).toEqual(['detect:already_done']);
+  });
+
+  it('finds monorepo roots by their label', () => {
+    const recorder = new InitTelemetryRecorder(true);
+    const [api, web] = recorder.setProjects(['link_existing', 'bound_new'], ['api', 'web']);
+
+    expect(recorder.projectLabelled('web')).toBe(web);
+    expect(recorder.projectLabelled('api')).toBe(api);
+    expect(recorder.projectLabelled('docs')).toBeUndefined();
+  });
+
+  it('tells which steps were reached', () => {
+    const recorder = new InitTelemetryRecorder(false);
+    recorder.record('login', 'success');
+    const [project] = recorder.setProjects(['bound_new']);
+    project.record('project_bind', 'skipped');
+
+    expect(recorder.has('login')).toBe(true);
+    expect(recorder.has('create_org')).toBe(false);
+    expect(project.has('project_bind')).toBe(true);
+    expect(project.has('link')).toBe(false);
   });
 });
