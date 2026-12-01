@@ -158,19 +158,20 @@ describe('agent plugin installation', () => {
     }, 30000);
 
     it(`${agent} lets Customize skip plugin installation without plugin commands`, async () => {
-      stub(binary, [{ stdout: installed }]);
+      stub(binary, [{ stdout: empty }]);
       const session = harness.runInteractive(`integrate ${agent}`);
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
       await session.waitText('Install SonarQube plugin?');
-      expect(invocations()).toEqual([]);
+      expect(invocations()).toHaveLength(1);
       session.write('n');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
-      expect(invocations()).toEqual([]);
+      expect(invocations()).toHaveLength(1);
       expect(result.stdout).not.toContain('Plugin setup remaining');
-      if (agent === 'opencode') expect(allInvocations()).toEqual([['--version']]);
+      if (agent === 'opencode')
+        expect(allInvocations()).toEqual([['--version'], ['plugin', 'list']]);
       expect(
         result.stdout.slice(
           result.stdout.lastIndexOf('Installed'),
@@ -182,6 +183,7 @@ describe('agent plugin installation', () => {
 
     it(`${agent} installs the plugin when Customize accepts it`, async () => {
       stub(binary, [
+        { stdout: empty },
         { stdout: empty },
         ...(agent === 'codex' ? [{ stdout: empty }, { stdout: '{"marketplaces":[]}' }] : []),
         ...commands.map(() => ({})),
@@ -199,7 +201,7 @@ describe('agent plugin installation', () => {
         expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([['--version']]);
       expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
       expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
-      expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
+      expect(invocations().slice(agent === 'codex' ? 4 : 2, -1)).toEqual(commands);
     }, 30000);
 
     it(`${agent} leaves an existing plugin alone`, async () => {
@@ -211,6 +213,144 @@ describe('agent plugin installation', () => {
       expect(invocations()).toHaveLength(1);
     }, 30000);
   }
+
+  it.each([
+    {
+      agent: 'codex',
+      binary: 'codex',
+      present: '{"installed":[{"pluginId":"sonarqube@sonar"}]}',
+      empty: '{"installed":[]}',
+      remove: ['plugin', 'remove', 'sonarqube@sonar'],
+    },
+    {
+      agent: 'copilot',
+      binary: 'copilot',
+      present: '[{"name":"sonarqube","marketplace":"awesome-copilot","source":"installed"}]',
+      empty: '[]',
+      remove: ['plugin', 'uninstall', 'sonarqube@awesome-copilot'],
+    },
+    {
+      agent: 'antigravity',
+      binary: 'agy',
+      present: '[{"name":"sonarqube"}]',
+      empty: '[]',
+      remove: ['plugin', 'uninstall', 'sonarqube'],
+    },
+    {
+      agent: 'devin',
+      binary: 'devin',
+      present: 'Installed plugins\n\n  • sonarqube v2.7.0',
+      empty: 'No plugins installed.',
+      remove: ['plugins', 'remove', 'sonarqube', '--local'],
+    },
+    {
+      agent: 'opencode',
+      binary: 'opencode',
+      present:
+        'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master',
+      empty: 'No plugins found',
+      remove: ['plugin', 'remove', 'github:SonarSource/sonarqube-agent-plugins#master'],
+    },
+    {
+      agent: 'pi',
+      binary: 'pi',
+      present: 'User packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins@v2.7.0',
+      empty: 'No packages installed.',
+      remove: ['remove', 'git:github.com/SonarSource/sonarqube-agent-plugins@v2.7.0'],
+    },
+  ])(
+    'removes the identified $agent plugin after confirmation',
+    async ({ agent, binary, present, empty, remove }) => {
+      stub(binary, [{ stdout: present }, { stdout: present }, {}, { stdout: empty }]);
+      const session = harness.runInteractive(`integrate ${agent}`);
+      await chooseCustomize(session);
+      await session.accept('Install secrets detection?');
+      await session.accept('Install MCP server?');
+      await session.decline('SonarQube plugin (currently installed)  Keep?');
+      await session.accept('Proceed with removal?');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(invocations().slice(1, -1)).toEqual([invocations()[0], [...remove]]);
+      expect(invocations().at(-1)).toEqual(invocations()[0]);
+      expect(result.stdout).toContain('Removed');
+    },
+    30000,
+  );
+
+  it('does not claim removal when the agent reports an uninstall failure', async () => {
+    const present = '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]';
+    stub('claude', [{ stdout: present }, { stdout: present }, { exitCode: 1 }]);
+    const session = harness.runInteractive('integrate claude');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    await session.decline('SonarQube plugin (currently installed)  Keep?');
+    await session.accept('Proceed with removal?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('Could not remove the SonarQube plugin');
+    expect(result.stdout).not.toContain('Removed');
+  }, 30000);
+
+  it('removes an existing user-scoped Claude plugin only after confirmation', async () => {
+    const present = '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]';
+    stub('claude', [{ stdout: present }, { stdout: present }, {}, { stdout: '[]' }]);
+    const session = harness.runInteractive('integrate claude');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    await session.decline('SonarQube plugin (currently installed)  Keep?');
+    await session.accept('Proceed with removal?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toEqual([
+      ['plugin', 'list', '--json'],
+      ['plugin', 'list', '--json'],
+      ['plugin', 'uninstall', 'sonarqube@claude-plugins-official', '--scope', 'user'],
+      ['plugin', 'list', '--json'],
+    ]);
+    expect(result.stdout).toContain('Removed');
+    expect(harness.userHome.exists('.claude.json')).toBe(true);
+  }, 30000);
+
+  it('preserves a user-scoped plugin when removal confirmation is declined', async () => {
+    stub('claude', [
+      { stdout: '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]' },
+      { stdout: '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]' },
+    ]);
+    const session = harness.runInteractive('integrate claude');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    await session.decline('SonarQube plugin (currently installed)  Keep?');
+    await session.decline('Proceed with removal?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toEqual([
+      ['plugin', 'list', '--json'],
+      ['plugin', 'list', '--json'],
+    ]);
+  }, 30000);
+
+  it.each([
+    '[{"id":"sonarqube@one","scope":"user"},{"id":"sonarqube@two","scope":"user"}]',
+    '[{"id":"sonarqube@managed","scope":"managed"}]',
+    'unrecognized',
+  ])(
+    'does not remove an ambiguous or managed Claude installation: %s',
+    async (output) => {
+      stub('claude', [{ stdout: output }]);
+      const session = harness.runInteractive('integrate claude');
+      await chooseCustomize(session);
+      await session.accept('Install secrets detection?');
+      await session.accept('Install MCP server?');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('Could not check whether SonarQube plugin is installed');
+      expect(invocations()).toEqual([['plugin', 'list', '--json']]);
+    },
+    30000,
+  );
 
   it.each([
     { stdout: 'opencode 1.19.6' },
