@@ -434,8 +434,10 @@ describe('agent plugin installation', () => {
     await session.accept('Install MCP server?');
     const result = await session.waitFinish();
     expect(result.exitCode).toBe(0);
-    expect(result.stderr).toContain('Could not check whether SonarQube plugin is installed');
-    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
+    expect(result.stderr).toContain(
+      'SonarQube plugin is installed but could not be identified for removal',
+    );
+    expect(result.stdout).not.toContain('codex plugin add sonarqube@sonar');
     expect(invocations()).toHaveLength(2);
     expect(invocations().every((args) => args[1] !== 'remove')).toBe(true);
   }, 30000);
@@ -449,6 +451,7 @@ describe('agent plugin installation', () => {
     const result = await session.waitFinish();
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain('Could not check whether SonarQube plugin is installed');
+    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
     expect(invocations()).toHaveLength(2);
     expect(invocations().every((args) => args[1] !== 'remove')).toBe(true);
   }, 30000);
@@ -532,12 +535,12 @@ describe('agent plugin installation', () => {
   }, 30000);
 
   it.each([
-    '[{"id":"sonarqube@one","scope":"user"},{"id":"sonarqube@two","scope":"user"}]',
-    '[{"id":"sonarqube@managed","scope":"managed"}]',
-    'unrecognized',
+    ['[{"id":"sonarqube@one","scope":"user"},{"id":"sonarqube@two","scope":"user"}]', true],
+    ['[{"id":"sonarqube@managed","scope":"managed"}]', true],
+    ['unrecognized', false],
   ])(
     'does not remove an ambiguous or managed Claude installation: %s',
-    async (output) => {
+    async (output, installed) => {
       stub('claude', [{ stdout: output }]);
       const session = harness.runInteractive('integrate claude');
       await chooseCustomize(session);
@@ -545,7 +548,17 @@ describe('agent plugin installation', () => {
       await session.accept('Install MCP server?');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
-      expect(result.stderr).toContain('Could not check whether SonarQube plugin is installed');
+      if (installed) {
+        expect(result.stderr).toContain(
+          'SonarQube plugin is installed but could not be identified for removal',
+        );
+        expect(result.stdout).not.toContain(
+          'claude plugin install sonarqube@claude-plugins-official',
+        );
+      } else {
+        expect(result.stderr).toContain('Could not check whether SonarQube plugin is installed');
+        expect(result.stdout).toContain('claude plugin install sonarqube@claude-plugins-official');
+      }
       expect(invocations()).toEqual([['plugin', 'list', '--json']]);
     },
     30000,

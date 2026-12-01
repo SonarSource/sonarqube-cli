@@ -58,18 +58,17 @@ export function agentPluginManualInstructions(integrationId: string): string[] {
 }
 
 type RemovalTarget = { command: string; args: string[] };
+type RemovalInspection = RemovalTarget | null | string | undefined;
 
-function removalTarget(
-  integrationId: string,
-  output: string,
-): RemovalTarget | null | string | undefined {
+function removalTarget(integrationId: string, output: string): RemovalInspection {
   const installer = INSTALLERS[integrationId];
   if (!installer) return undefined;
   const status = installer.status(output);
   if (status === 'missing') return null;
   if (status !== 'installed') return undefined;
   const args = installer.removalArgs(output);
-  if (!args) return undefined;
+  if (!args)
+    return 'SonarQube plugin is installed but could not be identified for removal; it has been left unchanged.';
   return Array.isArray(args) ? { command: installer.command, args } : args.reason;
 }
 
@@ -77,7 +76,7 @@ async function inspectRemoval(
   integrationId: string,
   _targetRoot: string,
   interactive = false,
-): Promise<RemovalTarget | null | string | undefined> {
+): Promise<RemovalInspection> {
   const installer = INSTALLERS[integrationId];
   if (!installer) return undefined;
   try {
@@ -94,12 +93,12 @@ async function inspectRemoval(
         timeout,
         'Plugin list timed out',
       );
+    const checkTimeout = interactive
+      ? (installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS)
+      : CHECK_TIMEOUT_MS;
     const result = installer.listPluginsForRemoval
       ? await installer.listPluginsForRemoval(run, interactive)
-      : await run(
-          installer.list,
-          interactive ? (installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS) : CHECK_TIMEOUT_MS,
-        );
+      : await run(installer.list, checkTimeout);
     if (result.exitCode !== 0) return undefined;
     return removalTarget(integrationId, result.stdout);
   } catch (error) {
@@ -166,7 +165,7 @@ async function verifyRemoval(
   integrationId: string,
   targetRoot: string,
   target: RemovalTarget,
-): Promise<RemovalTarget | null | string | undefined> {
+): Promise<RemovalInspection> {
   let verified = await inspectRemoval(integrationId, targetRoot);
   if (integrationId !== 'opencode') return verified;
   // OpenCode reloads its running plugin service asynchronously after configuration changes.
