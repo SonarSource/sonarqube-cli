@@ -385,7 +385,7 @@ describe('sonar init', () => {
     'does not select link-existing from a project key in local scanner config alone',
     async () => {
       await signInToCloud(() => {});
-      withRemote(GITLAB_REMOTE);
+      withRemote('https://gitlab.example.com/example/repository.git');
       harness.cwd.writeFile(
         'sonar-project.properties',
         `sonar.projectKey=local_only\nsonar.organization=${ORG}\n`,
