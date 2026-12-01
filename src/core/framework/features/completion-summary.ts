@@ -39,6 +39,7 @@ export function renderCompletionSummary<TOptions>(
   removedFeatures: FeatureDeclaration<TOptions>[],
   console: Console,
   failureExamples: readonly PostInstallExample[] = [],
+  featureSkipped = false,
 ): void {
   const hasChanges = installedFeatures.length > 0 || removedFeatures.length > 0;
   if (hasChanges) {
@@ -48,9 +49,12 @@ export function renderCompletionSummary<TOptions>(
     if (removedFeatures.length > 0) {
       renderRemovedList(removedFeatures, console);
     }
-    console.outro('Setup complete!', 'success');
-    renderPostInstallExamples(integration, installedFeatures, console);
+    if (!featureSkipped) {
+      console.outro('Setup complete!', 'success');
+      renderPostInstallExamples(integration, installedFeatures, console);
+    }
   }
+  if (featureSkipped) console.text('Setup incomplete: some features could not be installed.');
   for (const example of failureExamples) {
     renderPostInstallExample(example, console);
   }

@@ -366,7 +366,8 @@ describe('agent plugin installation', () => {
       stub('claude', sequence);
       const result = await harness.run('integrate claude --non-interactive');
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('Setup complete!');
+      expect(result.stdout).not.toContain('Setup complete!');
+      expect(result.stdout).toContain('Setup incomplete: some features could not be installed.');
       expect(result.stdout).not.toContain('SonarQube plugin installed.');
       expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).not.toContain(
         'SonarQube plugin',
@@ -380,7 +381,7 @@ describe('agent plugin installation', () => {
       expect(result.stderr).not.toContain('Install manually:');
       expect(result.stderr).not.toContain('SonarQube plugin setup was skipped');
       expect(result.stdout.indexOf('Plugin setup remaining')).toBeGreaterThan(
-        result.stdout.indexOf('Setup complete!'),
+        result.stdout.indexOf('Installed'),
       );
       expect(result.stdout.indexOf('Install manually:')).toBeGreaterThan(
         result.stdout.indexOf('Plugin setup remaining'),
@@ -402,7 +403,9 @@ describe('agent plugin installation', () => {
     expect(result.exitCode).toBe(0);
     expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
     const remaining = result.stdout.indexOf('Plugin setup remaining');
-    expect(remaining).toBeGreaterThan(result.stdout.indexOf('Setup complete!'));
+    expect(result.stdout).not.toContain('Setup complete!');
+    expect(result.stdout).toContain('Setup incomplete: some features could not be installed.');
+    expect(remaining).toBeGreaterThan(result.stdout.indexOf('Installed'));
     expect(result.stdout.slice(0, remaining)).not.toContain('devin plugins install');
     expect(result.stdout.slice(remaining)).toContain(
       'devin plugins install --local --yes SonarSource/sonarqube-agent-plugins',
