@@ -35,14 +35,41 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     recordInstallation: false,
     postFailureExample: {
       title: 'Plugin setup remaining',
-      lines: agentPluginManualInstructions(integrationId),
+      lines: [
+        `→ Check the agent CLI, then re-run: sonar integrate ${integrationId === 'claude-code' ? 'claude' : integrationId === 'copilot-cli' ? 'copilot' : integrationId}`,
+        '→ Or install the plugin manually:',
+        ...agentPluginManualInstructions(integrationId).slice(1),
+      ],
     },
     operations: [
       {
         id: 'install-agent-plugin',
         apply: async (context) => {
-          if (!(await ensureAgentPlugin(integrationId, context.targetRoot, context.console))) {
-            return false;
+          const result = await ensureAgentPlugin(
+            integrationId,
+            context.targetRoot,
+            context.console,
+          );
+          if (result !== true) {
+            const reason =
+              typeof result === 'string' ? result : 'Plugin installation was not completed.';
+            const agent =
+              integrationId === 'claude-code'
+                ? 'claude'
+                : integrationId === 'copilot-cli'
+                  ? 'copilot'
+                  : integrationId;
+            const retry = reason.includes('command not found on PATH')
+              ? `→ Add the ${agent} CLI to your PATH, then re-run: sonar integrate ${agent}`
+              : `→ Check the agent CLI, then re-run: sonar integrate ${agent}`;
+            return {
+              reason,
+              instructions: [
+                retry,
+                '→ Or install the plugin manually:',
+                ...agentPluginManualInstructions(integrationId).slice(1),
+              ],
+            };
           }
           return undefined;
         },

@@ -119,7 +119,7 @@ describe('generic integration installer', () => {
           {
             id: 'install',
             apply: () => {
-              return false;
+              return { reason: 'Plugin installation skipped' };
             },
           },
         ],
@@ -144,15 +144,20 @@ describe('generic integration installer', () => {
       'other',
     ]);
     expect(hasUiCall('warn', 'Plugin installation skipped')).toBe(false);
-    const remaining = fake.calls.findIndex(
-      (call) => call.method === 'note' && call.args[1] === 'Setup remaining',
-    );
     expect(fake.calls.some((call) => call.method === 'outro')).toBe(false);
-    expect(hasUiCall('text', 'Setup incomplete: some features could not be installed.')).toBe(true);
-    expect(remaining).toBeGreaterThan(
-      fake.calls.findIndex((call) => call.method === 'phase' && call.args[0] === 'Installed'),
+    expect(hasUiCall('warn', 'Setup completed with 1 issue · 1 of 2 components installed')).toBe(
+      true,
     );
-    expect(fake.calls[remaining]?.args[0]).toBe('manual install command');
+    const phase = fake.calls.find(
+      (call) => call.method === 'phase' && call.args[0] === 'Not installed',
+    );
+    expect(phase?.args[1]).toEqual([
+      expect.objectContaining({
+        text: 'External plugin',
+        status: 'failed',
+        subItems: ['Plugin installation skipped', 'manual install command'],
+      }),
+    ]);
   });
 
   it('applies selected resources and operations, records state, and emits generic messages', async () => {

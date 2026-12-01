@@ -217,7 +217,7 @@ export async function ensureAgentPlugin(
   integrationId: string,
   installRoot: string,
   console: Console,
-): Promise<boolean> {
+): Promise<boolean | string> {
   if (integrationId === 'cursor') {
     console.note(agentPluginManualInstructions(integrationId), 'Plugin setup remaining');
     return false;
@@ -240,8 +240,10 @@ export async function ensureAgentPlugin(
       timeout,
       `"${installer.command} ${args.join(' ')}" timed out after ${timeout / 1000}s.`,
     );
+  let failureReason = '';
   const warn = (reason: string): void => {
-    console.warn(`SonarQube plugin: ${reason}`);
+    failureReason = reason;
+    console.warn(`SonarQube plugin could not be installed: ${reason}`);
   };
   try {
     const listed = await listAgentPlugins(installer, run);
@@ -249,7 +251,7 @@ export async function ensureAgentPlugin(
       warn(
         `Could not list plugins with ${installer.command}. Check its version, sign-in, and network access.`,
       );
-      return false;
+      return failureReason;
     }
     const status = installer.status(listed.stdout);
     if (status === 'installed') {
@@ -258,12 +260,12 @@ export async function ensureAgentPlugin(
     }
     if (status === 'unknown') {
       warn(`Could not recognize the plugin list from ${installer.command}.`);
-      return false;
+      return failureReason;
     }
     const commands = await resolveInstallCommands(integrationId, installer, run);
     if (!commands) {
       warn('Could not check the Codex plugin marketplaces.');
-      return false;
+      return failureReason;
     }
     for (const args of commands) {
       const result = await run(args, INSTALL_TIMEOUT_MS);
@@ -271,20 +273,20 @@ export async function ensureAgentPlugin(
         warn(
           `${installer.command} could not install the plugin. Check authentication or confirmation by running it manually.`,
         );
-        return false;
+        return failureReason;
       }
     }
     // Some installers exit successfully after a declined prompt.
     const verified = await listAgentPlugins(installer, run);
     if (verified.exitCode !== 0 || installer.status(verified.stdout) !== 'installed') {
       warn('Installation could not be verified; the installer may require confirmation.');
-      return false;
+      return failureReason;
     }
     console.text('     SonarQube plugin installed. Restart your agent session to load its skills.');
     return true;
   } catch (error) {
     reportPluginError(error, installer.command, warn);
-    return false;
+    return failureReason;
   }
 }
 
@@ -292,7 +294,7 @@ function reportPluginError(error: unknown, command: string, warn: (reason: strin
   if (error instanceof ProcessTimedOutError) {
     warn(error.message);
   } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-    warn(`${command} is not installed or is not on PATH.`);
+    warn(`'${command}' command not found on PATH.`);
   } else {
     warn(`Could not check or install the plugin with ${command}.`);
   }
