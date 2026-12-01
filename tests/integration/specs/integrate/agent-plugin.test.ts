@@ -122,7 +122,10 @@ describe('agent plugin installation', () => {
       ]);
       const result = await harness.run(`integrate ${agent} --non-interactive`);
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('SonarQube plugin installed.');
+      expect(result.stdout).toContain('     SonarQube plugin installed.');
+      expect(result.stdout).toContain(`     Installing the SonarQube plugin with ${binary}...`);
+      expect(result.stdout).not.toMatch(/ℹ\s+Installing the SonarQube plugin/);
+      expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
       expect(result.stdout.indexOf('SonarQube plugin installed.')).toBeLessThan(
         result.stdout.indexOf('Setup complete!'),
       );
@@ -173,7 +176,10 @@ describe('agent plugin installation', () => {
       await session.accept('Install SonarQube plugin?');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('SonarQube plugin installed.');
+      expect(result.stdout).toContain('     SonarQube plugin installed.');
+      expect(result.stdout).toContain(`     Installing the SonarQube plugin with ${binary}...`);
+      expect(result.stdout).not.toMatch(/ℹ\s+Installing the SonarQube plugin/);
+      expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
       expect(invocations().slice(agent === 'codex' ? 2 : 1, -1)).toEqual(commands);
     }, 30000);
 
