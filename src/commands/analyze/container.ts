@@ -188,9 +188,14 @@ export async function analyzeContainer(
   }
 
   switch (options.format) {
-    case 'table':
-      ctx.console.print(formatContainerScanTable(report, result.stderr));
+    case 'table': {
+      const { orgKey, serverUrl } = ctx.auth;
+      const resultsUrl =
+        orgKey &&
+        `${new URL(serverUrl).origin}/organizations/${encodeURIComponent(orgKey)}/container-images`;
+      ctx.console.print(formatContainerScanTable(report, result.stderr, resultsUrl));
       break;
+    }
     case 'json': {
       const errors = report.errors.map((error) => ({ ...error, message: redact(error.message) }));
       ctx.console.print(formatContainerScanJson({ ...report, errors }));

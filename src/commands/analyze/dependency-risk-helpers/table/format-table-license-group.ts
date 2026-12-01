@@ -18,14 +18,14 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { formatRiskRow } from '../../format-risk-table.ts';
 import type { LicenseGroupVM, LicenseRiskVM } from '../view-model';
 import { LINE_INDENT } from './format-dependency-risks-table.ts';
 import { formatRecommendationLine } from './format-table-recommendation.ts';
-import { genericRiskInfo } from './format-table-risk-generic.ts';
 
 export function appendLicenseGroup(lines: string[], group: LicenseGroupVM): void {
   for (const risk of group.selectedRisks) {
-    lines.push(`${LINE_INDENT}${genericRiskInfo(risk, licenseCell(risk))}`);
+    lines.push(`${LINE_INDENT}${formatRiskRow(risk.severity, licenseCell(risk), risk.status)}`);
   }
   lines.push(`${LINE_INDENT}${formatRecommendationLine(group.recommendation)}`);
 }

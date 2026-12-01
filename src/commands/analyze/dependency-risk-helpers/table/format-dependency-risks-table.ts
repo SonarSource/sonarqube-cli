@@ -20,6 +20,11 @@
 
 import { dim, green, red, STATUS_ICONS } from '@/core/ui/colors.ts';
 
+import {
+  formatRiskPackageHeader,
+  RISK_TABLE_DIVIDER,
+  RISK_TABLE_WIDTH,
+} from '../../format-risk-table.ts';
 import { pluralize } from '../pluralize.ts';
 import type { RiskFilterDescription } from '../risk-filter.ts';
 import {
@@ -41,7 +46,6 @@ import { appendMalwareGroup } from './format-table-malware-group.ts';
 import { formatRecommendationLine } from './format-table-recommendation.ts';
 import { appendVulnerabilityGroup } from './format-table-vulnerability-group.ts';
 
-const MAX_LINE_WIDTH = 80;
 const MAX_CHAINS_DISPLAYED = 3;
 export const LINE_INDENT = '  ';
 const CHAIN_CONTINUATION_INDENT = `${LINE_INDENT}    `;
@@ -58,7 +62,7 @@ export function formatDependencyRisksTable(vm: DependencyRisksViewModel): string
     lines.push('No dependency risks found.');
   }
 
-  lines.push('', '═'.repeat(MAX_LINE_WIDTH));
+  lines.push('', RISK_TABLE_DIVIDER);
   appendErrors(lines, vm.errors);
   appendSummaryBlock(lines, vm.summary);
 
@@ -73,7 +77,8 @@ function appendPackages(lines: string[], packages: PackageVM[]): void {
 
 function appendPackageBlock(lines: string[], pkg: PackageVM): void {
   if (lines.length > 0) lines.push('');
-  lines.push(packageHeader(pkg));
+  const name = pkg.package.label();
+  lines.push(formatRiskPackageHeader(pkg.newlyIntroduced ? `${name} [NEW]` : name, pkg.riskCount));
   if (pkg.filePaths.length > 0) {
     lines.push(`in: ${pkg.filePaths.join(', ')}`);
   }
@@ -99,17 +104,6 @@ function appendGroup(lines: string[], group: RiskGroupVM<RiskVM>): void {
       appendVulnerabilityGroup(lines, group as VulnerabilityGroupVM);
       return;
   }
-}
-
-function packageHeader(pkg: PackageVM): string {
-  const baseName = pkg.package.label();
-  const name = pkg.newlyIntroduced ? `${baseName} [NEW]` : baseName;
-  const count = pkg.riskCount;
-  const label = `── ${name} (${count} risk${count === 1 ? '' : 's'}) `;
-  if (label.length >= MAX_LINE_WIDTH) {
-    return `${label}─`;
-  }
-  return label + '─'.repeat(MAX_LINE_WIDTH - label.length);
 }
 
 function appendErrors(lines: string[], errors: ErrorVM[]): void {
@@ -182,7 +176,7 @@ function transitiveChainLines(chains: ChainGroupVM[]): string[] {
   const displayed = chains.slice(0, MAX_CHAINS_DISPLAYED);
   const lines: string[] = [];
   for (const group of displayed) {
-    for (const line of wrapChain(group, MAX_LINE_WIDTH)) lines.push(line);
+    for (const line of wrapChain(group, RISK_TABLE_WIDTH)) lines.push(line);
   }
   const remaining = chains.length - displayed.length;
   if (remaining > 0) {
