@@ -70,9 +70,12 @@ function recordBindDecision(
   roots: readonly BindableRoot[],
   { telemetry }: DetectDeps,
   outcome: InitStepOutcome,
+  failure?: InitFailureReason,
 ): void {
   for (const { path } of roots) {
-    telemetry?.projectLabelled(path)?.record('project_bind', outcome);
+    const project = telemetry?.projectLabelled(path);
+    project?.record('project_bind', outcome);
+    if (failure) project?.stopAt('project_bind', failure);
   }
 }
 
@@ -107,17 +110,11 @@ export async function bindNewRoots(
   try {
     org = await resolveBindingOrganization(deps);
   } catch (error) {
-    recordBindDecision(roots, deps, 'failed');
-    for (const { path } of roots) {
-      deps.telemetry?.projectLabelled(path)?.stopAt('project_bind', classifyInitFailure(error));
-    }
+    recordBindDecision(roots, deps, 'failed', classifyInitFailure(error));
     throw error;
   }
   if (!org) {
-    recordBindDecision(roots, deps, 'skipped');
-    for (const { path } of roots) {
-      deps.telemetry?.projectLabelled(path)?.stopAt('project_bind', 'permission');
-    }
+    recordBindDecision(roots, deps, 'skipped', 'permission');
     return undefined;
   }
   const noun = roots.length === 1 ? 'project' : 'projects';
