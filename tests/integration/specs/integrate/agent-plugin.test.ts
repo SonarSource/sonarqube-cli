@@ -116,15 +116,14 @@ describe('agent plugin installation', () => {
     it(`${agent} installs and verifies its missing plugin`, async () => {
       stub(binary, [
         { stdout: empty },
-        ...(agent === 'codex' ? [{ stdout: '{"marketplaces":[]}' }] : []),
+        ...(agent === 'codex' ? [{ stdout: empty }, { stdout: '{"marketplaces":[]}' }] : []),
         ...commands.map(() => ({})),
         { stdout: installed },
       ]);
       const result = await harness.run(`integrate ${agent} --non-interactive`);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('     SonarQube plugin installed.');
-      expect(result.stdout).toContain(`     Installing the SonarQube plugin with ${binary}...`);
-      expect(result.stdout).not.toMatch(/ℹ\s+Installing the SonarQube plugin/);
+      expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
       expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
       expect(result.stdout.indexOf('SonarQube plugin installed.')).toBeLessThan(
         result.stdout.indexOf('Setup complete!'),
@@ -136,7 +135,7 @@ describe('agent plugin installation', () => {
         'SonarQube plugin',
       );
       expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
-      expect(invocations().slice(agent === 'codex' ? 2 : 1, -1)).toEqual(commands);
+      expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
       expect(invocations().at(-1)).toEqual(invocations()[0]);
       const mcp = harness.userHome.file(agent === 'codex' ? '.codex/config.toml' : '.unused');
       if (agent === 'codex') {
@@ -165,7 +164,7 @@ describe('agent plugin installation', () => {
     it(`${agent} installs the plugin when Customize accepts it`, async () => {
       stub(binary, [
         { stdout: empty },
-        ...(agent === 'codex' ? [{ stdout: '{"marketplaces":[]}' }] : []),
+        ...(agent === 'codex' ? [{ stdout: empty }, { stdout: '{"marketplaces":[]}' }] : []),
         ...commands.map(() => ({})),
         { stdout: installed },
       ]);
@@ -177,10 +176,9 @@ describe('agent plugin installation', () => {
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('     SonarQube plugin installed.');
-      expect(result.stdout).toContain(`     Installing the SonarQube plugin with ${binary}...`);
-      expect(result.stdout).not.toMatch(/ℹ\s+Installing the SonarQube plugin/);
+      expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
       expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
-      expect(invocations().slice(agent === 'codex' ? 2 : 1, -1)).toEqual(commands);
+      expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
     }, 30000);
 
     it(`${agent} leaves an existing plugin alone`, async () => {
@@ -193,8 +191,51 @@ describe('agent plugin installation', () => {
     }, 30000);
   }
 
+  it('checks a local Codex installation without requesting the remote catalog', async () => {
+    stub('codex', [{ stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' }]);
+    const result = await harness.run('integrate codex --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toEqual([['plugin', 'list', '--json', '--marketplace', 'sonar']]);
+  }, 30000);
+
+  it('allows the Codex remote catalog check to take longer than the local probe deadline', async () => {
+    stub('codex', [
+      { stdout: '{"installed":[]}' },
+      { stdout: '{"installed":[{"pluginId":"sonarqube@openai-curated-remote"}]}', delayMs: 11000 },
+    ]);
+    const result = await harness.run('integrate codex --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('SonarQube plugin already installed');
+    expect(result.stderr).not.toContain('timed out');
+    expect(invocations()).toEqual([
+      ['plugin', 'list', '--json', '--marketplace', 'sonar'],
+      ['plugin', 'list', '--json'],
+    ]);
+  }, 30000);
+
+  it('does not install a duplicate when the Codex remote catalog is unavailable', async () => {
+    stub('codex', [
+      { stdout: '{"installed":[]}' },
+      {
+        stdout: '{"installed":[]}',
+        stderr: 'Warning: failed to list remote marketplace plugins: network unavailable',
+      },
+    ]);
+    const result = await harness.run('integrate codex --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toHaveLength(2);
+    expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
+    expect(result.stdout).toContain(
+      '       codex plugin marketplace add SonarSource/sonarqube-agent-plugins',
+    );
+    expect(result.stdout).toContain('       codex plugin add sonarqube@sonar');
+    expect(result.stderr).not.toContain('Install manually:');
+    expect(result.stderr).not.toContain('SonarQube plugin setup was skipped');
+  }, 30000);
+
   it('reuses an existing Codex marketplace', async () => {
     stub('codex', [
+      { stdout: '{"installed":[]}' },
       { stdout: '{"installed":[]}' },
       { stdout: '{"marketplaces":[{"name":"sonar"}]}' },
       {},
@@ -254,7 +295,13 @@ describe('agent plugin installation', () => {
         'SonarQube plugin',
       );
       expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
-      expect(result.stderr).toContain('Install manually: claude plugin install');
+      expect(result.stdout).toContain('     Install manually:');
+      expect(result.stdout).toContain(
+        '       claude plugin install sonarqube@claude-plugins-official --scope user',
+      );
+      expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
+      expect(result.stderr).not.toContain('Install manually:');
+      expect(result.stderr).not.toContain('SonarQube plugin setup was skipped');
     },
     30000,
   );
@@ -270,7 +317,9 @@ describe('agent plugin installation', () => {
     stub('claude', [{ delayMs: 20000 }]);
     const result = await harness.run('integrate claude --non-interactive');
     expect(result.exitCode).toBe(0);
-    expect(result.stderr).toContain('agent CLI timed out');
+    expect(result.stderr).toContain('"claude plugin list --json" timed out after 10s.');
+    expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
+    expect(result.stdout).toContain('Install manually:');
     expect(invocations()).toHaveLength(1);
   }, 30000);
 

@@ -31,6 +31,8 @@ const GIT_URL = `https://github.com/${REPOSITORY}`;
 const PI_SOURCE = `git:github.com/${REPOSITORY}`;
 const CHECK_TIMEOUT_MS = 10_000;
 const INSTALL_TIMEOUT_MS = 60_000;
+// Codex can wait up to 60 seconds for its remote installed-plugin catalog before falling back locally.
+const CODEX_REMOTE_CHECK_TIMEOUT_MS = 75_000;
 
 type PluginStatus = 'installed' | 'missing' | 'unknown';
 
@@ -134,11 +136,32 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
   },
 };
 
-function manualInstall(installer: PluginInstaller): string {
-  return installer.install.map((args) => `${installer.command} ${args.join(' ')}`).join(' && ');
+type RunAgentCommand = (args: string[], timeout: number) => Promise<SpawnResult>;
+
+async function listAgentPlugins(
+  installer: PluginInstaller,
+  run: RunAgentCommand,
+): Promise<SpawnResult> {
+  if (installer.command !== 'codex') return run(installer.list, CHECK_TIMEOUT_MS);
+  const local = await run([...installer.list, '--marketplace', 'sonar'], CHECK_TIMEOUT_MS);
+  if (local.exitCode === 0 && installedPluginListed(installer, local.stdout)) return local;
+  const listed = await run(installer.list, CODEX_REMOTE_CHECK_TIMEOUT_MS);
+  if (
+    listed.stderr.includes('failed to list remote marketplace plugins') &&
+    !installedPluginListed(installer, listed.stdout)
+  ) {
+    return { ...listed, exitCode: 1 };
+  }
+  return listed;
 }
 
-type RunAgentCommand = (args: string[], timeout: number) => Promise<SpawnResult>;
+function installedPluginListed(installer: PluginInstaller, output: string): boolean {
+  try {
+    return installer.status(output) === 'installed';
+  } catch {
+    return false;
+  }
+}
 
 async function resolveInstallCommands(
   integrationId: string,
@@ -191,18 +214,20 @@ export async function ensureAgentPlugin(
         env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
       },
       timeout,
-      'Agent plugin command timed out',
+      `"${installer.command} ${args.join(' ')}" timed out after ${timeout / 1000}s.`,
     );
   const warn = (reason: string): void => {
-    console.warn(
-      `SonarQube plugin: ${reason} Continuing integration. Install manually: ${manualInstall(installer)}`,
-    );
+    console.warn(`SonarQube plugin: ${reason}`);
+    console.text('     Install manually:');
+    for (const args of installer.install) {
+      console.text(`       ${installer.command} ${args.join(' ')}`);
+    }
   };
   try {
-    const listed = await run(installer.list, CHECK_TIMEOUT_MS);
+    const listed = await listAgentPlugins(installer, run);
     if (listed.exitCode !== 0) {
       warn(
-        `Could not list plugins with ${installer.command}; update the agent CLI or check its authentication.`,
+        `Could not list plugins with ${installer.command}. Check its version, sign-in, and network access.`,
       );
       return false;
     }
@@ -220,18 +245,17 @@ export async function ensureAgentPlugin(
       warn('Could not check the Codex plugin marketplaces.');
       return false;
     }
-    console.text(`     Installing the SonarQube plugin with ${installer.command}...`);
     for (const args of commands) {
       const result = await run(args, INSTALL_TIMEOUT_MS);
       if (result.exitCode !== 0) {
         warn(
-          `${installer.command} could not complete installation without interaction; it may require confirmation, authentication, or an update.`,
+          `${installer.command} could not install the plugin. Check authentication or confirmation by running it manually.`,
         );
         return false;
       }
     }
     // Some installers exit successfully after a declined prompt.
-    const verified = await run(installer.list, CHECK_TIMEOUT_MS);
+    const verified = await listAgentPlugins(installer, run);
     if (verified.exitCode !== 0 || installer.status(verified.stdout) !== 'installed') {
       warn('Installation could not be verified; the installer may require confirmation.');
       return false;
@@ -246,7 +270,7 @@ export async function ensureAgentPlugin(
 
 function reportPluginError(error: unknown, command: string, warn: (reason: string) => void): void {
   if (error instanceof ProcessTimedOutError) {
-    warn('The agent CLI timed out; it may be waiting for confirmation or network access.');
+    warn(error.message);
   } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
     warn(`${command} is not installed or is not on PATH.`);
   } else {

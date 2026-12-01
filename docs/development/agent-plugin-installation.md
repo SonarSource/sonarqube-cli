@@ -15,7 +15,7 @@
 
 Plugin checks run from the user's home directory. Claude Code checks user/managed installations; Pi checks user packages. JSON lists are used where supported. Pi and Devin use conservative text parsing; unfamiliar output produces manual installation guidance instead of assuming a plugin is absent.
 
-Children have closed stdin, captured output, disabled Git terminal prompts, and process-tree timeouts (10 seconds for checks; 60 seconds per installation command). Agent output is not echoed, to avoid exposing authentication/configuration details. Missing commands, failed checks, unrecognized output, installer errors, and timeouts produce a warning and manual commands. An install is reported as successful only after a second list confirms it.
+Children have closed stdin, captured output, disabled Git terminal prompts, and process-tree timeouts (10 seconds for local checks; 75 seconds for the Codex remote catalog check; 60 seconds per installation command). Codex first checks the local `sonar` marketplace, avoiding the remote catalog when the plugin is installed there. Its remote fallback has time to complete Codex’s own 60-second network timeout. Failures produce one short warning followed by plain-text manual commands. Timeout warnings name the command that exceeded its deadline. Agent output is not echoed, to avoid exposing authentication/configuration details. Missing commands, failed checks, unrecognized output, installer errors, and timeouts produce a warning and manual commands. An install is reported as successful only after a second list confirms it.
 
 ## Release dependency and remaining validation
 
@@ -32,3 +32,6 @@ The ticket references `src/commands/integrate/CLAUDE.md`, which has been removed
 - [Antigravity marketplace](https://antigravity.google/docs/marketplace/)
 - [Devin CLI plugins](https://docs.devin.ai/cli/extensibility/plugins/overview)
 - [Pi package management](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md)
+
+- [Codex plugin listing](https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/cli/src/plugin_cmd.rs)
+- [Codex remote catalog deadlines](https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/core-plugins/src/remote.rs)

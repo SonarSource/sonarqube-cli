@@ -107,44 +107,47 @@ describe('generic integration installer', () => {
     );
   });
 
-  it('continues past an optional feature failure without reporting it as installed', async () => {
-    const state = getDefaultState('test');
-    loadStateSpy.mockReturnValue(state);
-    const integration = registerIntegration(registry, 'optional-failure', [
-      {
-        id: 'plugin',
-        displayName: 'External plugin',
-        failureMode: 'warn',
-        operations: [
-          {
-            id: 'install',
-            apply: () => {
-              throw new Error('Plugin installation skipped');
+  it.each(['warn', 'skip'] as const)(
+    'continues past a %s feature failure without reporting it as installed',
+    async (failureMode) => {
+      const state = getDefaultState('test');
+      loadStateSpy.mockReturnValue(state);
+      const integration = registerIntegration(registry, 'optional-failure', [
+        {
+          id: 'plugin',
+          displayName: 'External plugin',
+          failureMode,
+          operations: [
+            {
+              id: 'install',
+              apply: () => {
+                throw new Error('Plugin installation skipped');
+              },
             },
-          },
-        ],
-      },
-      {
-        id: 'other',
-        displayName: 'Other feature',
-        operations: [{ id: 'other-operation', apply: () => undefined }],
-      },
-    ]);
-    const installed = await installIntegration({
-      registry,
-      integrationId: integration.id,
-      options: {},
-      targetRoot: tempDir,
-      scope: 'global',
-      console: fake,
-      nonInteractive: true,
-    });
-    expect(installed.map((feature) => feature.featureId)).toEqual(['other']);
-    expect(state.integrations.installed[0]?.features.map((feature) => feature.featureId)).toEqual([
-      'other',
-    ]);
-    expect(hasUiCall('warn', 'Plugin installation skipped')).toBe(true);
-  });
+          ],
+        },
+        {
+          id: 'other',
+          displayName: 'Other feature',
+          operations: [{ id: 'other-operation', apply: () => undefined }],
+        },
+      ]);
+      const installed = await installIntegration({
+        registry,
+        integrationId: integration.id,
+        options: {},
+        targetRoot: tempDir,
+        scope: 'global',
+        console: fake,
+        nonInteractive: true,
+      });
+      expect(installed.map((feature) => feature.featureId)).toEqual(['other']);
+      expect(state.integrations.installed[0]?.features.map((feature) => feature.featureId)).toEqual(
+        ['other'],
+      );
+      expect(hasUiCall('warn', 'Plugin installation skipped')).toBe(failureMode === 'warn');
+    },
+  );
 
   it('applies selected resources and operations, records state, and emits generic messages', async () => {
     const state = getDefaultState('test');

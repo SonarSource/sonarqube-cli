@@ -138,8 +138,8 @@ export interface FeatureDeclaration<TOptions = Record<string, unknown>> {
   required?: boolean;
   /** False for one-off actions owned externally, which must not be removed or reconciled by the CLI. */
   recordInstallation?: boolean;
-  /** Warn and continue with other features when this feature cannot be installed. */
-  failureMode?: 'warn';
+  /** Continue after a failure; use skip when the feature has already reported it. */
+  failureMode?: 'warn' | 'skip';
   targetRoot?: FeatureTargetRoot<TOptions>;
   scope?: FeatureScope<TOptions>;
   dependencies?: DependencyDeclaration[];
