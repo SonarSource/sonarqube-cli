@@ -26,6 +26,14 @@ on:
         description: "Task: secrets-context--file-read"
         type: boolean
         default: true
+      task_onboard_new_project_set_up:
+        description: "Task: onboard-new-project--set-up"
+        type: boolean
+        default: true
+      task_onboard_new_project_onboard:
+        description: "Task: onboard-new-project--onboard"
+        type: boolean
+        default: true
       attempts:
         description: Attempts per task
         type: choice
