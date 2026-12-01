@@ -196,13 +196,20 @@ export interface LegacyFeatureDeclaration {
   removable: boolean;
 }
 
+export interface FeatureSkipped {
+  reason: string;
+  instructions?: string[];
+}
+
 export interface FeatureOperation {
   id: string;
   displayName?: string;
   version?: string;
   shouldApply?: (context: IntegrationContext) => MaybePromise<boolean>;
   /** Return false after reporting an expected failure to skip recording this feature. */
-  apply: (context: IntegrationContext) => MaybePromise<void> | Promise<false | undefined> | false;
+  apply: (
+    context: IntegrationContext,
+  ) => MaybePromise<void> | FeatureSkipped | Promise<FeatureSkipped | undefined>;
   undo?: (context: IntegrationContext) => MaybePromise<void>;
 }
 

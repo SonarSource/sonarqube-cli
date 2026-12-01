@@ -54,7 +54,6 @@ import type {
   IntegrationDeclaration,
   IntegrationExecutionMode,
   IntegrationInvocation,
-  PostInstallExample,
 } from './types.ts';
 
 /** Facts from a successful install; commands turn these into telemetry. */
@@ -123,8 +122,7 @@ export async function installIntegration<TOptions>({
   );
   console.text('');
 
-  const failureExamples: PostInstallExample[] = [];
-  let featureSkipped = false;
+  const skippedFeatures: { name: string; reason: string; instructions: string[] }[] = [];
   try {
     const installedFeatures = await integrationInstaller.applyAndRecordFeatures(
       state,
@@ -149,9 +147,12 @@ export async function installIntegration<TOptions>({
         },
         executionMode: 'install',
         console,
-        onFeatureSkipped: ({ feature }) => {
-          featureSkipped = true;
-          if (feature.postFailureExample) failureExamples.push(feature.postFailureExample);
+        onFeatureSkipped: ({ feature }, result) => {
+          skippedFeatures.push({
+            name: feature.displayName,
+            reason: result.reason,
+            instructions: result.instructions ?? feature.postFailureExample?.lines ?? [],
+          });
         },
       },
     );
@@ -175,8 +176,7 @@ export async function installIntegration<TOptions>({
       installedFeatures,
       removedFeatures,
       console,
-      failureExamples,
-      featureSkipped,
+      skippedFeatures,
     );
 
     // Publish the project for command-executed telemetry. Project scope only:
