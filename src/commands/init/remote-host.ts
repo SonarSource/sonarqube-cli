@@ -83,8 +83,9 @@ export function remoteRepositorySlug(remote: string): string | null {
     }
     return `${match[1]}/${match[2]}`;
   }
-  if (BITBUCKET_HOSTS.has(host) && !/^\/[^/]+\/[^/]+$/.test(path)) {
-    return null;
+  if (BITBUCKET_HOSTS.has(host)) {
+    const segments = path.slice(1).split('/');
+    return segments.length === 2 && segments.every(Boolean) ? segments.join('/') : null;
   }
   const parts = path.split('/').filter(Boolean);
   const validPath = GITLAB_HOSTS.has(host) ? parts.length >= 2 : parts.length === 2;

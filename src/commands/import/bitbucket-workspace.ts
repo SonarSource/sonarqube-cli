@@ -26,7 +26,7 @@ export async function resolveBitbucketWorkspace(
   client: ImportApiClient,
   orgKey: string,
 ): Promise<string | undefined> {
-  const org = await client.organizations.fetchOrganizationByKey(orgKey).match(
+  const binding = await client.organizations.getOrganizationBinding(orgKey).match(
     (value) => value,
     (error) => {
       throw new CommandFailedError(
@@ -37,18 +37,16 @@ export async function resolveBitbucketWorkspace(
       );
     },
   );
-  if (!org?.alm?.url) return undefined;
+  if (binding?.devOpsPlatform !== 'bitbucket' || !binding.devOpsPlatformUrl) return undefined;
   try {
-    const url = new URL(org.alm.url);
-    if (
-      url.protocol !== 'https:' ||
-      url.hostname !== 'bitbucket.org' ||
-      url.username ||
-      url.password ||
-      url.port
-    )
+    const url = new URL(binding.devOpsPlatformUrl);
+    // Only the host and path identify the workspace; this URL is never requested.
+    if (url.protocol !== 'https:' || url.hostname !== 'bitbucket.org' || url.port) {
       return undefined;
-    return /^\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+    }
+    const segments = url.pathname.slice(1).split('/');
+    if (segments.at(-1) === '') segments.pop();
+    return segments.length === 1 && segments[0] ? segments[0] : undefined;
   } catch {
     return undefined;
   }

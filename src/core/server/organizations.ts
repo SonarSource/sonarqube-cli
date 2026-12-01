@@ -36,6 +36,11 @@ export interface Organization {
   onlyPrivateProjects?: { enabled: boolean };
 }
 
+export interface OrganizationBinding {
+  devOpsPlatform: string;
+  devOpsPlatformUrl?: string;
+}
+
 /** The two server-side identifiers `/organizations/organizations` returns for an organization. */
 export interface OrganizationRecord {
   id: string;
@@ -264,15 +269,22 @@ export class OrganizationsClient {
    * tell them apart from an org that genuinely has no binding.
    */
   getOrganizationAlmKey(organizationKey: string): ResultAsync<string | undefined, HttpClientError> {
+    return this.getOrganizationBinding(organizationKey).map((binding) => binding?.devOpsPlatform);
+  }
+
+  /** The linked DevOps platform and its URL from Cloud's organization binding metadata. */
+  getOrganizationBinding(
+    organizationKey: string,
+  ): ResultAsync<OrganizationBinding | undefined, HttpClientError> {
     return this.getOrganizationLegacyId(organizationKey).andThen((organizationId) => {
       if (!organizationId) return okAsync(undefined);
 
-      const endpoint = '/dop-translation/organization-bindings';
       return this.client
-        .get<{
-          organizationBindings: Array<{ devOpsPlatform: string }>;
-        }>(endpoint, { organizationId })
-        .map((result) => result.organizationBindings[0]?.devOpsPlatform);
+        .get<{ organizationBindings: OrganizationBinding[] }>(
+          '/dop-translation/organization-bindings',
+          { organizationId },
+        )
+        .map((result) => result.organizationBindings[0]);
     });
   }
 

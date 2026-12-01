@@ -1385,6 +1385,33 @@ describe('sonar init', () => {
         .filter((request) => request.path === '/api/alm_integration/provision_projects');
     }
 
+    it(
+      'reads the workspace from organization bindings when the organization record has no alm',
+      async () => {
+        const server = await newCloudServer()
+          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .withOrganizationBinding(ORG, 'bitbucket', 'https://bitbucket.org/denis-leang/')
+          .withDopRepositories(ORG, [
+            { id: '{bitbucket-repo-uuid}', name: 'node-sast', slug: 'node-sast' },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote('git@ssh.bitbucket.org:denis-leang/node-sast.git');
+
+        const result = await harness.run('init --non-interactive --bind');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Created project');
+        const requests = provisionRequests(server);
+        expect(requests).toHaveLength(1);
+        expect(new URLSearchParams(requests[0].body ?? '').get('installationKeys')).toBe(
+          '{bitbucket-repo-uuid}',
+        );
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
+      },
+      TIMEOUT,
+    );
+
     it.each([
       'https://bitbucket.org/workspace/repository',
       'git@bitbucket.org:workspace/repository.git',

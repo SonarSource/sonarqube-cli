@@ -633,6 +633,27 @@ async function resolveStreamingImport(
   return { kind: 'streaming', collection, regex };
 }
 
+function matchesRepositorySlug(
+  repositorySlug: string,
+  requestedSlug: string,
+  almKey: string | undefined,
+  bitbucketWorkspace: string | undefined,
+): boolean {
+  if (requestedSlug === repositorySlug) return true;
+  if (almKey !== 'bitbucket' || repositorySlug.includes('/')) return false;
+
+  // Cloud returns repository-only slugs, so qualify them with the verified linked workspace.
+  const segments = requestedSlug.split('/');
+  const [workspace, repository] = segments;
+  return (
+    segments.length === 2 &&
+    workspace !== '' &&
+    repository !== '' &&
+    workspace === bitbucketWorkspace &&
+    repository === repositorySlug
+  );
+}
+
 /**
  * Fetch an org's repositories page by page, stopping as soon as every requested slug has been
  * matched instead of always scanning the whole org.
@@ -648,16 +669,9 @@ async function findReposBySlugs(
 
   for await (const { repositories } of iterateRepoPages(fetchPage)) {
     for (const repo of repositories) {
-      const matchingSlugs = [...remaining].filter((slug) => {
-        // Cloud scopes this listing to the linked workspace but returns repository-only slugs.
-        const matchesBitbucketSlug =
-          almKey === 'bitbucket' &&
-          !repo.slug.includes('/') &&
-          /^[^/]+\/[^/]+$/.test(slug) &&
-          slug.split('/')[0] === bitbucketWorkspace &&
-          slug.split('/')[1] === repo.slug;
-        return slug === repo.slug || matchesBitbucketSlug;
-      });
+      const matchingSlugs = [...remaining].filter((slug) =>
+        matchesRepositorySlug(repo.slug, slug, almKey, bitbucketWorkspace),
+      );
       for (const slug of matchingSlugs) {
         found.set(slug, repo);
         remaining.delete(slug);
