@@ -23,21 +23,17 @@ import { spawnProcessWithTimeout } from '@/core/process/process.ts';
 const VERSION_TIMEOUT_MS = 10_000;
 const VERSION_PATTERN = /(?:^|\s)v?(\d+\.\d+\.\d+)/m;
 
-const FIRST_SUPPORTED_MAJOR_VERSION = 2;
-
-export async function detectLegacyOpenCodeVersion(): Promise<string | undefined> {
+export async function detectOpenCodeVersion(): Promise<string | undefined> {
   try {
     const { exitCode, stdout } = await spawnProcessWithTimeout(
       'opencode',
       ['--version'],
-      { stdin: 'ignore' },
+      { stdin: 'ignore', killProcessTree: true },
       VERSION_TIMEOUT_MS,
       'opencode --version timed out',
     );
     const version = VERSION_PATTERN.exec(stdout)?.[1];
-    const isLegacy =
-      version !== undefined && Number(version.split('.')[0]) < FIRST_SUPPORTED_MAJOR_VERSION;
-    return exitCode === 0 && isLegacy ? version : undefined;
+    return exitCode === 0 ? version : undefined;
   } catch {
     return undefined;
   }

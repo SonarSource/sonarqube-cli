@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'b
 import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateOpenCode } from '@/commands/integrate/opencode';
+import * as openCodeVersion from '@/commands/integrate/opencode/version.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import * as token from '@/core/auth/token.ts';
 import { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
@@ -49,6 +50,7 @@ beforeEach(() => {
 });
 
 describe('integrateOpenCode', () => {
+  let detectVersionSpy: Mock<typeof openCodeVersion.detectOpenCodeVersion>;
   let checkTokenStatusSpy: Mock<
     Extract<(typeof token)['checkTokenStatus'], (...args: never[]) => unknown>
   >;
@@ -61,6 +63,7 @@ describe('integrateOpenCode', () => {
   >;
 
   beforeEach(() => {
+    detectVersionSpy = spyOn(openCodeVersion, 'detectOpenCodeVersion').mockResolvedValue('2.4.3');
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
     ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue(true);
@@ -70,6 +73,7 @@ describe('integrateOpenCode', () => {
   });
 
   afterEach(() => {
+    detectVersionSpy.mockRestore();
     checkTokenStatusSpy.mockRestore();
     installIntegrationSpy.mockRestore();
     ensureAgentPluginSpy.mockRestore();
@@ -98,7 +102,7 @@ describe('integrateOpenCode', () => {
     await integrateOpenCode({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
-    expect(ensureAgentPluginSpy).toHaveBeenCalledWith('opencode', homedir(), fake);
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('installs through the declarative installer, always globally', async () => {
@@ -108,10 +112,29 @@ describe('integrateOpenCode', () => {
     expect(installIntegrationSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         integrationId: 'opencode',
+        options: expect.objectContaining({ pluginInstallerAvailable: true }),
         auth: SERVER_AUTH,
         scope: 'global',
         targetRoot: homedir(),
       }),
     );
   });
+  it.each(['1.19.6', undefined])(
+    'keeps manual plugin setup when the detected version is %s',
+    async (version) => {
+      detectVersionSpy.mockResolvedValue(version);
+      await integrateOpenCode({}, SERVER_CTX);
+      expect(installIntegrationSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          options: expect.objectContaining({ pluginInstallerAvailable: false }),
+        }),
+      );
+      expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
+      expect(
+        fake.calls.some(
+          (call) => call.method === 'note' && call.args[1] === 'Plugin setup remaining',
+        ),
+      ).toBe(true);
+    },
+  );
 });

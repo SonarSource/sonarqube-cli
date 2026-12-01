@@ -25,9 +25,10 @@ import { printAgentNonInteractiveAlternativeHint } from '@/core/ui/components/ag
 
 import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
 import { displayAgentIntegratePrelude } from '../_common/agent-integrate-prelude.ts';
+import { agentPluginManualInstructions } from '../_common/agent-plugin.ts';
 import type { IntegrateAgentOptions } from '../_common/types.ts';
 import { OPENCODE_INTEGRATION_ID, type OpenCodeIntegrationOptions } from './declaration.ts';
-import { detectLegacyOpenCodeVersion } from './version.ts';
+import { detectOpenCodeVersion } from './version.ts';
 
 function legacySetupCompleteMessage(version: string): string {
   return `OpenCode ${version} detected. SonarQube setup is complete, but plugins are inactive until you upgrade to OpenCode 2.0.`;
@@ -43,15 +44,27 @@ export async function integrateOpenCode(
   }
 
   await displayAgentIntegratePrelude('OpenCode', auth, console);
-  const legacyVersion = await detectLegacyOpenCodeVersion();
+  const version = await detectOpenCodeVersion();
+  const pluginInstallerAvailable = version !== undefined && Number(version.split('.')[0]) >= 2;
+  const legacyVersion = version !== undefined && !pluginInstallerAvailable ? version : undefined;
 
   await finalizeAgentInstall<OpenCodeIntegrationOptions>({
     integrationId: OPENCODE_INTEGRATION_ID,
     options,
     auth,
     ctx,
+    featureOptions: { pluginInstallerAvailable },
   });
   if (legacyVersion) {
     console.warn(legacySetupCompleteMessage(legacyVersion));
+  }
+  if (!pluginInstallerAvailable) {
+    console.note(
+      [
+        'OpenCode 2 or later was not detected. With a supported version, run:',
+        ...agentPluginManualInstructions(OPENCODE_INTEGRATION_ID).slice(1),
+      ],
+      'Plugin setup remaining',
+    );
   }
 }

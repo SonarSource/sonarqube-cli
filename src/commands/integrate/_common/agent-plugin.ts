@@ -85,6 +85,16 @@ function piStatus(output: string): PluginStatus {
     : 'missing';
 }
 
+function openCodeStatus(output: string): PluginStatus {
+  const text = stripAnsi(output).trim();
+  if (text === 'No plugins found') return 'missing';
+  const [header, ...lines] = text.split(/\r?\n/).map((line) => line.trim());
+  if (!/^ID\s+VERSION\s+SOURCE$/.test(header) || lines.length === 0) return 'unknown';
+  const rows = lines.map((line) => line.split(/\s+/));
+  if (rows.some((columns) => columns.length < 3)) return 'unknown';
+  return rows.some(([id]) => id === 'sonarqube') ? 'installed' : 'missing';
+}
+
 // Devin does not document a JSON list format; preserve installs on unfamiliar output.
 function devinStatus(output: string): PluginStatus {
   const text = stripAnsi(output).trim();
@@ -128,6 +138,12 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
     install: [['plugins', 'install', '--local', '--yes', REPOSITORY]],
     status: devinStatus,
   },
+  opencode: {
+    command: 'opencode',
+    list: ['plugin', 'list', '--standalone'],
+    install: [['plugin', 'add', `github:${REPOSITORY}#master`]],
+    status: openCodeStatus,
+  },
   pi: {
     command: 'pi',
     list: ['list'],
@@ -138,12 +154,6 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
 
 export function agentPluginManualInstructions(integrationId: string): string[] {
   if (integrationId === 'cursor') return ['In Cursor, run:', '/add-plugin sonarqube'];
-  if (integrationId === 'opencode') {
-    return [
-      'Follow the plugin installation instructions:',
-      'https://github.com/SonarSource/sonarqube-agent-plugins#opencode',
-    ];
-  }
   const installer = INSTALLERS[integrationId];
   return installer
     ? [
@@ -208,7 +218,7 @@ export async function ensureAgentPlugin(
   installRoot: string,
   console: Console,
 ): Promise<boolean> {
-  if (integrationId === 'cursor' || integrationId === 'opencode') {
+  if (integrationId === 'cursor') {
     console.note(agentPluginManualInstructions(integrationId), 'Plugin setup remaining');
     return false;
   }
