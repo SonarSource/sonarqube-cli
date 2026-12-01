@@ -177,8 +177,9 @@ export async function integrateAllAgents(
     return;
   }
 
-  let failed = false;
-  for (const agent of agents) {
+  // Queue installs sequentially: they share the same configuration and state lock.
+  const failed = await agents.reduce(async (previous, agent) => {
+    const earlierFailed = await previous;
     try {
       const outcome = await withAgentInstallLock(async () => {
         const status = await agentSetupStatus(agent, loadState());
@@ -188,13 +189,14 @@ export async function integrateAllAgents(
         return 'Configured';
       });
       ctx.console.print(setupMessage(agent, outcome));
+      return earlierFailed;
     } catch (error) {
-      failed = true;
       const guidance = (await hasExistingConfig(agent))
         ? setupMessage(agent, 'Needs review')
         : `${agentDisplayName(agent)}: Retry setup with 'sonar integrate --all --non-interactive'.`;
       ctx.console.warn(`${guidance} ${(error as Error).message}`);
+      return true;
     }
-  }
+  }, Promise.resolve(false));
   if (failed) throw new CommandFailedError('Some agents could not be configured.');
 }
