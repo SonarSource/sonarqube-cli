@@ -63,7 +63,7 @@ const AGENTS = [
     agent: 'devin',
     binary: 'devin',
     empty: 'No plugins installed.',
-    installed: 'sonarqube 3.0.0',
+    installed: 'Installed plugins\n\n  • sonarqube v2.7.0',
     commands: [['plugins', 'install', '--local', '--yes', 'SonarSource/sonarqube-agent-plugins']],
   },
   {
@@ -387,6 +387,22 @@ describe('agent plugin installation', () => {
     const result = await harness.run('integrate claude --non-interactive');
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('SonarQube plugin installed.');
+  }, 30000);
+
+  it('installs Devin when its recognized list contains other plugins only', async () => {
+    stub('devin', [
+      { stdout: 'Installed plugins\n\n  • other-plugin v1.0.0' },
+      {},
+      { stdout: 'Installed plugins\n\n  • other-plugin v1.0.0\n  • sonarqube v2.7.0' },
+    ]);
+    const result = await harness.run('integrate devin --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('SonarQube plugin installed.');
+    expect(invocations()).toEqual([
+      ['plugins', 'list'],
+      ['plugins', 'install', '--local', '--yes', 'SonarSource/sonarqube-agent-plugins'],
+      ['plugins', 'list'],
+    ]);
   }, 30000);
 
   it('preserves an unfamiliar Devin list instead of assuming the plugin is absent', async () => {
