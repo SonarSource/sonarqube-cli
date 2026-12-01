@@ -1046,8 +1046,7 @@ describe('sonar import', () => {
 
         expect(result.exitCode).toBe(1);
         const output = result.stdout + result.stderr;
-        expect(output).toContain(summary);
-        expect(output).toContain(detail);
+        expect(output).toContain(`${summary}; ${detail}`);
         expect(
           server
             .getRecordedRequests()

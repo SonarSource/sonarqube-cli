@@ -113,7 +113,7 @@ export class ImportApiClient {
       .mapErr((error) => {
         if (!(error instanceof BadRequestError) || error.errors.length < 2) return error;
         const messages = [...new Set([error.message, ...error.errors])];
-        return new CommandFailedError(messages.join('\n'), { cause: error });
+        return new CommandFailedError(messages.join('; '), { cause: error });
       })
       .orThrow();
   }
