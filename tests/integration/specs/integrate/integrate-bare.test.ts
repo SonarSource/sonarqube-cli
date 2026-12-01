@@ -124,6 +124,33 @@ describe('integrate (bare command)', () => {
     expect(result.exitCode).not.toBe(0);
   });
 
+  it.each([false, true])(
+    'previews bulk setup before writing configuration (confirmed: %s)',
+    async (confirmed) => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      const existing = '{"mcpServers":{"sonarqube":{"command":"custom-sonar"}}}';
+      harness.userHome.writeFile('.claude.json', existing);
+      harness.userHome.writeFile('.codex/config.toml', '');
+
+      const session = harness.runInteractive('integrate --all', {
+        extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+      });
+      await session.waitText('Claude Code: Needs review');
+      await session.waitText('Codex: Ready to configure');
+      await session.waitText('Set up the new coding agents listed above?');
+      expect(harness.userHome.exists('.codex', 'hooks.json')).toBe(false);
+      if (confirmed) session.keyLeft();
+      session.keyEnter();
+      const result = await session.waitFinish();
+
+      expect(result.exitCode).toBe(0);
+      expect(harness.userHome.file('.claude.json').asText()).toBe(existing);
+      expect(harness.userHome.exists('.codex', 'hooks.json')).toBe(confirmed);
+    },
+    { timeout: 30000 },
+  );
+
   it(
     'configures new agents and protects unrecorded Sonar settings',
     async () => {
