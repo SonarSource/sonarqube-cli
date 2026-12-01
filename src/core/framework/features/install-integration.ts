@@ -148,7 +148,7 @@ export async function installIntegration<TOptions>({
         },
         executionMode: 'install',
         console,
-        onFeatureError: ({ feature }) => {
+        onFeatureSkipped: ({ feature }) => {
           if (feature.postFailureExample) failureExamples.push(feature.postFailureExample);
         },
       },

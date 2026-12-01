@@ -114,13 +114,12 @@ describe('generic integration installer', () => {
       {
         id: 'plugin',
         displayName: 'External plugin',
-        failureMode: 'skip',
         postFailureExample: { title: 'Setup remaining', lines: ['manual install command'] },
         operations: [
           {
             id: 'install',
             apply: () => {
-              throw new Error('Plugin installation skipped');
+              return false;
             },
           },
         ],
