@@ -31,7 +31,7 @@ function openCodeStatus(output: string): PluginStatus {
   const [header, ...lines] = text.split(/\r?\n/);
   if (!/^ID\s+VERSION\s+SOURCE$/.test(header.trim()) || lines.length === 0) return 'unknown';
   const rows = lines.map((line) => line.trim().split(/\s+/));
-  if (rows.some((row) => row.length < 3)) return 'unknown';
+  if (rows.some(([, , source]) => !source)) return 'unknown';
   return rows.some(([id]) => id === 'sonarqube') ? 'installed' : 'missing';
 }
 

@@ -28,6 +28,8 @@ export const AGENT_PLUGIN_FEATURE_ID = 'agent-plugin';
 export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>(
   integrationId: string,
 ): FeatureDeclaration<TOptions> {
+  const agent =
+    { 'claude-code': 'claude', 'copilot-cli': 'copilot' }[integrationId] ?? integrationId;
   return {
     id: AGENT_PLUGIN_FEATURE_ID,
     displayName: 'SonarQube plugin',
@@ -36,7 +38,7 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     postFailureExample: {
       title: 'Plugin setup remaining',
       lines: [
-        `→ Check the agent CLI, then re-run: sonar integrate ${integrationId === 'claude-code' ? 'claude' : integrationId === 'copilot-cli' ? 'copilot' : integrationId}`,
+        `→ Check the agent CLI, then re-run: sonar integrate ${agent}`,
         '→ Or install the plugin manually:',
         ...agentPluginManualInstructions(integrationId).slice(1),
       ],
@@ -53,12 +55,6 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
           if (result !== true) {
             const reason =
               typeof result === 'string' ? result : 'Plugin installation was not completed.';
-            const agent =
-              integrationId === 'claude-code'
-                ? 'claude'
-                : integrationId === 'copilot-cli'
-                  ? 'copilot'
-                  : integrationId;
             const retry = reason.includes('command not found on PATH')
               ? `→ Add the ${agent} CLI to your PATH, then re-run: sonar integrate ${agent}`
               : `→ Check the agent CLI, then re-run: sonar integrate ${agent}`;
