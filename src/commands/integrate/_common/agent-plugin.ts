@@ -80,24 +80,23 @@ async function inspectRemoval(
   const installer = INSTALLERS[integrationId];
   if (!installer) return undefined;
   try {
-    const result = await spawnProcessWithTimeout(
-      installer.command,
-      installer.list,
-      {
-        cwd: installer.listFromWorkspace ? process.cwd() : homedir(),
-        stdin: 'ignore',
-        killProcessTree: true,
-        env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
-      },
-      installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS,
-      'Plugin list timed out',
-    );
-    if (
-      result.exitCode !== 0 ||
-      (integrationId === 'codex' &&
-        result.stderr.includes('failed to list remote marketplace plugins'))
-    )
-      return undefined;
+    const run = (args: string[], timeout: number) =>
+      spawnProcessWithTimeout(
+        installer.command,
+        args,
+        {
+          cwd: installer.listFromWorkspace ? process.cwd() : homedir(),
+          stdin: 'ignore',
+          killProcessTree: true,
+          env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+        },
+        timeout,
+        'Plugin list timed out',
+      );
+    const result = installer.listPluginsForRemoval
+      ? await installer.listPluginsForRemoval(run)
+      : await run(installer.list, installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS);
+    if (result.exitCode !== 0) return undefined;
     return removalTarget(integrationId, result.stdout);
   } catch (error) {
     if (error instanceof ProcessTimedOutError) {

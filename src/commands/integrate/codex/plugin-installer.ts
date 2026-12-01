@@ -43,7 +43,10 @@ async function listAgentPlugins(
 ): Promise<SpawnResult> {
   const local = await run([...installer.list, '--marketplace', 'sonar'], CHECK_TIMEOUT_MS);
   if (local.exitCode === 0 && installedPluginListed(installer, local.stdout)) return local;
-  const listed = await run(installer.list, CODEX_REMOTE_CHECK_TIMEOUT_MS);
+  const listed = await run(
+    [...installer.list, '--marketplace', 'openai-curated-remote'],
+    CODEX_REMOTE_CHECK_TIMEOUT_MS,
+  );
   if (
     listed.stderr.includes('failed to list remote marketplace plugins') &&
     !installedPluginListed(installer, listed.stdout)
@@ -51,6 +54,49 @@ async function listAgentPlugins(
     return { ...listed, exitCode: 1 };
   }
   return listed;
+}
+
+async function listPluginsForRemoval(
+  installer: PluginInstaller,
+  run: RunAgentCommand,
+): Promise<SpawnResult> {
+  const installed: unknown[] = [];
+  for (const marketplace of ['sonar', 'openai-curated-remote']) {
+    const result = await run(
+      [...installer.list, '--marketplace', marketplace],
+      installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS,
+    );
+    if (
+      result.exitCode !== 0 ||
+      result.stderr.includes('failed to list remote marketplace plugins')
+    )
+      return { ...result, exitCode: 1 };
+    try {
+      const parsed: unknown = JSON.parse(result.stdout);
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !('installed' in parsed) ||
+        !Array.isArray(parsed.installed) ||
+        installer.status(result.stdout) === 'unknown'
+      )
+        return { ...result, exitCode: 1 };
+      const expected = `sonarqube@${marketplace}`;
+      const entries: unknown[] = parsed.installed;
+      installed.push(
+        ...entries.filter(
+          (entry: unknown) =>
+            entry &&
+            typeof entry === 'object' &&
+            'pluginId' in entry &&
+            entry.pluginId === expected,
+        ),
+      );
+    } catch {
+      return { ...result, exitCode: 1 };
+    }
+  }
+  return { exitCode: 0, stdout: JSON.stringify({ installed }), stderr: '' };
 }
 
 function installedPluginListed(installer: PluginInstaller, output: string): boolean {
@@ -107,6 +153,7 @@ const installer: PluginInstaller = {
   ],
   status: codexStatus,
   listPlugins: (run) => listAgentPlugins(installer, run),
+  listPluginsForRemoval: (run) => listPluginsForRemoval(installer, run),
   resolveInstallCommands: (run) => resolveInstallCommands(installer, run),
 };
 export const codexPluginInstaller = installer;

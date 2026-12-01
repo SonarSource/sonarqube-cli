@@ -31,6 +31,7 @@ export interface PluginInstaller {
   install: string[][];
   status: (output: string) => PluginStatus;
   listPlugins?: (run: RunAgentCommand) => Promise<SpawnResult>;
+  listPluginsForRemoval?: (run: RunAgentCommand) => Promise<SpawnResult>;
   resolveInstallCommands?: (run: RunAgentCommand) => Promise<string[][] | undefined>;
   listFromWorkspace?: boolean;
   /** Keep interactive removal checks responsive when a remote catalog is slow. */
