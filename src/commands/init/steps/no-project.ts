@@ -52,12 +52,12 @@ export async function runNoProject(
   path: NoProjectPath,
   deps: DetectDeps,
 ): Promise<NoProjectResult> {
-  const { projectRoot, remote } = path;
+  const { projectRoot, remote, remoteUnbound } = path;
   const existingKey = await findProjectUnderGeneratedKey(projectRoot, remote, deps);
   if (existingKey) {
     deps.telemetry?.project(0)?.setPath('link_existing');
     const outcome = await runLinkExisting(
-      { path: 'link-existing', projectRoot, remote, projectKey: existingKey },
+      { path: 'link-existing', projectRoot, remote, projectKey: existingKey, remoteUnbound },
       deps,
     );
     return { outcome, offeredLink: true };

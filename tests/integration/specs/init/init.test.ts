@@ -1165,9 +1165,28 @@ describe('sonar init', () => {
 
           expect(result.exitCode).toBe(0);
           expect(result.stdout).toContain(`Linked this directory to project '${projectKey}'`);
+          expect(result.stdout + result.stderr).toContain(
+            `Bind project '${projectKey}' to the repository in its administration settings`,
+          );
           expect(provisioned(server)).toHaveLength(0);
           expect(created(server)).toHaveLength(0);
           expect(harness.cwd.file('.sonar-config.json').asText()).toContain(projectKey);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'does not call it unbound when the binding could not be checked',
+        async () => {
+          const { projectKey } = await startWithUnboundProject((s) =>
+            s.withProjectBindingsStatus(500),
+          );
+
+          const result = await harness.run('init --non-interactive');
+
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout).toContain(`Linked this directory to project '${projectKey}'`);
+          expect(result.stdout + result.stderr).not.toContain(`Bind project '${projectKey}'`);
         },
         TIMEOUT,
       );
@@ -1185,7 +1204,10 @@ describe('sonar init', () => {
 
           expect(result.exitCode).toBe(0);
           expect(result.stdout).toContain(
-            `A SonarQube project already exists for this repository: '${projectKey}'.`,
+            `A SonarQube project already exists for this directory: '${projectKey}', but it is not bound to the repository.`,
+          );
+          expect(result.stdout + result.stderr).toContain(
+            `Bind project '${projectKey}' to the repository in its administration settings`,
           );
           expect(result.stdout).not.toContain('Bind this repository');
           expect(provisioned(server)).toHaveLength(0);
@@ -1715,6 +1737,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("Linked this directory to project 'bound_project'");
+        expect(result.stdout + result.stderr).not.toContain("Bind project 'bound_project'");
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('bound_project');
       },
       TIMEOUT,

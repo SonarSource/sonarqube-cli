@@ -44,7 +44,7 @@ import { showAnalysisResults, writeMapping } from './mapping.ts';
  * fails instead, so no second project is created for a repository that already has one.
  */
 export async function runLinkExisting(
-  { projectRoot, projectKey: foundKey, requested }: LinkExistingPath,
+  { projectRoot, projectKey: foundKey, requested, remoteUnbound }: LinkExistingPath,
   deps: DetectDeps,
 ): Promise<InitOutcome> {
   const { auth, http, console, interactive, intent } = deps;
@@ -52,9 +52,11 @@ export async function runLinkExisting(
     await assertProjectExists(new ProjectsClient(http), foundKey, auth.orgKey);
     return linkProject(foundKey, projectRoot, deps);
   }
-  const situation = `A SonarQube project already exists for this repository: '${foundKey}'.`;
+  const situation = remoteUnbound
+    ? `A SonarQube project already exists for this directory: '${foundKey}', but it is not bound to the repository.`
+    : `A SonarQube project already exists for this repository: '${foundKey}'.`;
   if (intent?.kind === 'link' || (!intent && !interactive)) {
-    const linked = await linkInChosenFolder(foundKey, projectRoot, deps);
+    const linked = await linkInChosenFolder(foundKey, projectRoot, deps, remoteUnbound);
     if (linked === null) {
       throw new FolderSelectionCancelledError();
     }
@@ -81,7 +83,9 @@ export async function runLinkExisting(
     return declined;
   }
   // Leaving the folder prompts takes back the agreement to link, like declining it.
-  return (await linkInChosenFolder(projectKey, projectRoot, deps)) ?? declined;
+  return (
+    (await linkInChosenFolder(projectKey, projectRoot, deps, link && remoteUnbound)) ?? declined
+  );
 }
 
 /** The user has agreed to link, so this is when they say which folder to link. */
@@ -89,9 +93,10 @@ async function linkInChosenFolder(
   projectKey: string,
   projectRoot: string,
   deps: DetectDeps,
+  unbound = false,
 ): Promise<InitOutcome | null> {
   const target = await chooseLinkFolder(projectRoot, deps);
-  return 'cancelled' in target ? null : linkProject(projectKey, target.projectRoot, deps);
+  return 'cancelled' in target ? null : linkProject(projectKey, target.projectRoot, deps, unbound);
 }
 
 /** `--link <key>` is checked before it is written, since nothing found it on the server. */
@@ -113,6 +118,7 @@ async function linkProject(
   projectKey: string,
   projectRoot: string,
   { auth, http, console, dryRun }: DetectDeps,
+  unbound = false,
 ): Promise<InitOutcome> {
   if (dryRun) {
     return { kind: 'dry-run', action: { type: 'link', projectKey } };
@@ -122,6 +128,11 @@ async function linkProject(
   console.success(
     `Linked this directory to project '${projectKey}' in ${SHARED_PROJECT_CONFIG_FILE_NAME}.`,
   );
+  if (unbound) {
+    console.warn(
+      `Bind project '${projectKey}' to the repository in its administration settings to enable features that need the binding.`,
+    );
+  }
   await showAnalysisResults(http, projectKey, console);
   return { kind: 'linked', projectKey };
 }
