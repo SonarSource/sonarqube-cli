@@ -162,14 +162,14 @@ async function importRepository(
  * created: `--bind` ends as declined, and otherwise the no-project step says how to go on.
  */
 export async function runBoundNew(
-  { projectRoot, remote, repositorySlug }: BoundNewPath,
+  { projectRoot, remote, repositorySlug, organization }: BoundNewPath,
   deps: DetectDeps,
 ): Promise<InitOutcome | NoProjectPath> {
   const { auth, http, console, intent, telemetry } = deps;
   const project = telemetry?.project(0);
   project?.begin('create_project');
   const api = new ImportApiClient(http);
-  const org = await resolveOrg(api, auth.orgKey);
+  const org = organization ?? (await resolveOrg(api, auth.orgKey));
   const linkedAlmKey = await resolveAlmKey(api, org.key, org.almKey);
   // The browser authorization and the import both change things, so a preview stops short of them.
   if (deps.dryRun) {

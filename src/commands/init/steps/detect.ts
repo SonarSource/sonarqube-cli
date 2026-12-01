@@ -43,6 +43,7 @@ import type { InitPath } from '../init-outcome.ts';
 import type { InitIntent } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
+import { resolveBindingOrganization } from './binding-organization.ts';
 
 export interface DetectDeps {
   auth: ResolvedAuth;
@@ -217,8 +218,9 @@ function bindingUnavailable(reason: string): InvalidOptionError {
 async function chooseNewProjectPath(
   projectRoot: string,
   remote: string,
-  { auth, console, interactive, intent, telemetry }: DetectDeps,
+  deps: DetectDeps,
 ): Promise<InitPath> {
+  const { auth, console, interactive, intent, telemetry } = deps;
   // The import needs the repository slug, so a remote without one is never offered for binding.
   const repositorySlug = remoteRepositorySlug(remote);
   if (repositorySlug === null) {
@@ -240,21 +242,27 @@ async function chooseNewProjectPath(
     return { path: 'no-project', projectRoot, remote };
   }
   // Without a terminal, binding is the default: nobody is there to decline it.
-  if (intent?.kind === 'bind' || (!intent && !interactive)) {
-    telemetry?.detected('bound_new').record('project_bind', 'success');
-    return { path: 'bound-new', projectRoot, remote, repositorySlug };
-  }
-  if (intent) {
+  const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
+  if (intent && !bindWithoutPrompt) {
     return { path: 'no-project', projectRoot, remote, repositorySlug };
   }
 
   const project = telemetry?.detected('bound_new');
   project?.begin('project_bind');
+  const organization = await resolveBindingOrganization(deps);
+  if (!organization) {
+    project?.record('project_bind', 'skipped');
+    return { path: 'no-project', projectRoot, remote };
+  }
+  if (bindWithoutPrompt) {
+    project?.record('project_bind', 'success');
+    return { path: 'bound-new', projectRoot, remote, repositorySlug, organization };
+  }
   const bind = requireAnswer(
     await console.confirmPrompt('Bind this repository to a new SonarQube project?', true),
   );
   project?.record('project_bind', bind ? 'success' : 'declined');
   return bind
-    ? { path: 'bound-new', projectRoot, remote, repositorySlug }
+    ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }
     : { path: 'no-project', projectRoot, remote };
 }

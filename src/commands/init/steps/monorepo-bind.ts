@@ -23,7 +23,8 @@
 import { CloudBackend } from '@/commands/import/cloud-backend.ts';
 import { ImportApiClient } from '@/commands/import/import-api.ts';
 import type { ImportPlan } from '@/commands/import/import-backend.ts';
-import { resolveAlmKey, type ResolvedOrg, resolveOrg } from '@/commands/import/resolve-options.ts';
+import { resolveAlmKey, type ResolvedOrg } from '@/commands/import/resolve-options.ts';
+import type { Console } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
 
 import { requireAnswer } from '../answer.ts';
@@ -32,6 +33,7 @@ import { remoteRepositorySlug } from '../remote-host.ts';
 import { classifyInitFailure } from '../telemetry/failure-reason.ts';
 import type { InitFailureReason, InitStepOutcome } from '../telemetry/init-telemetry.ts';
 import { authorizeUnlessLinked } from './bind.ts';
+import { resolveBindingOrganization } from './binding-organization.ts';
 import type { DetectDeps } from './detect.ts';
 import { describeFailure, isRunFatal } from './linked-projects.ts';
 import { writeMapping } from './mapping.ts';
@@ -68,9 +70,12 @@ function recordBindDecision(
   roots: readonly BindableRoot[],
   { telemetry }: DetectDeps,
   outcome: InitStepOutcome,
+  failure?: InitFailureReason,
 ): void {
   for (const { path } of roots) {
-    telemetry?.projectLabelled(path)?.record('project_bind', outcome);
+    const project = telemetry?.projectLabelled(path);
+    project?.record('project_bind', outcome);
+    if (failure) project?.stopAt('project_bind', failure);
   }
 }
 
@@ -100,6 +105,18 @@ export async function bindNewRoots(
       : undefined;
   }
   const { auth, http, console, dryRun } = deps;
+  const api = new ImportApiClient(http);
+  let org: ResolvedOrg | undefined;
+  try {
+    org = await resolveBindingOrganization(deps);
+  } catch (error) {
+    recordBindDecision(roots, deps, 'failed', classifyInitFailure(error));
+    throw error;
+  }
+  if (!org) {
+    recordBindDecision(roots, deps, 'skipped', 'permission');
+    return undefined;
+  }
   const noun = roots.length === 1 ? 'project' : 'projects';
   // Without a terminal, binding is the default: nobody is there to decline it.
   const consent =
@@ -116,17 +133,10 @@ export async function bindNewRoots(
     return undefined;
   }
 
-  const api = new ImportApiClient(http);
-  const org = await resolveOrg(api, auth.orgKey);
   const linkedAlmKey = await resolveAlmKey(api, org.key, org.almKey);
   // The browser authorization and the import both change things, so a preview stops short of them.
   if (dryRun) {
-    if (!linkedAlmKey) {
-      console.info(
-        `Organization '${org.key}' is not linked to your DevOps platform yet: that would first be authorized in the browser.`,
-      );
-    }
-    return roots.map(({ path, projectKey }) => ({ path, kind: 'would-bind', projectKey }));
+    return previewBindings(roots, org.key, !linkedAlmKey, console);
   }
   // One authorization serves every root: the batch below reuses the key it returns.
   const almKey = await authorizeUnlessLinked(linkedAlmKey, api, auth, org.key, deps);
@@ -136,6 +146,20 @@ export async function bindNewRoots(
       : undefined;
   }
   return importBatch(roots, slug, noun, { ...org, almKey }, api, deps);
+}
+
+function previewBindings(
+  roots: readonly BindableRoot[],
+  organizationKey: string,
+  authorizationNeeded: boolean,
+  console: Console,
+): MonorepoRootResult[] {
+  if (authorizationNeeded) {
+    console.info(
+      `Organization '${organizationKey}' is not linked to your DevOps platform yet: that would first be authorized in the browser.`,
+    );
+  }
+  return roots.map(({ path, projectKey }) => ({ path, kind: 'would-bind', projectKey }));
 }
 
 async function importBatch(
