@@ -66,6 +66,9 @@ describe('sonar init: Server binding', () => {
     const builder = harness
       .newFakeServer()
       .withAuthToken('init-token')
+      .withOrgsLookupError(503)
+      .withOrganizationsSearchError(503)
+      .withOrganizationBindingsError(503)
       .withDopSettings([AZURE])
       .withAzureRepos(AZURE.key, [{ name: 'repository', projectName: 'project' }]);
     configure(builder);
@@ -78,16 +81,27 @@ describe('sonar init: Server binding', () => {
       .getRecordedRequests()
       .filter((r) => r.method === 'POST' && r.path === '/api/v2/dop-translation/bound-projects');
   }
+  function expectNoCloudOrganizationRequests(server: FakeSonarQubeServer) {
+    const cloudEndpoints = [
+      '/api/organizations/search',
+      '/organizations/organizations',
+      '/dop-translation/organization-bindings',
+    ];
+    expect(
+      server.getRecordedRequests().filter(({ path }) => cloudEndpoints.includes(path)),
+    ).toEqual([]);
+  }
+
   function expectNoCreation(server: FakeSonarQubeServer) {
     expect(creations(server)).toHaveLength(0);
     expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
   }
 
-  it(
-    'creates a bound project and saves its mapping without Cloud APIs or tokens',
-    async () => {
+  it.each(['init --bind --non-interactive', 'init --non-interactive'])(
+    'creates a bound project without Cloud organization APIs or tokens: %s',
+    async (command) => {
       const server = await start();
-      const result = await harness.run('init --bind --non-interactive');
+      const result = await harness.run(command);
       expect(result.exitCode).toBe(0);
       expect(creations(server)).toHaveLength(1);
       expect(JSON.parse(creations(server)[0].body!)).toMatchObject({
@@ -101,9 +115,7 @@ describe('sonar init: Server binding', () => {
       expect(mapping).toContain(server.baseUrl());
       expect(mapping).not.toContain('init-token');
       expect(result.stdout).toContain('No analysis results yet');
-      expect(server.getRecordedRequests().some((r) => r.path.includes('organizations'))).toBe(
-        false,
-      );
+      expectNoCloudOrganizationRequests(server);
     },
     TIMEOUT,
   );
@@ -142,6 +154,7 @@ describe('sonar init: Server binding', () => {
         repositoryIdentifier: 'example/repository',
       });
       expect(harness.cwd.file('.sonar-config.json').asText()).toContain('example_repository');
+      expectNoCloudOrganizationRequests(server);
     },
     TIMEOUT,
   );
