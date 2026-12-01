@@ -50,6 +50,8 @@ export type InitPath =
       projectKey: string;
       /** The key came from `--link <key>`: nothing found it, so it is checked before linking. */
       requested?: boolean;
+      /** The server binds the git remote to no project, so the generated-key project stays unbound. */
+      remoteUnbound?: boolean;
     }
   /** No project exists yet and the user agreed to bind the new one to the repository. */
   | {
@@ -66,7 +68,14 @@ export type InitPath =
    * absent), the platform cannot be bound, or the user declined or could not be asked.
    * `repositorySlug` is set when binding was possible but not chosen, so it can still be offered.
    */
-  | { path: 'no-project'; projectRoot: string; remote?: string; repositorySlug?: string };
+  | {
+      path: 'no-project';
+      projectRoot: string;
+      remote?: string;
+      repositorySlug?: string;
+      /** The server binds the git remote to no project. */
+      remoteUnbound?: boolean;
+    };
 
 /**
  * What happened to one mapped root of a monorepo. `path` is relative to the repository root. The

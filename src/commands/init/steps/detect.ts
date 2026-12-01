@@ -39,11 +39,12 @@ import { type GitRemoteBinding, ProjectBindingsClient } from '@/core/server/proj
 import type { Console } from '@/core/ui/console.ts';
 
 import { requireAnswer } from '../answer.ts';
-import type { InitPath } from '../init-outcome.ts';
+import type { InitPath, NoProjectPath } from '../init-outcome.ts';
 import type { InitIntent } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 import { resolveBindingOrganization } from './binding-organization.ts';
+import { findProjectUnderGeneratedKey } from './no-project.ts';
 
 export interface DetectDeps {
   auth: ResolvedAuth;
@@ -168,7 +169,7 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
     case 'unbound':
       break;
   }
-  return chooseNewProjectPath(projectRoot, remote, deps);
+  return chooseNewProjectPath(projectRoot, remote, binding.kind === 'unbound', deps);
 }
 
 function lookupRemoteBinding(
@@ -219,9 +220,11 @@ function bindingUnavailable(reason: string): InvalidOptionError {
 async function chooseNewProjectPath(
   projectRoot: string,
   remote: string,
+  remoteUnbound: boolean,
   deps: DetectDeps,
 ): Promise<InitPath> {
   const { auth, console, interactive, intent, telemetry } = deps;
+  const noProject: NoProjectPath = { path: 'no-project', projectRoot, remote, remoteUnbound };
   // The import needs the repository slug, so a remote without one is never offered for binding.
   const repositorySlug = remoteRepositorySlug(remote);
   if (repositorySlug === null) {
@@ -230,12 +233,17 @@ async function chooseNewProjectPath(
         'the git remote is not a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud repository.',
       );
     }
-    return { path: 'no-project', projectRoot, remote };
+    return noProject;
   }
   // Without a terminal, binding is the default: nobody is there to decline it.
   const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
   if (intent && !bindWithoutPrompt) {
-    return { path: 'no-project', projectRoot, remote, repositorySlug };
+    return { ...noProject, repositorySlug };
+  }
+  // A project an earlier run created under the generated key is not bound, so the server misses it.
+  const existingKey = await findProjectUnderGeneratedKey(projectRoot, remote, deps);
+  if (existingKey) {
+    return { path: 'link-existing', projectRoot, remote, projectKey: existingKey, remoteUnbound };
   }
 
   const project = telemetry?.detected('bound_new');
@@ -244,7 +252,7 @@ async function chooseNewProjectPath(
     auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
   if (auth.connectionType === 'cloud' && !organization) {
     project?.record('project_bind', 'skipped');
-    return { path: 'no-project', projectRoot, remote };
+    return noProject;
   }
   if (bindWithoutPrompt) {
     project?.record('project_bind', 'success');
@@ -256,5 +264,5 @@ async function chooseNewProjectPath(
   project?.record('project_bind', bind ? 'success' : 'declined');
   return bind
     ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }
-    : { path: 'no-project', projectRoot, remote };
+    : noProject;
 }

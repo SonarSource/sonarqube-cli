@@ -1135,6 +1135,117 @@ describe('sonar init', () => {
       );
     });
 
+    describe('when the generated key already exists for a repository that can be bound', () => {
+      async function startWithUnboundProject(
+        configure: (s: ReturnType<typeof newCloudServer>) => void = () => {},
+      ) {
+        const { projectKey } = generateProjectProposal(harness.cwd.path, GITHUB_REMOTE, ORG);
+        const server = await startServer((s) => {
+          withImportableRepo('github', 'example/repository')(s);
+          s.withProject(projectKey);
+          configure(s);
+        });
+        withRemote(GITHUB_REMOTE);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        return { projectKey, server };
+      }
+
+      function provisioned(server: FakeSonarQubeServer) {
+        return server
+          .getRecordedRequests()
+          .filter((r) => r.path === '/api/alm_integration/provision_projects');
+      }
+
+      it(
+        'maps it without asking instead of binding a new project when nothing can be asked',
+        async () => {
+          const { projectKey, server } = await startWithUnboundProject();
+
+          const result = await harness.run('init --non-interactive');
+
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout).toContain(`Linked this directory to project '${projectKey}'`);
+          expect(result.stdout + result.stderr).toContain(
+            `Bind project '${projectKey}' to the repository in its administration settings`,
+          );
+          expect(provisioned(server)).toHaveLength(0);
+          expect(created(server)).toHaveLength(0);
+          expect(harness.cwd.file('.sonar-config.json').asText()).toContain(projectKey);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'does not call it unbound when the binding could not be checked',
+        async () => {
+          const { projectKey } = await startWithUnboundProject((s) =>
+            s.withProjectBindingsStatus(500),
+          );
+
+          const result = await harness.run('init --non-interactive');
+
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout).toContain(`Linked this directory to project '${projectKey}'`);
+          expect(result.stdout + result.stderr).not.toContain(`Bind project '${projectKey}'`);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'offers to link it before offering to bind a new project',
+        async () => {
+          const { projectKey, server } = await startWithUnboundProject();
+
+          const session = harness.runInteractive('init');
+          await session.accept('Link this directory');
+          await chooseRepositoryRoot(session);
+          await session.decline(INTEGRATE_PROMPT);
+          const result = await session.waitFinish();
+
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout).toContain(
+            `A SonarQube project already exists for this directory: '${projectKey}', but it is not bound to the repository.`,
+          );
+          expect(result.stdout + result.stderr).toContain(
+            `Bind project '${projectKey}' to the repository in its administration settings`,
+          );
+          expect(result.stdout).not.toContain('Bind this repository');
+          expect(provisioned(server)).toHaveLength(0);
+          expect(harness.cwd.file('.sonar-config.json').asText()).toContain(projectKey);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'refuses --bind, since it would create a second project',
+        async () => {
+          const { server } = await startWithUnboundProject();
+
+          const result = await harness.run('init --non-interactive --bind');
+
+          expect(result.exitCode).toBe(2);
+          expect(result.stderr).toContain('--bind would create a second project for it');
+          expect(provisioned(server)).toHaveLength(0);
+          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'fails instead of binding when the lookup fails',
+        async () => {
+          const { server } = await startWithUnboundProject((s) => s.withComponentShowStatus(500));
+
+          const result = await harness.run('init --non-interactive');
+
+          expect(result.exitCode).not.toBe(0);
+          expect(provisioned(server)).toHaveLength(0);
+          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        },
+        TIMEOUT,
+      );
+    });
+
     it(
       'says no project can be created, and still offers sonar integrate',
       async () => {
@@ -1626,6 +1737,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("Linked this directory to project 'bound_project'");
+        expect(result.stdout + result.stderr).not.toContain("Bind project 'bound_project'");
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('bound_project');
       },
       TIMEOUT,

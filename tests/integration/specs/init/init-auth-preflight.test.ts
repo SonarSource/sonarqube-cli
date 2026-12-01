@@ -376,7 +376,7 @@ describe('init authentication preflight', () => {
     TIMEOUT,
   );
   it.each([false, true])(
-    'links a generated-key project after optional binding is denied (dryRun=%s)',
+    'links a generated-key project without checking binding permissions (dryRun=%s)',
     async (dryRun) => {
       const remote = 'https://github.com/example/repository.git';
       initGitRepo(harness.cwd.path);
@@ -396,7 +396,7 @@ describe('init authentication preflight', () => {
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
       expect(result.stdout).not.toContain('Bind this repository');
-      expect(result.stderr).toContain('Continuing with existing projects only.');
+      expect(result.stderr).not.toContain('Continuing with existing projects only.');
       expect(harness.cwd.exists('.sonar-config.json')).toBe(!dryRun);
       if (!dryRun) {
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain(projectKey);

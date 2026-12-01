@@ -52,19 +52,28 @@ export async function runNoProject(
   path: NoProjectPath,
   deps: DetectDeps,
 ): Promise<NoProjectResult> {
-  const { projectRoot, remote } = path;
-  const { auth, http } = deps;
-  const { projectKey } = generateProjectProposal(projectRoot, remote, auth.orgKey);
-  const existing = await new ProjectsClient(http).findProject(projectKey, auth.orgKey).orThrow();
-  if (existing) {
+  const { projectRoot, remote, remoteUnbound } = path;
+  const existingKey = await findProjectUnderGeneratedKey(projectRoot, remote, deps);
+  if (existingKey) {
     deps.telemetry?.project(0)?.setPath('link_existing');
     const outcome = await runLinkExisting(
-      { path: 'link-existing', projectRoot, remote, projectKey: existing.key },
+      { path: 'link-existing', projectRoot, remote, projectKey: existingKey, remoteUnbound },
       deps,
     );
     return { outcome, offeredLink: true };
   }
   return { outcome: reportNoProject(deps), offeredLink: false };
+}
+
+/** Key of the project an earlier run created for this directory; a failed lookup throws. */
+export async function findProjectUnderGeneratedKey(
+  projectRoot: string,
+  remote: string | undefined,
+  { auth, http }: Pick<DetectDeps, 'auth' | 'http'>,
+): Promise<string | undefined> {
+  const { projectKey } = generateProjectProposal(projectRoot, remote, auth.orgKey);
+  const existing = await new ProjectsClient(http).findProject(projectKey, auth.orgKey).orThrow();
+  return existing?.key;
 }
 
 function reportNoProject({ console, interactive, intent }: DetectDeps): InitOutcome {
