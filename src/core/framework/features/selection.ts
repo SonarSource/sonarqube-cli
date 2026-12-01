@@ -133,6 +133,11 @@ export async function customizeFeatureSelection<TOptions>(
     let installed = application.installed;
     if (feature.inspectInstalled) {
       const inspected = await feature.inspectInstalled(application.targetRoot);
+      if (typeof inspected === 'string') {
+        console.warn(inspected);
+        declined.push(feature.id);
+        continue;
+      }
       if (inspected === undefined) {
         console.warn(
           `Could not check whether ${feature.displayName} is installed; leaving it unchanged.`,

@@ -59,20 +59,24 @@ export function agentPluginManualInstructions(integrationId: string): string[] {
 
 type RemovalTarget = { command: string; args: string[] };
 
-function removalTarget(integrationId: string, output: string): RemovalTarget | null | undefined {
+function removalTarget(
+  integrationId: string,
+  output: string,
+): RemovalTarget | null | string | undefined {
   const installer = INSTALLERS[integrationId];
   if (!installer) return undefined;
   const status = installer.status(output);
   if (status === 'missing') return null;
   if (status !== 'installed') return undefined;
   const args = installer.removalArgs(output);
-  return args ? { command: installer.command, args } : undefined;
+  if (!args) return undefined;
+  return Array.isArray(args) ? { command: installer.command, args } : args.reason;
 }
 
 async function inspectRemoval(
   integrationId: string,
   _targetRoot: string,
-): Promise<RemovalTarget | null | undefined> {
+): Promise<RemovalTarget | null | string | undefined> {
   const installer = INSTALLERS[integrationId];
   if (!installer) return undefined;
   try {
@@ -103,13 +107,15 @@ async function inspectRemoval(
 export async function inspectAgentPlugin(
   integrationId: string,
   targetRoot: string,
-): Promise<(() => Promise<void>) | null | undefined> {
+): Promise<(() => Promise<void>) | null | string | undefined> {
   const target = await inspectRemoval(integrationId, targetRoot);
-  if (!target) return target;
+  if (!target || typeof target === 'string') return target;
   return async () => {
     const current = await inspectRemoval(integrationId, targetRoot);
     if (
-      current?.command !== target.command ||
+      !current ||
+      typeof current === 'string' ||
+      current.command !== target.command ||
       JSON.stringify(current.args) !== JSON.stringify(target.args)
     ) {
       throw new CommandFailedError(
@@ -139,7 +145,11 @@ export async function inspectAgentPlugin(
       let verified = await inspectRemoval(integrationId, targetRoot);
       // OpenCode reloads its running plugin service asynchronously after configuration changes.
       if (integrationId === 'opencode') {
-        for (let attempt = 1; attempt < OPENCODE_REMOVAL_CHECK_ATTEMPTS && verified; attempt++) {
+        for (
+          let attempt = 1;
+          attempt < OPENCODE_REMOVAL_CHECK_ATTEMPTS && verified && typeof verified !== 'string';
+          attempt++
+        ) {
           if (
             verified.command !== target.command ||
             JSON.stringify(verified.args) !== JSON.stringify(target.args)

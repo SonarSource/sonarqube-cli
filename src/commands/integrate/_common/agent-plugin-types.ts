@@ -33,7 +33,7 @@ export interface PluginInstaller {
   listPlugins?: (run: RunAgentCommand) => Promise<SpawnResult>;
   resolveInstallCommands?: (run: RunAgentCommand) => Promise<string[][] | undefined>;
   listFromWorkspace?: boolean;
-  removalArgs: (output: string) => string[] | undefined;
+  removalArgs: (output: string) => string[] | { reason: string } | undefined;
 }
 
 export function jsonPluginStatus(output: string, key: string, claude = false): PluginStatus {

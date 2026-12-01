@@ -140,7 +140,9 @@ export interface FeatureDeclaration<TOptions = Record<string, unknown>> {
   /** False for one-off actions owned externally, which must not be removed or reconciled by the CLI. */
   recordInstallation?: boolean;
   /** Inspect externally owned state only when the user chooses Customize. */
-  inspectInstalled?: (targetRoot: string) => MaybePromise<(() => Promise<void>) | null | undefined>;
+  inspectInstalled?: (
+    targetRoot: string,
+  ) => MaybePromise<(() => Promise<void>) | null | string | undefined>;
   targetRoot?: FeatureTargetRoot<TOptions>;
   scope?: FeatureScope<TOptions>;
   dependencies?: DependencyDeclaration[];

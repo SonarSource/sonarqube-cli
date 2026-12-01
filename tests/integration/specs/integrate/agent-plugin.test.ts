@@ -300,6 +300,26 @@ describe('agent plugin installation', () => {
     expect(result.stdout).toContain('Removed');
   }, 30000);
 
+  it('explains that a default-installed Codex plugin cannot be removed', async () => {
+    stub('codex', [
+      {
+        stdout:
+          '{"installed":[{"pluginId":"sonarqube@openai-curated-remote","installPolicy":"INSTALLED_BY_DEFAULT"}]}',
+      },
+    ]);
+    const session = harness.runInteractive('integrate codex');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      'SonarQube plugin is installed by default in Codex and cannot be uninstalled',
+    );
+    expect(result.stdout).not.toContain('SonarQube plugin (currently installed)  Keep?');
+    expect(invocations()).toEqual([['plugin', 'list', '--json']]);
+  }, 30000);
+
   it('does not remove a different plugin if its identity changes after confirmation', async () => {
     stub('claude', [
       { stdout: '[{"id":"sonarqube@first","scope":"user"}]' },

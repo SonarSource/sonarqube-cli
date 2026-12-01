@@ -84,6 +84,12 @@ async function resolveInstallCommands(
 const installer: PluginInstaller = {
   removalArgs: (output) => {
     const entry = singlePluginEntry(output, 'pluginId', true);
+    if (entry?.installPolicy === 'INSTALLED_BY_DEFAULT') {
+      return {
+        reason:
+          'SonarQube plugin is installed by default in Codex and cannot be uninstalled; it has been left unchanged.',
+      };
+    }
     if (
       !entry ||
       typeof entry.pluginId !== 'string' ||
