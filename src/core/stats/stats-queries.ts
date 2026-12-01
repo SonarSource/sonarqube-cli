@@ -42,6 +42,7 @@ import {
   windowSecretRuleCounts,
   windowStopped,
 } from './stats-aggregation.ts';
+import { SCA_ANALYZER } from './stats-constants.ts';
 import type { StatsAllTimeTotals, StatsSinceChoice, StatsSummary } from './stats-summary-types.ts';
 
 export type {
@@ -77,7 +78,7 @@ function queryRuleMessages(
 
 function computeAllTime(aggregates: readonly AggregateRow[]): StatsAllTimeTotals {
   const globalAgg = getAggregate(aggregates, 'global', '');
-  const scaAgg = getAggregate(aggregates, 'analyzer', 'sca-scanner-cli');
+  const scaAgg = getAggregate(aggregates, 'analyzer', SCA_ANALYZER);
   return {
     totalRuns: globalAgg?.runs ?? 0,
     totalFindings: globalAgg?.findings ?? 0,

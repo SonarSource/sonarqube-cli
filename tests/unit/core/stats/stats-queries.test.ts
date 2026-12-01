@@ -230,6 +230,58 @@ describe('queryStatsSummary', () => {
     expect(summary.stopped).toEqual([{ point: 'commit', count: 1 }]);
   });
 
+  it('sorts windowed analyzers by runs descending regardless of insertion order', () => {
+    const db = openStatsDb();
+    insertEvent(db, baseEvent({ analyzer: 'sca-scanner-cli' }));
+    insertEvent(db, baseEvent({ analyzer: 'sonar-secrets' }));
+    insertEvent(db, baseEvent({ analyzer: 'sonar-secrets' }));
+    db.close();
+
+    const summary = queryStatsSummary('30d');
+
+    expect(summary.analyzers.map((row) => row.analyzer)).toEqual([
+      'sonar-secrets',
+      'sca-scanner-cli',
+    ]);
+  });
+
+  it('--since all sorts analyzers by runs descending regardless of insertion order', () => {
+    const db = openStatsDb();
+    insertAggregate(db, 'analyzer', 'sca-scanner-cli', { runs: 1 });
+    insertAggregate(db, 'analyzer', 'sonar-secrets', { runs: 5 });
+    db.close();
+
+    const summary = queryStatsSummary('all');
+
+    expect(summary.analyzers.map((row) => row.analyzer)).toEqual([
+      'sonar-secrets',
+      'sca-scanner-cli',
+    ]);
+  });
+
+  it('orders `stopped` by workflow stop point regardless of insertion order or counts', () => {
+    const db = openStatsDb();
+    for (const callerCommand of [
+      'git-pre-push',
+      'git-pre-push',
+      'claude-pre-tool-use',
+      'agent-prompt-submit',
+      'git-pre-commit',
+    ]) {
+      insertEvent(db, baseEvent({ callerCommand, runTrigger: 'hooks', exitCode: 51 }));
+    }
+    db.close();
+
+    const summary = queryStatsSummary('30d');
+
+    expect(summary.stopped).toEqual([
+      { point: 'commit', count: 1 },
+      { point: 'prompt', count: 1 },
+      { point: 'file-read', count: 1 },
+      { point: 'push', count: 2 },
+    ]);
+  });
+
   it('fills days with no activity as zero in the daily series', () => {
     const db = openStatsDb();
     insertEvent(db, baseEvent({ timestampMs: Date.now() - 2 * DAY_MS }));
