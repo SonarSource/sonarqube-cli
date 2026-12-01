@@ -21,8 +21,10 @@
 import { describe, expect, it } from 'bun:test';
 
 import { buildA3sAnalyzeArgs, runA3sAnalyze } from '@/commands/analyze/a3s-analyze.ts';
-import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+
+import { FakeConsole } from '../../../_common/fake-console.ts';
 
 describe('buildA3sAnalyzeArgs', () => {
   it.each([
@@ -41,15 +43,46 @@ describe('buildA3sAnalyzeArgs', () => {
 });
 
 describe('runA3sAnalyze', () => {
-  it('fails when the organization UUID cannot be resolved', async () => {
-    const ctx = {
+  const changeSet = (files: string[]) => () =>
+    Promise.resolve({ files, ignored: [], repoRoot: process.cwd() });
+  const unreachable = () => Promise.reject(new Error('should not be called'));
+
+  function contextWith(console: FakeConsole): CommandInvocationContext {
+    return {
+      console,
       resolveAuthOrNull: () => Promise.resolve({}),
     } as unknown as CommandInvocationContext;
+  }
 
-    const error = await runA3sAnalyze({}, ctx, () => Promise.resolve(null)).catch(
-      (e: unknown) => e,
-    );
+  it('fails when the organization UUID cannot be resolved', async () => {
+    const error = await runA3sAnalyze({ file: ['a.ts'] }, contextWith(new FakeConsole()), {
+      resolveOrganizationUuid: () => Promise.resolve(null),
+      resolveChangeSet: unreachable,
+    }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(CommandFailedError);
+  });
+
+  it('reports an empty change set without calling the binary', async () => {
+    const console = new FakeConsole();
+
+    await runA3sAnalyze({}, contextWith(console), {
+      resolveOrganizationUuid: unreachable,
+      resolveChangeSet: changeSet([]),
+    });
+
+    expect(console.calls.map((call) => call.args[0])).toEqual([
+      'Vortex analysis: no files in the change set to analyze.',
+    ]);
+  });
+
+  it('rejects --staged combined with --base', async () => {
+    const error = await runA3sAnalyze(
+      { staged: true, base: 'main' },
+      contextWith(new FakeConsole()),
+      { resolveOrganizationUuid: unreachable, resolveChangeSet: unreachable },
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(InvalidOptionError);
   });
 });

@@ -18,11 +18,13 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { toRelativePosixPath } from '@/core/io/fs-utils.ts';
 import { resolveOrganizationUuidV4 } from '@/core/launch-darkly/index.ts';
 
 import { runContextPassthrough } from '../context/index.ts';
+import { resolveChangeSet } from './sqaa-changeset.ts';
 import type { AnalyzeSqaaOptions } from './sqaa-types.ts';
 
 export const A3S_ALLOW_LOCAL_CONTEXT_FLAG = 'a3s-allow-local-context';
@@ -42,19 +44,50 @@ export function buildA3sAnalyzeArgs(options: AnalyzeSqaaOptions): string[] {
   return args;
 }
 
+export interface A3sAnalyzeDependencies {
+  resolveOrganizationUuid: typeof resolveOrganizationUuidV4;
+  resolveChangeSet: typeof resolveChangeSet;
+}
+
+async function resolveAnalyzedFiles(
+  options: AnalyzeSqaaOptions,
+  resolve: typeof resolveChangeSet,
+): Promise<string[]> {
+  if (options.file !== undefined && options.file.length > 0) {
+    return options.file;
+  }
+  if (options.staged && options.base !== undefined) {
+    throw new InvalidOptionError('--staged and --base cannot be used together');
+  }
+  const cwd = process.cwd();
+  const changeSet = await resolve(cwd, { staged: options.staged, base: options.base });
+  return changeSet.files.flatMap((file) => toRelativePosixPath(file, cwd) ?? []);
+}
+
+const DEFAULT_DEPENDENCIES: A3sAnalyzeDependencies = {
+  resolveOrganizationUuid: resolveOrganizationUuidV4,
+  resolveChangeSet,
+};
+
 export async function runA3sAnalyze(
   options: AnalyzeSqaaOptions,
   ctx: CommandInvocationContext,
-  resolveOrganizationUuid: typeof resolveOrganizationUuidV4 = resolveOrganizationUuidV4,
+  overrides: Partial<A3sAnalyzeDependencies> = {},
 ): Promise<void> {
+  const dependencies: A3sAnalyzeDependencies = { ...DEFAULT_DEPENDENCIES, ...overrides };
+  const files = await resolveAnalyzedFiles(options, dependencies.resolveChangeSet);
+  if (files.length === 0) {
+    ctx.console.text('Vortex analysis: no files in the change set to analyze.');
+    return;
+  }
   const auth = await ctx.resolveAuthOrNull();
-  const organizationUuid = auth ? await resolveOrganizationUuid(auth) : null;
+  const organizationUuid = auth ? await dependencies.resolveOrganizationUuid(auth) : null;
   if (!organizationUuid) {
     throw new CommandFailedError('Could not resolve the organization UUID for this analysis.', {
       remediationHint: 'Run: sonar auth login (SonarQube Cloud only)',
     });
   }
-  await runContextPassthrough('analyze', buildA3sAnalyzeArgs(options), {
+  await runContextPassthrough('analyze', buildA3sAnalyzeArgs({ ...options, file: files }), {
     ctx,
     organizationId: organizationUuid,
     projectKey: options.project,
