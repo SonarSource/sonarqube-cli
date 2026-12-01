@@ -20,13 +20,17 @@
 
 // Integration tests for `sonar hook agent-session-start`.
 
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { resolveDevinConfigDir } from '@/core/host/environment/devin-config-dir.ts';
 
 import type { CliResult } from '../../harness';
 import { TestHarness } from '../../harness';
 import { type CagInvocation, readCagInvocations } from '../../harness/cag-helpers';
+import { buildHomeEnv } from '../../harness/platform';
 import { git, initGitRepo } from './git-test-helpers';
 
 const VALID_TOKEN = 'integration-test-token';
@@ -246,6 +250,63 @@ describe('sonar hook agent-session-start', () => {
       TEST_TIMEOUT,
     );
   }
+
+  it(
+    'defers inherited Claude SessionStart only while the native Devin registration is active',
+    async () => {
+      await setup();
+      harness.state().withSecretsBinaryInstalled();
+      const extraEnv = { DEVIN_PROJECT_DIR: harness.cwd.path };
+      const installed = await harness.run('integrate devin --non-interactive', { extraEnv });
+      expect(installed.exitCode).toBe(0);
+
+      const invoke = (agent: string, hookEventName = 'SessionStart') =>
+        harness.runWithStdin(
+          `hook agent-session-start --agent ${agent}`,
+          JSON.stringify({
+            session_id: 'sess-1',
+            cwd: harness.cwd.path,
+            hook_event_name: hookEventName,
+          }),
+          { extraEnv },
+        );
+      const expectContext = (result: CliResult, hookEventName = 'SessionStart') => {
+        expect(result.exitCode).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+          hookSpecificOutput: { hookEventName, additionalContext: EXPECTED_CONTEXT },
+        });
+      };
+
+      const inherited = await invoke('claude');
+      expect(inherited.exitCode).toBe(0);
+      expect(inherited.stdout).toBe('');
+      expect(cagSessionStartInvocations()).toHaveLength(0);
+      expectContext(await invoke('devin'));
+      expectContext(await invoke('claude', 'SubagentStart'), 'SubagentStart');
+      expectContext(await invoke('codex'));
+
+      const home = harness.userHome.path;
+      const configDir = resolveDevinConfigDir(home, buildHomeEnv(home));
+      const config = harness.userHome.file(relative(home, configDir), 'config.json');
+      const document = config.asJson() as {
+        hooks: { SessionStart: { matcher: string; hooks: { type: string; command: string }[] }[] };
+      };
+      const [native] = document.hooks.SessionStart;
+      for (const updated of [
+        { ...document, disableAllHooks: true },
+        { ...document, hooks: { ...document.hooks, SessionStart: undefined } },
+        {
+          ...document,
+          hooks: { ...document.hooks, SessionStart: [{ ...native, matcher: '^resume$' }] },
+        },
+      ]) {
+        writeFileSync(config.path, JSON.stringify(updated));
+        expectContext(await invoke('claude'));
+      }
+      expect(cagSessionStartInvocations()).toHaveLength(6);
+    },
+    { timeout: 30000 },
+  );
 
   it(
     'passes the full connection context and --sca-enabled=true when SCA is enabled',
