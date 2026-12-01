@@ -22,6 +22,7 @@ import { pluralize } from './dependency-risk-helpers/pluralize.ts';
 
 export const RISK_TABLE_WIDTH = 80;
 export const RISK_TABLE_DIVIDER = '═'.repeat(RISK_TABLE_WIDTH);
+export const LINE_INDENT = '  ';
 const SEVERITY_WIDTH = 9;
 const STATUS_WIDTH = 8;
 
@@ -33,5 +34,5 @@ export function formatRiskPackageHeader(name: string, count: number): string {
 export function formatRiskRow(severity: string, body: string, status?: string): string {
   const padding = ' '.repeat(Math.max(0, SEVERITY_WIDTH - Bun.stringWidth(severity)));
   const statusColumn = status === undefined ? '' : `${status.padEnd(STATUS_WIDTH)} `;
-  return `${severity}${padding} ${statusColumn}${body}`;
+  return `${LINE_INDENT}${severity}${padding} ${statusColumn}${body}`;
 }

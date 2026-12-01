@@ -22,6 +22,7 @@ import { dim, green, red, STATUS_ICONS } from '@/core/ui/colors.ts';
 
 import {
   formatRiskPackageHeader,
+  LINE_INDENT,
   RISK_TABLE_DIVIDER,
   RISK_TABLE_WIDTH,
 } from '../../format-risk-table.ts';
@@ -47,7 +48,6 @@ import { formatRecommendationLine } from './format-table-recommendation.ts';
 import { appendVulnerabilityGroup } from './format-table-vulnerability-group.ts';
 
 const MAX_CHAINS_DISPLAYED = 3;
-export const LINE_INDENT = '  ';
 const CHAIN_CONTINUATION_INDENT = `${LINE_INDENT}    `;
 
 const TYPE_LABEL_WIDTH = 'PROHIBITED_LICENSE'.length;

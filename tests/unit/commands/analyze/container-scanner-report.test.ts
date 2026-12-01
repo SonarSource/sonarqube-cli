@@ -228,9 +228,9 @@ describe('container scanner report', () => {
     const blockerRow = lines.find((line) => line.includes('CVE-2025-9999'))!;
     const highRow = lines.find((line) => line.includes('CVE-2025-0001'))!;
     const mediumRow = lines.find((line) => line.includes('CVE-2024-0001'))!;
-    expect(blockerRow).toBe('BLOCKER   CVSS  10 CVE-2025-9999');
-    expect(highRow).toBe('HIGH      CVSS 8.1 CVE-2025-0001');
-    expect(mediumRow).toBe('MEDIUM             CVE-2024-0001');
+    expect(blockerRow).toBe('  BLOCKER   CVSS  10 CVE-2025-9999');
+    expect(highRow).toBe('  HIGH      CVSS 8.1 CVE-2025-0001');
+    expect(mediumRow).toBe('  MEDIUM             CVE-2024-0001');
     expect(blockerRow.indexOf('CVE-')).toBe(highRow.indexOf('CVE-'));
     expect(highRow.indexOf('CVE-')).toBe(mediumRow.indexOf('CVE-'));
 
@@ -255,7 +255,7 @@ describe('container scanner report', () => {
 
     expect(report.exitCode).toBe(0);
     const output = formatContainerScanTable(report);
-    expect(output).toContain('HIGH      CVE-2025-0001');
+    expect(output).toContain('\n  HIGH      CVE-2025-0001\n');
     expect(output).toContain('⚠️  1 affected package · 1 risk found · Fail threshold disabled');
   });
 
@@ -333,8 +333,8 @@ describe('container scanner report', () => {
 
     const output = formatContainerScanTable(report);
     expect(output).toContain('── alpine/curl@8.0 (2 risks) ──');
-    expect(output).toContain('HIGH      Unknown risk');
-    expect(output).toContain('LOW       CVE-2025-0001');
+    expect(output).toContain('\n  HIGH      Unknown risk\n');
+    expect(output).toContain('\n  LOW       CVE-2025-0001\n');
     expect(output).toContain('── Unknown package (2 risks) ──');
     expect(output).toContain('── openssl (1 risk) ──');
     expect(output).toContain('── pkg:generic/libfoo@0.1 (1 risk) ──');

@@ -152,6 +152,15 @@ function formatFindingRow(finding: FindingRow, cvssScoreWidth: number): string {
   return formatRiskRow(severity, cvss + finding.identifier);
 }
 
+function appendRiskGroups(lines: string[], groups: PackageGroup[]): void {
+  const width = cvssColumnWidth(groups);
+  for (const { label, findings } of groups) {
+    lines.push(formatRiskPackageHeader(bold(label), findings.length));
+    for (const finding of findings) lines.push(formatFindingRow(finding, width));
+    lines.push('');
+  }
+}
+
 function formatSummary(groups: PackageGroup[], report: ContainerScanReport): string {
   const unknownFindings = groups.find(({ key }) => key === undefined)?.findings.length ?? 0;
   const packageCount = groups.length - Number(unknownFindings > 0);
@@ -192,12 +201,7 @@ export function formatContainerScanTable(
   } else {
     if (partial) lines.push('⚠️  Results are incomplete.', '');
     const groups = groupFindingsByPackage(report.issues);
-    const width = cvssColumnWidth(groups);
-    for (const { label, findings } of groups) {
-      lines.push(formatRiskPackageHeader(bold(label), findings.length));
-      for (const finding of findings) lines.push(formatFindingRow(finding, width));
-      lines.push('');
-    }
+    appendRiskGroups(lines, groups);
     lines.push(dim(RISK_TABLE_DIVIDER), '', formatSummary(groups, report));
   }
   if (resultsUrl) lines.push(`  → View in SonarQube Cloud: ${resultsUrl}`);
