@@ -21,7 +21,7 @@
 import { InvalidArgumentError } from 'commander';
 
 import { parseInteger } from '@/core/commands/params.ts';
-import { type SonarCommand, SonarOption, Stage } from '@/core/commands/sonar-command.ts';
+import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
 
 import { ECOSYSTEMS } from './_common/architecture-api.ts';
 import { type CurrentReadOptions, parseDependencyPageNumber } from './_common/dependency-query.ts';
@@ -41,7 +41,6 @@ import {
 } from './directives/get/index.ts';
 import { setProjectDirectives } from './directives/set/index.ts';
 import { type FindingsReadOptions, getFindings } from './findings/get/index.ts';
-import { installSkill, type InstallSkillOptions } from './install-skill.ts';
 import { getIntended } from './intended/get/index.ts';
 import { type SetFileOptions, setIntended } from './intended/set/index.ts';
 
@@ -185,12 +184,4 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
       parseFindingPageSize,
     )
     .authenticatedAction((ctx, options: FindingsReadOptions) => getFindings(options, ctx));
-
-  architecture
-    .command('install-skill')
-    .stage(Stage.Beta())
-    .description('Install the architecture skill for Claude Code and Cursor in this repository')
-    .option('--global', 'Install in the home directory instead of the repository')
-    .option('--force', 'Replace a SKILL.md that was not written by this command')
-    .authenticatedAction((ctx, options: InstallSkillOptions) => installSkill(options, ctx));
 }
