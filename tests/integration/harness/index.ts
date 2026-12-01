@@ -62,7 +62,22 @@ function getAgentCliStubDir(): string {
   for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi', 'opencode']) {
     installRecordingStub(
       join(binDir, IS_WINDOWS ? `${command}.exe` : command),
-      { invocationsFile: join(binDir, `${command}-invocations.jsonl`), fallback: { exitCode: 1 } },
+      {
+        invocationsFile: join(binDir, `${command}-invocations.jsonl`),
+        fallback: {
+          stdout:
+            {
+              claude: '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]',
+              codex: '{"installed":[{"pluginId":"sonarqube@sonar"}]}',
+              copilot: '[{"name":"sonarqube"}]',
+              agy: '[{"name":"sonarqube"}]',
+              devin: 'Installed plugins\n\n  • sonarqube v2.7.0',
+              pi: 'User packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins',
+              opencode: '',
+            }[command] ?? '',
+          exitCode: command === 'opencode' ? 1 : 0,
+        },
+      },
       { linkBinary: true },
     );
   }
