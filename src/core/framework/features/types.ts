@@ -206,7 +206,7 @@ export interface FeatureOperation {
   displayName?: string;
   version?: string;
   shouldApply?: (context: IntegrationContext) => MaybePromise<boolean>;
-  /** Return false after reporting an expected failure to skip recording this feature. */
+  /** Return a FeatureSkipped after an expected failure to report it without recording the feature. */
   apply: (
     context: IntegrationContext,
   ) => MaybePromise<void> | FeatureSkipped | Promise<FeatureSkipped | undefined>;

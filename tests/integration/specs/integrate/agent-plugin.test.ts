@@ -310,9 +310,11 @@ describe('agent plugin installation', () => {
       expect(result.stdout).toContain(
         'opencode plugin add github:SonarSource/sonarqube-agent-plugins#master',
       );
-      expect(result.stdout.indexOf('Not installed')).toBeGreaterThan(
-        result.stdout.indexOf('Setup complete!'),
-      );
+      expect(result.stdout).not.toContain('Setup complete!');
+      expect(result.stderr).toContain('Setup completed with 1 issue');
+      const installedIndex = result.stdout.indexOf('Installed');
+      expect(installedIndex).toBeGreaterThanOrEqual(0);
+      expect(result.stdout.indexOf('Not installed')).toBeGreaterThan(installedIndex);
     },
     30000,
   );
