@@ -225,6 +225,7 @@ export class IntegrationInstaller {
           ),
         );
       } catch (error) {
+        if (execution.application.feature.failureMode === 'skip') continue;
         if (execution.application.feature.failureMode === 'warn') {
           options.console.warn((error as Error).message);
           continue;
