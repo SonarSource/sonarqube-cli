@@ -54,6 +54,7 @@ import type {
   IntegrationDeclaration,
   IntegrationExecutionMode,
   IntegrationInvocation,
+  PostInstallExample,
 } from './types.ts';
 
 /** Facts from a successful install; commands turn these into telemetry. */
@@ -122,6 +123,7 @@ export async function installIntegration<TOptions>({
   );
   console.text('');
 
+  const failureExamples: PostInstallExample[] = [];
   try {
     const installedFeatures = await integrationInstaller.applyAndRecordFeatures(
       state,
@@ -146,6 +148,9 @@ export async function installIntegration<TOptions>({
         },
         executionMode: 'install',
         console,
+        onFeatureError: ({ feature }) => {
+          if (feature.postFailureExample) failureExamples.push(feature.postFailureExample);
+        },
       },
     );
 
@@ -163,7 +168,13 @@ export async function installIntegration<TOptions>({
       },
     );
 
-    renderCompletionSummary(integration, installedFeatures, removedFeatures, console);
+    renderCompletionSummary(
+      integration,
+      installedFeatures,
+      removedFeatures,
+      console,
+      failureExamples,
+    );
 
     // Publish the project for command-executed telemetry. Project scope only:
     // `--global` installs have no project key recorded, which is why they report null.

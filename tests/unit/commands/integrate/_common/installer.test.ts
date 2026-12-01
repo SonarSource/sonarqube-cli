@@ -117,6 +117,7 @@ describe('generic integration installer', () => {
           id: 'plugin',
           displayName: 'External plugin',
           failureMode,
+          postFailureExample: { title: 'Setup remaining', lines: ['manual install command'] },
           operations: [
             {
               id: 'install',
@@ -146,6 +147,11 @@ describe('generic integration installer', () => {
         ['other'],
       );
       expect(hasUiCall('warn', 'Plugin installation skipped')).toBe(failureMode === 'warn');
+      const remaining = fake.calls.findIndex(
+        (call) => call.method === 'note' && call.args[1] === 'Setup remaining',
+      );
+      expect(remaining).toBeGreaterThan(fake.calls.findIndex((call) => call.method === 'outro'));
+      expect(fake.calls[remaining]?.args[0]).toBe('manual install command');
     },
   );
 

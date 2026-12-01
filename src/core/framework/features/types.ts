@@ -156,6 +156,8 @@ export interface FeatureDeclaration<TOptions = Record<string, unknown>> {
    * when this feature is installed.
    */
   postInstallExample?: PostInstallExample;
+  /** Shown at the end of setup when this optional feature fails. */
+  postFailureExample?: PostInstallExample;
 }
 
 /**

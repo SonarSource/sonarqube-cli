@@ -136,6 +136,23 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
   },
 };
 
+export function agentPluginManualInstructions(integrationId: string): string[] {
+  if (integrationId === 'cursor') return ['In Cursor, run:', '/add-plugin sonarqube'];
+  if (integrationId === 'opencode') {
+    return [
+      'Follow the plugin installation instructions:',
+      'https://github.com/SonarSource/sonarqube-agent-plugins#opencode',
+    ];
+  }
+  const installer = INSTALLERS[integrationId];
+  return installer
+    ? [
+        'Install manually:',
+        ...installer.install.map((args) => `${installer.command} ${args.join(' ')}`),
+      ]
+    : [];
+}
+
 type RunAgentCommand = (args: string[], timeout: number) => Promise<SpawnResult>;
 
 async function listAgentPlugins(
@@ -191,14 +208,8 @@ export async function ensureAgentPlugin(
   installRoot: string,
   console: Console,
 ): Promise<boolean> {
-  if (integrationId === 'cursor') {
-    console.info('Install the SonarQube plugin in Cursor: /add-plugin sonarqube');
-    return false;
-  }
-  if (integrationId === 'opencode') {
-    console.info(
-      'Install the SonarQube plugin using the instructions at https://github.com/SonarSource/sonarqube-agent-plugins#opencode',
-    );
+  if (integrationId === 'cursor' || integrationId === 'opencode') {
+    console.note(agentPluginManualInstructions(integrationId), 'Plugin setup remaining');
     return false;
   }
   const installer = INSTALLERS[integrationId];
@@ -218,10 +229,6 @@ export async function ensureAgentPlugin(
     );
   const warn = (reason: string): void => {
     console.warn(`SonarQube plugin: ${reason}`);
-    console.text('     Install manually:');
-    for (const args of installer.install) {
-      console.text(`       ${installer.command} ${args.join(' ')}`);
-    }
   };
   try {
     const listed = await listAgentPlugins(installer, run);

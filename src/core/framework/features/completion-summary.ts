@@ -38,19 +38,22 @@ export function renderCompletionSummary<TOptions>(
   installedFeatures: InstalledIntegrationFeature[],
   removedFeatures: FeatureDeclaration<TOptions>[],
   console: Console,
+  failureExamples: readonly PostInstallExample[] = [],
 ): void {
-  if (installedFeatures.length === 0 && removedFeatures.length === 0) {
-    return;
+  const hasChanges = installedFeatures.length > 0 || removedFeatures.length > 0;
+  if (hasChanges) {
+    if (installedFeatures.length > 0) {
+      renderInstalledList(integration, installedFeatures, console);
+    }
+    if (removedFeatures.length > 0) {
+      renderRemovedList(removedFeatures, console);
+    }
+    console.outro('Setup complete!', 'success');
+    renderPostInstallExamples(integration, installedFeatures, console);
   }
-
-  if (installedFeatures.length > 0) {
-    renderInstalledList(integration, installedFeatures, console);
+  for (const example of failureExamples) {
+    renderPostInstallExample(example, console);
   }
-  if (removedFeatures.length > 0) {
-    renderRemovedList(removedFeatures, console);
-  }
-  console.outro('Setup complete!', 'success');
-  renderPostInstallExamples(integration, installedFeatures, console);
 }
 
 function renderRemovedList<TOptions>(

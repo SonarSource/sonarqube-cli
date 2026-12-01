@@ -225,9 +225,13 @@ export class IntegrationInstaller {
           ),
         );
       } catch (error) {
-        if (execution.application.feature.failureMode === 'skip') continue;
+        if (execution.application.feature.failureMode === 'skip') {
+          options.onFeatureError?.(execution.application, error as Error);
+          continue;
+        }
         if (execution.application.feature.failureMode === 'warn') {
           options.console.warn((error as Error).message);
+          options.onFeatureError?.(execution.application, error as Error);
           continue;
         }
         if (options.continueOnFeatureError !== true) {
