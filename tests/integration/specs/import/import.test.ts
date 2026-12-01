@@ -1013,6 +1013,50 @@ describe('sonar import', () => {
       { timeout: 15000 },
     );
 
+    it.each(['github', 'gitlab', 'microsoft', 'bitbucket'])(
+      'shows all provisioning refusal messages for %s without retrying',
+      async (platform) => {
+        const summary = 'Could not provision some of the projects (0/1)';
+        const detail = 'repository: A project with this key already exists';
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            {
+              key: 'my-org',
+              name: 'My Organization',
+              alm: { key: platform },
+              actions: ADMIN_ACTIONS,
+            },
+          ])
+          .withDopRepositories('my-org', [
+            { id: 'repo-id', name: 'repository', slug: 'repository' },
+          ])
+          .withProvisionProjectsError(
+            400,
+            JSON.stringify({ errors: [{ msg: summary }, { msg: detail }] }),
+          )
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run('import --non-interactive --repo repository', {
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+        });
+
+        expect(result.exitCode).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain(summary);
+        expect(output).toContain(detail);
+        expect(
+          server
+            .getRecordedRequests()
+            .filter((request) => request.path === '/api/alm_integration/provision_projects'),
+        ).toHaveLength(1);
+      },
+      { timeout: 15000 },
+    );
+
     it(
       'exits with code 1 when provisioning fails',
       async () => {
