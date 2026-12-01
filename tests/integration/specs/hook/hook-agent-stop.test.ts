@@ -18,10 +18,19 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { readdirSync } from 'node:fs';
+import { chmodSync, readdirSync, unlinkSync } from 'node:fs';
+import { relative } from 'node:path';
 
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { STOP_SCRIPT_REL } from '@/commands/integrate/_common/features/completion-analysis-hook-feature.ts';
+import {
+  buildUnixHookScript,
+  buildWindowsHookScript,
+  resolveAgentHookCommand,
+} from '@/commands/integrate/_common/hooks.ts';
+import { resolveDevinConfigDir } from '@/core/host/environment/devin-config-dir.ts';
 
 import type { CliResult } from '../../harness';
 import { TestHarness } from '../../harness';
@@ -29,6 +38,7 @@ import type {
   FakeSonarQubeServer,
   SqaaResponseConfig,
 } from '../../harness/fake-sonarqube-server.ts';
+import { buildHomeEnv, hookScriptName, IS_WINDOWS } from '../../harness/platform';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
 import { git, initGitRepo } from './git-test-helpers.ts';
 
@@ -1044,6 +1054,43 @@ describe('agent stop hook', () => {
   });
 
   describe('Devin', () => {
+    it('defers inherited Claude Stop to native Devin Stop and falls back when its launcher is missing', async () => {
+      const home = harness.userHome.path;
+      const targetRoot = resolveDevinConfigDir(home, buildHomeEnv(home));
+      const config = harness.userHome.dir(relative(home, targetRoot));
+      const command = resolveAgentHookCommand({ targetRoot, scope: 'global' }, '', STOP_SCRIPT_REL);
+      config.writeFile(
+        'config.json',
+        JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } }),
+      );
+      const scriptPath = hookScriptName(`hooks/${STOP_SCRIPT_REL}`);
+      const buildScript = IS_WINDOWS ? buildWindowsHookScript : buildUnixHookScript;
+      config.writeFile(scriptPath, buildScript('agent-stop --agent devin'));
+      const script = config.file(scriptPath).path;
+      if (!IS_WINDOWS) chmodSync(script, 0o755);
+
+      const invokeInherited = (hookEventName = 'Stop') =>
+        harness.runWithStdin(
+          'hook agent-stop --agent claude',
+          JSON.stringify(payloadFor(AGENTS.claude, { hook_event_name: hookEventName })),
+          { extraEnv: { DEVIN_PROJECT_DIR: harness.cwd.path } },
+        );
+      harness.cwd.writeFile('src/new.ts', BAD);
+      expectSilentStop(await invokeInherited());
+      expect(analyses()).toHaveLength(0);
+      expectAgentContinuation(AGENTS.devin, await invokeAgent(AGENTS.devin));
+      expect(analyses()).toHaveLength(1);
+
+      harness.cwd.writeFile('src/new.ts', `${BAD}\n// A different change set.`);
+      expectAgentContinuation(AGENTS.claude, await invokeInherited('SubagentStop'));
+      expect(analyses()).toHaveLength(2);
+
+      unlinkSync(script);
+      harness.cwd.writeFile('src/new.ts', `${BAD}\n// Another change set.`);
+      expectAgentContinuation(AGENTS.claude, await invokeInherited());
+      expect(analyses()).toHaveLength(3);
+    }, 30000);
+
     it('uses DEVIN_PROJECT_DIR for Git and project discovery', async () => {
       harness.cwd.writeFile('src/new.ts', BAD);
       const result = await harness.runWithStdin(
