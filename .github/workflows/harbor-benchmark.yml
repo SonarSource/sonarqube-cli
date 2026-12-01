@@ -34,6 +34,10 @@ on:
         description: "Task: onboard-new-project--onboard"
         type: boolean
         default: true
+      task_broken_connection_invalid_token:
+        description: "Task: broken-connection--invalid-token"
+        type: boolean
+        default: true
       attempts:
         description: Attempts per task
         type: choice
