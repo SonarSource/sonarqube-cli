@@ -283,7 +283,7 @@ export class IntegrationInstaller {
 
       options.callbacks?.onFeatureRemoveStart?.(feature);
       if (application.removeExternal) {
-        await application.removeExternal();
+        await application.removeExternal(); // NOSONAR: feature removals and state updates must remain ordered.
       } else {
         await this.removeFeature(context, feature, options.callbacks ?? {});
       }

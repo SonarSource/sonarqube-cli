@@ -59,12 +59,15 @@ async function listAgentPlugins(
 async function listPluginsForRemoval(
   installer: PluginInstaller,
   run: RunAgentCommand,
+  interactive: boolean,
 ): Promise<SpawnResult> {
   const installed: unknown[] = [];
   for (const marketplace of ['sonar', 'openai-curated-remote']) {
     const result = await run(
       [...installer.list, '--marketplace', marketplace],
-      installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS,
+      interactive
+        ? (installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS)
+        : CODEX_REMOTE_CHECK_TIMEOUT_MS,
     );
     if (
       result.exitCode !== 0 ||
@@ -153,7 +156,7 @@ const installer: PluginInstaller = {
   ],
   status: codexStatus,
   listPlugins: (run) => listAgentPlugins(installer, run),
-  listPluginsForRemoval: (run) => listPluginsForRemoval(installer, run),
+  listPluginsForRemoval: (run, interactive) => listPluginsForRemoval(installer, run, interactive),
   resolveInstallCommands: (run) => resolveInstallCommands(installer, run),
 };
 export const codexPluginInstaller = installer;

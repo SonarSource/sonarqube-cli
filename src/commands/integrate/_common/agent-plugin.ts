@@ -76,6 +76,7 @@ function removalTarget(
 async function inspectRemoval(
   integrationId: string,
   _targetRoot: string,
+  interactive = false,
 ): Promise<RemovalTarget | null | string | undefined> {
   const installer = INSTALLERS[integrationId];
   if (!installer) return undefined;
@@ -94,8 +95,11 @@ async function inspectRemoval(
         'Plugin list timed out',
       );
     const result = installer.listPluginsForRemoval
-      ? await installer.listPluginsForRemoval(run)
-      : await run(installer.list, installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS);
+      ? await installer.listPluginsForRemoval(run, interactive)
+      : await run(
+          installer.list,
+          interactive ? (installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS) : CHECK_TIMEOUT_MS,
+        );
     if (result.exitCode !== 0) return undefined;
     return removalTarget(integrationId, result.stdout);
   } catch (error) {
@@ -110,7 +114,7 @@ export async function inspectAgentPlugin(
   integrationId: string,
   targetRoot: string,
 ): Promise<(() => Promise<void>) | null | string | undefined> {
-  const target = await inspectRemoval(integrationId, targetRoot);
+  const target = await inspectRemoval(integrationId, targetRoot, true);
   if (!target || typeof target === 'string') return target;
   return async () => {
     const current = await inspectRemoval(integrationId, targetRoot);
@@ -144,25 +148,7 @@ export async function inspectAgentPlugin(
           { remediationHint: `Run \`${target.command} ${args}\` to see the agent's error.` },
         );
       }
-      let verified = await inspectRemoval(integrationId, targetRoot);
-      // OpenCode reloads its running plugin service asynchronously after configuration changes.
-      if (integrationId === 'opencode') {
-        for (
-          let attempt = 1;
-          attempt < OPENCODE_REMOVAL_CHECK_ATTEMPTS && verified && typeof verified !== 'string';
-          attempt++
-        ) {
-          if (
-            verified.command !== target.command ||
-            JSON.stringify(verified.args) !== JSON.stringify(target.args)
-          )
-            break;
-          await new Promise<void>((resolve) =>
-            setTimeout(resolve, OPENCODE_REMOVAL_CHECK_DELAY_MS),
-          );
-          verified = await inspectRemoval(integrationId, targetRoot);
-        }
-      }
+      const verified = await verifyRemoval(integrationId, targetRoot, target);
       if (verified !== null)
         throw new CommandFailedError(
           'Plugin removal could not be verified. Check the agent’s plugin manager.',
@@ -174,6 +160,27 @@ export async function inspectAgentPlugin(
       );
     }
   };
+}
+
+async function verifyRemoval(
+  integrationId: string,
+  targetRoot: string,
+  target: RemovalTarget,
+): Promise<RemovalTarget | null | string | undefined> {
+  let verified = await inspectRemoval(integrationId, targetRoot);
+  if (integrationId !== 'opencode') return verified;
+  // OpenCode reloads its running plugin service asynchronously after configuration changes.
+  for (let attempt = 1; attempt < OPENCODE_REMOVAL_CHECK_ATTEMPTS; attempt++) {
+    if (!verified || typeof verified === 'string') break;
+    if (
+      verified.command !== target.command ||
+      JSON.stringify(verified.args) !== JSON.stringify(target.args)
+    )
+      break;
+    await new Promise<void>((resolve) => setTimeout(resolve, OPENCODE_REMOVAL_CHECK_DELAY_MS)); // NOSONAR: retries must wait for the service to reload.
+    verified = await inspectRemoval(integrationId, targetRoot); // NOSONAR: each retry follows the previous result.
+  }
+  return verified;
 }
 
 /** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */

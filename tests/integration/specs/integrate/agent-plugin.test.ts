@@ -396,6 +396,30 @@ describe('agent plugin installation', () => {
     ).toBe(true);
   }, 30000);
 
+  it('allows a slow Codex remote check after confirming removal', async () => {
+    const empty = '{"installed":[]}';
+    const local = '{"installed":[{"pluginId":"sonarqube@sonar"}]}';
+    stub('codex', [
+      { stdout: local },
+      { stdout: empty },
+      { stdout: local },
+      { stdout: empty, delayMs: 5500 },
+      {},
+      { stdout: empty },
+      { stdout: empty, delayMs: 5500 },
+    ]);
+    const session = harness.runInteractive('integrate codex');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    await session.decline('SonarQube plugin (currently installed)  Keep?');
+    await session.accept('Proceed with removal?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toContainEqual(['plugin', 'remove', 'sonarqube@sonar']);
+    expect(result.stderr).not.toContain('Plugin removal could not be verified');
+  }, 30000);
+
   it('keeps both Codex copies untouched when both marketplaces contain SonarQube', async () => {
     stub('codex', [
       { stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' },
@@ -411,6 +435,7 @@ describe('agent plugin installation', () => {
     const result = await session.waitFinish();
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain('Could not check whether SonarQube plugin is installed');
+    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
     expect(invocations()).toHaveLength(2);
     expect(invocations().every((args) => args[1] !== 'remove')).toBe(true);
   }, 30000);
