@@ -22,6 +22,7 @@ import { homedir } from 'node:os';
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
+import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateOpenCode } from '@/commands/integrate/opencode';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
@@ -51,6 +52,7 @@ describe('integrateOpenCode', () => {
   let checkTokenStatusSpy: Mock<
     Extract<(typeof token)['checkTokenStatus'], (...args: never[]) => unknown>
   >;
+  let ensureAgentPluginSpy: Mock<typeof agentPlugin.ensureAgentPlugin>;
   let installIntegrationSpy: Mock<
     Extract<(typeof registry)['installIntegration'], (...args: never[]) => unknown>
   >;
@@ -61,6 +63,7 @@ describe('integrateOpenCode', () => {
   beforeEach(() => {
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
+    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue();
     resolveVortexSetupSpy = spyOn(vortex, 'resolveVortexSetup').mockResolvedValue({
       disposition: { action: 'preserve' },
     });
@@ -69,6 +72,7 @@ describe('integrateOpenCode', () => {
   afterEach(() => {
     checkTokenStatusSpy.mockRestore();
     installIntegrationSpy.mockRestore();
+    ensureAgentPluginSpy.mockRestore();
     resolveVortexSetupSpy.mockRestore();
   });
 
@@ -78,6 +82,7 @@ describe('integrateOpenCode', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateOpenCode({}, SERVER_CTX)).rejects.toThrow('Token is invalid.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('aborts when server is unreachable', async () => {
@@ -86,12 +91,14 @@ describe('integrateOpenCode', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateOpenCode({}, SERVER_CTX)).rejects.toThrow('Server is unreachable.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('validates token against the auth server URL before installing', async () => {
     await integrateOpenCode({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
+    expect(ensureAgentPluginSpy).toHaveBeenCalledWith('opencode', homedir(), fake);
   });
 
   it('installs through the declarative installer, always globally', async () => {
