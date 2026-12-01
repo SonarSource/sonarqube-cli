@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { trialPlugin } from './agent-plugin.ts';
 import { lastSegment, readJson } from './read-json.ts';
 
 const SCHEMA_VERSION = 2;
@@ -57,6 +58,7 @@ interface RunInfo {
   date: string;
   attempts: number;
   isReference: boolean;
+  plugin: string | null;
 }
 
 interface TrialSummary {
@@ -65,6 +67,7 @@ interface TrialSummary {
   task: string;
   agent: string | null;
   model: string | null;
+  plugin: string | null;
   status: Status;
   agentSeconds: number | null;
   stepCount: number | null;
@@ -169,7 +172,12 @@ function stoppedTrialTask(id: string, path: string | null | undefined): string {
   return suffixStart > 0 ? id.slice(0, suffixStart) : id;
 }
 
-function stoppedTrial(id: string, os: string, config: TrialConfig | null): Trial {
+function stoppedTrial(
+  id: string,
+  os: string,
+  config: TrialConfig | null,
+  plugin: string | null,
+): Trial {
   const task = stoppedTrialTask(id, config?.task?.path);
   const model = config?.agent?.model_name;
   return {
@@ -179,6 +187,7 @@ function stoppedTrial(id: string, os: string, config: TrialConfig | null): Trial
       task,
       agent: config?.agent?.name ?? null,
       model: model ? lastSegment(model) : null,
+      plugin,
       status: 'ERROR',
       agentSeconds: null,
       stepCount: null,
@@ -208,7 +217,13 @@ function readTrial(trialDir: string, os: string): Trial {
   const id = basename(trialDir);
   const resultPath = join(trialDir, 'result.json');
   const result = readJson<TrialResult>(resultPath);
-  if (!result) return stoppedTrial(id, os, readJson<TrialConfig>(join(trialDir, 'config.json')));
+  if (!result)
+    return stoppedTrial(
+      id,
+      os,
+      readJson<TrialConfig>(join(trialDir, 'config.json')),
+      trialPlugin(trialDir, null).plugin,
+    );
   if (!result.task_name) throw new Error(`No task_name in '${resultPath}'`);
   const trajectory = readJson<Trajectory>(join(trialDir, 'agent', 'trajectory.json'));
   const metrics = trajectory?.final_metrics;
@@ -221,6 +236,7 @@ function readTrial(trialDir: string, os: string): Trial {
       task,
       agent: result.agent_info?.name ?? null,
       model: result.agent_info?.model_info?.name ?? null,
+      plugin: trialPlugin(trialDir, result.agent_info?.name ?? null).plugin,
       status,
       agentSeconds: secondsBetween(
         result.agent_execution?.started_at,
@@ -263,9 +279,10 @@ function writeRun(outDir: string, runDir: string, run: RunInfo): void {
   const trials = jobs.flatMap((job) => readJob(join(runDir, job)));
   const ids = trials.map((trial) => trial.summary.id);
   if (new Set(ids).size !== ids.length) throw new Error(`Duplicate trial ids in '${runDir}'`);
+  const plugins = new Set(trials.map((trial) => trial.summary.plugin));
   const summary: RunSummary = {
     schemaVersion: SCHEMA_VERSION,
-    run,
+    run: { ...run, plugin: plugins.size === 1 ? [...plugins][0] : null },
     trials: trials.map((trial) => trial.summary),
   };
   mkdirSync(join(outDir, 'trials'), { recursive: true });
@@ -289,6 +306,7 @@ function parseRun(values: Record<string, string | boolean | undefined>): RunInfo
     date,
     attempts,
     isReference: values.reference === true,
+    plugin: null,
   };
 }
 

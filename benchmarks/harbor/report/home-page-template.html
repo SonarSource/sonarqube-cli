@@ -1,332 +1,508 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="lavender">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Harbor benchmark</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agent benchmark: SonarQube CLI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23eb6834'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%232a78d6'/%3E%3C/svg%3E">
 <style>
+/* Self-contained: no fonts, scripts or images from outside the site. */
 :root {
   color-scheme: light;
-  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #898781;
-  --grid: #e1e0d9; --ring: rgba(11, 11, 11, 0.10); --wash: rgba(11, 11, 11, 0.05);
-  --select-bg: #184f95; --select-wash: #c3d8f5; --bar: #2a78d6; --ref: #eb6834;
+  --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961;
+  --line: rgba(22, 24, 29, 0.13); --line-2: rgba(22, 24, 29, 0.24);
+  --ref: #eb6834; --run: #2a78d6; --pass: #12806f; --fail: #c8382f; --warn: #b26b00;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --wrap: 1240px; --pad: clamp(16px, 4vw, 48px);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #898781;
-    --grid: #2c2c2a; --ring: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.06);
-    --select-bg: #2a78d6; --select-wash: #1f3f6b; --bar: #3987e5; --ref: #eb6834;
+    --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e;
+    --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24);
+    --ref: #f08050; --run: #4f97ec; --pass: #3cc2b1; --fail: #f07a70; --warn: #f0b04a;
   }
 }
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e;
+    --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24);
+    --ref: #f08050; --run: #4f97ec; --pass: #3cc2b1; --fail: #f07a70; --warn: #f0b04a;
+  }
 * { box-sizing: border-box; }
-html { background: var(--page); }
-body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
-.top { display: flex; align-items: center; gap: 32px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--grid); background: var(--surface); }
-.brand { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.top nav { display: flex; gap: 4px; height: 100%; }
-.top nav a { display: flex; align-items: center; padding: 0 14px; color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
-.top nav a.here { border-bottom-color: var(--select-bg); }
-.split { display: grid; grid-template-columns: minmax(320px, 36%) 1fr; }
-.left { padding: 32px 28px; border-right: 1px solid var(--grid); }
-.right { padding: 32px 28px; }
-.label { margin: 0 0 12px; color: var(--ink-2); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-.none { color: var(--ink-3); }
-.ref { background: var(--select-wash); border-left: 4px solid var(--select-bg); border-radius: 0 12px 12px 0; padding: 24px; }
-.ref .version { font-size: 34px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
-.ref .meta { margin-top: 4px; color: var(--ink-2); }
-.pass { margin: 22px 0 0; font-size: 15px; }
-.pass b { font-size: 22px; }
-.meter { height: 8px; border-radius: 4px; background: rgba(11, 11, 11, 0.12); margin-top: 8px; overflow: hidden; }
-.meter i { display: block; height: 100%; background: var(--select-bg); }
-.sublabel { margin: 22px 0 8px; font-size: 13px; color: var(--ink-2); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { padding: 2px 10px; border-radius: 99px; font-size: 13px; background: var(--select-wash); color: var(--select-bg); font-weight: 600; }
-.ref .chip { background: #fff; }
-.open { display: inline-block; margin-top: 24px; background: var(--select-bg); color: #fff; text-decoration: none; font-weight: 600; padding: 9px 16px; border-radius: 8px; }
-.run { display: grid; grid-template-columns: 120px 1fr auto; gap: 16px; align-items: center; padding: 16px 18px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--ring); border-left: 4px solid transparent; border-radius: 12px; cursor: pointer; }
-.run:hover { background: var(--wash); }
-.run.on { background: var(--select-wash); border-left-color: var(--select-bg); }
-.run.on .chip { background: #fff; }
-.run .version { font-size: 17px; font-weight: 600; }
-.run .date { color: var(--ink-3); font-size: 13px; }
-.run .same { color: var(--ink-3); }
-.run .n { font-size: 15px; white-space: nowrap; }
-.past { margin-top: 24px; color: var(--ink-2); }
-.past a { color: var(--select-bg); margin-left: 12px; }
-.compare { padding: 32px 28px 56px; border-top: 1px solid var(--grid); }
-.compare h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
-.compare .note { margin: 0 0 20px; color: var(--ink-3); }
-.panel { display: grid; grid-template-columns: 240px 1fr; background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; overflow: hidden; }
-.measures { border-right: 1px solid var(--grid); }
-.measures button { display: block; width: 100%; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--grid); border-left: 4px solid transparent; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.measures button:hover { background: var(--wash); }
-.measures button.on { background: var(--select-wash); border-left-color: var(--select-bg); font-weight: 600; }
-.chart { position: relative; padding: 16px 20px 12px; min-width: 0; }
-.chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
-.chart-head b { font-size: 15px; }
-.chart-head a { color: var(--select-bg); font-weight: 600; text-decoration: none; }
-.keys { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink-2); font-size: 13px; }
-.keys span { display: inline-flex; align-items: center; gap: 6px; }
-.keys i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-.view { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 4px 12px; cursor: pointer; }
-.view:hover { background: var(--wash); }
-svg { display: block; width: 100%; }
-svg text { fill: var(--ink-2); font: 12px system-ui, sans-serif; }
-.grp { outline: none; }
-.grp .bar { transition: filter .12s; }
-.grp:hover .bar, .grp:focus-visible .bar { filter: brightness(1.15); }
-.grp:focus-visible .hit { stroke: var(--select-bg); stroke-width: 2; }
-.tip { position: absolute; pointer-events: none; z-index: 2; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, .12); min-width: 190px; opacity: 0; transition: opacity .1s; }
-.tip.on { opacity: 1; }
-.tip .t { color: var(--ink-2); font-size: 12px; margin-bottom: 6px; }
-.tip .r { display: flex; align-items: center; gap: 8px; }
-.tip .r i { width: 12px; border-top: 3px solid; border-radius: 2px; }
-.tip .r b { margin-left: auto; font-size: 15px; }
-.tip .r span { color: var(--ink-2); font-size: 13px; }
-.tbl { width: 100%; border-collapse: collapse; margin-top: 8px; }
-.tbl th, .tbl td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--grid); }
-.tbl th { color: var(--ink-2); font-weight: 600; font-size: 13px; }
-.tbl td:not(:first-child), .tbl th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
-.empty { padding: 60px 0; text-align: center; color: var(--ink-3); }
-@media (max-width: 760px) {
-  .split { grid-template-columns: 1fr; }
-  .left { border-right: 0; border-bottom: 1px solid var(--grid); padding: 20px 16px; }
-  .right, .compare { padding: 20px 16px; }
-  .top { gap: 12px; padding: 0 12px; }
-  .run { grid-template-columns: 1fr auto; }
-  .run .chips, .run .same { grid-column: 1 / -1; grid-row: 2; }
-  .panel { grid-template-columns: 1fr; }
-  .measures { display: grid; grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid var(--grid); }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 50; background: var(--card); padding: 8px 12px; }
+
+/* Top bar */
+.mast { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px var(--pad); background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.mast-title { display: flex; align-items: baseline; gap: 10px; text-decoration: none; min-width: 0; }
+.mast-name { font: 600 17px/1.2 var(--serif); white-space: nowrap; }
+.mast-kicker { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.mast-nav { display: flex; gap: 4px; }
+.mast-nav a { padding: 6px 12px; border-radius: 999px; text-decoration: none; font-weight: 500; color: var(--ink-2); }
+.mast-nav a:hover { background: var(--paper-2); }
+.mast-nav a[aria-current="page"] { background: var(--ink); color: var(--paper); }
+
+main { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--pad) 72px; }
+.kicker { margin: 0 0 12px; font: 12px/1.3 var(--mono); color: var(--muted); }
+h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
+.section { padding-top: 48px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--ink); margin-bottom: 16px; }
+.section-head p { margin: 0; color: var(--muted); font-size: 14px; }
+
+/* The answer, at the top */
+.hero { padding: 48px 0 8px; }
+.hero h1 { margin: 0; max-width: 24ch; font: 400 clamp(34px, 4.6vw, 58px)/1.05 var(--serif); letter-spacing: -0.025em; }
+.hero h1 .n-run { color: var(--run); } .hero h1 .n-ref { color: var(--ref); }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 20px 0 0; font-size: 16px; color: var(--ink-2); }
+.verdict-tag { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+.verdict-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.verdict-tag.good { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
+.verdict-tag.bad { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
+.fails { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.fails a { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); text-decoration: none; font-size: 14px; }
+.fails a:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.st { font: 600 11px/1.6 var(--mono); padding: 0 6px; border-radius: 4px; }
+.st.FAIL { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
+.st.ERROR { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.hint { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+
+/* Task by task */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 7px; }
+.key i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); display: inline-block; }
+.key i.sq { border-radius: 2px; transform: rotate(45deg); width: 9px; height: 9px; }
+.measures { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; font: 500 13.5px var(--sans); color: var(--ink); cursor: pointer; }
+.chip:hover { background: var(--card); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.cmp-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.cmp { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 14px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.cmp li { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(220px, 1.5fr) 170px; gap: 20px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line); }
+.cmp li:first-child { border-top: 0; }
+.cmp .t-q { margin: 0; font: 400 17px/1.3 var(--serif); }
+.cmp .t-q a { text-decoration: none; } .cmp .t-q a:hover { text-decoration: underline; }
+.cmp .t-id { font: 12px var(--mono); color: var(--muted); }
+.cmp .delta { text-align: right; font-size: 13px; color: var(--muted); }
+.cmp .delta b { display: block; font: 600 14px var(--sans); }
+.delta .worse { color: var(--fail); } .delta .better { color: var(--pass); } .delta .same { color: var(--ink-2); }
+.track svg { display: block; width: 100%; height: auto; max-height: 40px; overflow: visible; }
+.track .axis { stroke: var(--line-2); } .track .tick { stroke: var(--line); }
+.track .link { stroke: var(--ink-2); stroke-width: 2; opacity: 0.4; }
+.track .ref { fill: var(--ref); } .track .run { fill: var(--run); }
+.vals { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); }
+.vals .r { color: var(--ref); } .vals .u { color: var(--run); }
+.only { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); }
+
+/* Runs */
+.runs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.run { position: relative; display: grid; gap: 10px; align-content: start; padding: 16px 18px; background: var(--card); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.run.is-on { box-shadow: inset 0 0 0 2px var(--run); }
+.run.is-ref { box-shadow: inset 0 0 0 1px var(--line), inset 0 4px 0 var(--ref); }
+.run-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.run-v { margin: 0; font: 400 24px/1.1 var(--serif); }
+.run-v a { text-decoration: none; }
+.run-v a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.run:hover .run-v a { text-decoration: underline; }
+.run-date { font: 12px var(--mono); color: var(--muted); }
+.run-score { font: 400 22px/1 var(--serif); white-space: nowrap; }
+.run-score small { font: 12px var(--mono); color: var(--muted); margin-left: 4px; }
+.meter { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fail) 30%, var(--paper-2)); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--pass); }
+.run-vs { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.run-vs .worse { color: var(--fail); font-weight: 600; } .run-vs .better { color: var(--pass); font-weight: 600; }
+.tasks, .run-fail, .run-actions { position: relative; z-index: 1; }
+.tasks { display: flex; flex-wrap: wrap; gap: 5px; }
+.task { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--mono); text-decoration: none; color: var(--ink-2); }
+.task:hover { box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
+.task .bad { color: var(--fail); font-weight: 700; }
+.run-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.run-actions .chip { padding: 4px 10px; font-size: 12.5px; background: var(--card); }
+.run-actions .chip[aria-pressed="true"] { background: var(--run); border-color: var(--run); color: #fff; }
+.run-fail { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.run-fail a { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px 2px 4px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); text-decoration: none; background: var(--card); }
+.run-fail a:hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.former { margin: 18px 0 0; font-size: 14px; color: var(--ink-2); }
+.former a { margin-left: 6px; }
+.empty { padding: 24px 28px; border-radius: 14px; border: 1.5px dashed var(--line-2); color: var(--ink-2); }
+.empty b { display: block; font: 400 22px/1.2 var(--serif); color: var(--ink); margin-bottom: 6px; }
+footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .cmp li { grid-template-columns: 1fr; gap: 8px; }
+  .cmp .delta { text-align: left; }
+  .mast-kicker { display: none; }
+}
+@media (max-width: 520px) { .mast { flex-wrap: wrap; } .mast-nav a { padding: 5px 10px; } }
+
+.mast-nav { margin-left: auto; }
+.theme-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--ink); font: 500 13.5px var(--sans); cursor: pointer; }
+.theme-btn:hover { background: var(--card); }
+
+
+/* Task by task: two labelled bars */
+.cmp li { grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1.7fr) 170px; }
+.bars { display: grid; gap: 7px; }
+.brow { display: grid; grid-template-columns: 74px minmax(0, 1fr) 118px; align-items: center; gap: 10px; font-size: 12.5px; }
+.blab { color: var(--ink-2); }
+.btrack { height: 10px; border-radius: 5px; background: var(--paper-2); overflow: hidden; }
+.bfill { display: block; height: 100%; border-radius: 5px; }
+.bfill.u { background: var(--run); } .bfill.r { background: var(--ref); }
+.bval { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.bval b { font-weight: 600; margin-right: 6px; } .bval.u b { color: var(--run); } .bval.r b { color: var(--ref); }
+.key i.bar { width: 16px; height: 8px; border-radius: 4px; }
+@media (max-width: 860px) { .cmp li { grid-template-columns: 1fr; } }
+/* Colour palettes: only the neutral colours change. The dark rules have one more attribute in their selector, so they win over the light ones. */
+:root[data-palette="warm"] { --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961; --line: rgba(22, 24, 29, 0.13); --line-2: rgba(22, 24, 29, 0.24); --t-bg: #ebe6db; --t-fg: #16181d; --out-bg: #f7f4ee; }
+:root[data-palette="white"] { --paper: #fbfbfb; --paper-2: #f0f0f2; --card: #ffffff; --ink: #111113; --ink-2: #36373b; --muted: #6b6b70; --line: rgba(17, 17, 19, 0.13); --line-2: rgba(17, 17, 19, 0.24); --t-bg: #f0f0f2; --t-fg: #111113; --out-bg: #f7f7f8; }
+:root[data-palette="cool"] { --paper: #eef2f6; --paper-2: #e2e8ef; --card: #fafcfe; --ink: #0f172a; --ink-2: #334155; --muted: #5b6b7f; --line: rgba(15, 23, 42, 0.13); --line-2: rgba(15, 23, 42, 0.24); --t-bg: #e2e8ef; --t-fg: #0f172a; --out-bg: #f3f6f9; }
+:root[data-palette="lavender"] { --paper: #eeeaf8; --paper-2: #e2dbf2; --card: #fcfbff; --ink: #1c1733; --ink-2: #3e3758; --muted: #6b6486; --line: rgba(40, 30, 90, 0.13); --line-2: rgba(40, 30, 90, 0.24); --t-bg: #e2dbf2; --t-fg: #1c1733; --out-bg: #f7f4fd; }
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="warm"]:not([data-theme="light"]) { --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e; --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24); --t-bg: #0f1013; --t-fg: #f1ede4; --out-bg: #121418; }
+  :root[data-palette="white"]:not([data-theme="light"]) { --paper: #111113; --paper-2: #1d1d20; --card: #18181b; --ink: #f2f2f3; --ink-2: #d4d4d8; --muted: #9a9aa2; --line: rgba(242, 242, 243, 0.13); --line-2: rgba(242, 242, 243, 0.24); --t-bg: #0a0a0b; --t-fg: #f2f2f3; --out-bg: #0e0e10; }
+  :root[data-palette="cool"]:not([data-theme="light"]) { --paper: #0d1218; --paper-2: #18202a; --card: #141b23; --ink: #e6edf5; --ink-2: #c3cdd9; --muted: #8b98a8; --line: rgba(230, 237, 245, 0.13); --line-2: rgba(230, 237, 245, 0.24); --t-bg: #070a0e; --t-fg: #e6edf5; --out-bg: #0a0e13; }
+  :root[data-palette="lavender"]:not([data-theme="light"]) { --paper: #17132a; --paper-2: #231e38; --card: #1d1830; --ink: #efeafb; --ink-2: #d2cbe6; --muted: #a29bbd; --line: rgba(239, 234, 251, 0.13); --line-2: rgba(239, 234, 251, 0.24); --t-bg: #0e0b18; --t-fg: #efeafb; --out-bg: #120f1e; }
+}
+:root[data-palette="warm"][data-theme="dark"] { --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e; --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24); --t-bg: #0f1013; --t-fg: #f1ede4; --out-bg: #121418; }
+:root[data-palette="white"][data-theme="dark"] { --paper: #111113; --paper-2: #1d1d20; --card: #18181b; --ink: #f2f2f3; --ink-2: #d4d4d8; --muted: #9a9aa2; --line: rgba(242, 242, 243, 0.13); --line-2: rgba(242, 242, 243, 0.24); --t-bg: #0a0a0b; --t-fg: #f2f2f3; --out-bg: #0e0e10; }
+:root[data-palette="cool"][data-theme="dark"] { --paper: #0d1218; --paper-2: #18202a; --card: #141b23; --ink: #e6edf5; --ink-2: #c3cdd9; --muted: #8b98a8; --line: rgba(230, 237, 245, 0.13); --line-2: rgba(230, 237, 245, 0.24); --t-bg: #070a0e; --t-fg: #e6edf5; --out-bg: #0a0e13; }
+:root[data-palette="lavender"][data-theme="dark"] { --paper: #17132a; --paper-2: #231e38; --card: #1d1830; --ink: #efeafb; --ink-2: #d2cbe6; --muted: #a29bbd; --line: rgba(239, 234, 251, 0.13); --line-2: rgba(239, 234, 251, 0.24); --t-bg: #0e0b18; --t-fg: #efeafb; --out-bg: #120f1e; }
+.mast-tools { display: flex; align-items: center; gap: 10px; }
+.palette { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+.swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+@media (max-width: 640px) {
+  .mast { flex-wrap: wrap; row-gap: 8px; }
+  .mast-nav { order: 3; width: 100%; margin-left: 0; }
+  .mast-tools { margin-left: auto; }
+  .theme-btn .theme-text { display: none; }
 }
 </style>
+<script>
+/* Theme: follows the system until the reader picks one; the choice is kept in this browser and shared by every page of the site. */
+(function () {
+  var KEY = 'harbor-theme', root = document.documentElement;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
+  function current() { return root.getAttribute('data-theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function label() {
+    var b = document.getElementById('theme-btn'); if (!b) return;
+    var dark = current() === 'dark';
+    b.querySelector('.theme-text').textContent = dark ? 'Light' : 'Dark';
+    b.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  }
+  var s = saved(); if (s) root.setAttribute('data-theme', s);
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('theme-btn'); if (!b) return;
+    label();
+    b.addEventListener('click', function () {
+      var next = current() === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+      label();
+    });
+    if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!saved()) { root.removeAttribute('data-theme'); label(); } });
+  });
+})();
+</script>
+<script>
+/* Colour palette: lavender unless the reader picks another; the choice is kept in this browser for every page of the site. */
+(function () {
+  var KEY = 'harbor-palette', root = document.documentElement, OK = ['warm', 'white', 'cool', 'lavender'];
+  try { var v = localStorage.getItem(KEY); if (OK.indexOf(v) > -1) root.setAttribute('data-palette', v); } catch (e) {}
+  document.addEventListener('DOMContentLoaded', function () {
+    var btns = document.querySelectorAll('.swatch');
+    function mark() { var now = root.getAttribute('data-palette'); btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-palette') === now)); }); }
+    btns.forEach(function (b) { b.addEventListener('click', function () {
+      var v = b.getAttribute('data-palette'); root.setAttribute('data-palette', v);
+      try { localStorage.setItem(KEY, v); } catch (e) {}
+      mark();
+    }); });
+    mark();
+  });
+})();
+</script>
 </head>
 <body>
-<header class="top">
-  <span class="brand">Harbor benchmark</span>
-  <nav><a class="here" href="./">Home</a><a href="evolution.html">Evolution</a><a href="task.html">Tasks</a></nav>
-</header>
-<div class="split">
-  <aside class="left">
-    <p class="label">Reference</p>
-    <section id="ref"></section>
-  </aside>
-  <main class="right">
-    <p class="label">Latest runs</p>
-    <div id="runs"></div>
-    <p class="past" id="past"></p>
-  </main>
-</div>
-<section class="compare" id="compare">
-  <h2>Compare with the reference</h2>
-  <p class="note" id="note"></p>
-  <div class="panel">
-    <div class="measures" id="measures"></div>
-    <div class="chart">
-      <div class="chart-head">
-        <b id="title"></b>
-        <div class="keys" id="keys"></div>
-        <a id="open-run" href="#">Open this run</a>
-        <button class="view" id="view" type="button">Table</button>
-      </div>
-      <div id="plot"></div>
-      <div class="tip" id="tip"></div>
-    </div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
+  <a class="mast-title" href="./"><span class="mast-name">Agent benchmark</span><span class="mast-kicker">SonarQube CLI</span></a>
+  <nav class="mast-nav" aria-label="Site">
+    <a href="./" aria-current="page">Home</a>
+    <a href="evolution.html">Evolution</a>
+    <a href="task.html">Tasks</a>
+  </nav>
+  <div class="mast-tools">
+    <div class="palette" role="group" aria-label="Colours"><button class="swatch" type="button" data-palette="warm" style="--sw:#dccaa6" aria-pressed="false" aria-label="Warm colours" title="Warm"></button><button class="swatch" type="button" data-palette="white" style="--sw:#ffffff" aria-pressed="false" aria-label="White colours" title="White"></button><button class="swatch" type="button" data-palette="cool" style="--sw:#9fb6ce" aria-pressed="false" aria-label="Cool colours" title="Cool"></button><button class="swatch" type="button" data-palette="lavender" style="--sw:#b9a8e0" aria-pressed="false" aria-label="Lavender colours" title="Lavender"></button></div>
+  <button class="theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span><span class="theme-text">Dark</span></button>
   </div>
-</section>
+</header>
+<main id="main">
+  <div id="app"><p class="hint">Loading…</p></div>
+</main>
 
 <script>
-const data = JSON.parse(decodeURIComponent('__HOME_DATA__'));
-const ref = data.reference;
-const runs = data.recent;
+(() => {
+'use strict';
+// Embedded by home-page.ts at build time: a summary of the reference, the latest runs and the former references.
+const DATA = JSON.parse(decodeURIComponent('__HOME_DATA__'));
+const ref = DATA.reference;
+const runs = DATA.recent || [];
+const former = DATA.former || [];
+const ID = /^[\w.-]+$/;
+
+// ---------- helpers. Everything from the data is inserted as text, never as HTML. ----------
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return n;
+};
+const svgEl = (tag, attrs = {}) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const runHref = id => 'run.html?run=' + encodeURIComponent(id);
+const trialHref = (run, trial) => 'trial.html?run=' + encodeURIComponent(run) + '&trial=' + encodeURIComponent(trial);
+const taskHref = id => 'task.html?task=' + encodeURIComponent(id);
+const date = (iso, withTime) => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', year: 'numeric' }; if (withTime) Object.assign(o, { hour: '2-digit', minute: '2-digit' }); return d.toLocaleString('en-GB', o); };
+const ago = iso => { const s = (Date.now() - new Date(iso)) / 1000; if (!(s >= 0)) return ''; if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; const d = Math.round(s / 86400); return d === 1 ? 'yesterday' : d + ' days ago'; };
+const totals = run => run.tasks.reduce((a, t) => [a[0] + t.passed, a[1] + t.total], [0, 0]);
+const rate = t => t.total ? t.passed / t.total : null;
+// Pass rates as percentages, which compare directly even when the runs have different numbers of trials.
+// One decimal only when whole numbers would hide a difference (97.6% against 98.4%, not 98% against 98%).
+const pctOf = (p, t) => t ? Math.round(p / t * 100) + '%' : '0%';
+const pctPair = (a, b) => {
+  const ra = a[1] ? a[0] / a[1] : 0, rb = b[1] ? b[0] / b[1] : 0;
+  const hide = Math.round(ra * 100) === Math.round(rb * 100) && Math.abs(ra - rb) > 1e-9;
+  const f = r => (hide ? Math.round(r * 1000) / 10 : Math.round(r * 100)) + '%';
+  return [f(ra), f(rb)];
+};
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+
 const MEASURES = [
-  { id: 'rate', name: 'Success rate', unit: '%', get: (t) => (100 * t.passed) / t.total },
-  { id: 'steps', name: 'Steps per trial', unit: '', get: (t) => t.steps },
-  { id: 'tokens', name: 'Tokens per trial', unit: 'k', get: (t) => (t.tokens === null ? null : t.tokens / 1000) },
-  { id: 'seconds', name: 'Agent time per trial', unit: ' s', get: (t) => t.seconds },
+  { key: 'success', label: 'Success', get: rate, fmt: x => Math.round(x * 100) + '%', hint: 'Share of trials that passed' },
+  { key: 'seconds', label: 'Agent time', get: t => t.seconds, fmt: x => x < 60 ? Math.round(x) + ' s' : Math.floor(x / 60) + ' min ' + Math.round(x % 60) + ' s', hint: 'Median per trial; lower is better', more: 'slower', less: 'faster' },
+  { key: 'steps', label: 'Steps', get: t => t.steps, fmt: x => String(Math.round(x * 10) / 10), hint: 'Median per trial; lower is better', more: 'more steps', less: 'fewer steps' },
+  { key: 'tokens', label: 'Tokens', get: t => t.tokens, fmt: x => x >= 1000 ? (Math.round(x / 100) / 10) + 'k' : String(Math.round(x)), hint: 'Median per trial; lower is better', more: 'more tokens', less: 'fewer tokens' },
 ];
-const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const dayOf = (run, withYear) => new Date(run.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: withYear ? 'numeric' : undefined, timeZone: 'UTC' });
-const totals = (run) => run.tasks.reduce((a, t) => [a[0] + t.passed, a[1] + t.total], [0, 0]);
-const chips = (run) => `<div class="chips">${run.tasks.map((t) => `<span class="chip">${esc(t.id)}</span>`).join('')}</div>`;
-const sameTasks = (run) => ref !== null && ref.tasks.every((t) => run.tasks.some((r) => r.id === t.id)) && run.tasks.every((t) => ref.tasks.some((r) => r.id === t.id));
 
-let selected = 0;
-let measure = MEASURES[0];
-let asTable = false;
+// The question of each task comes from tasks.json. Without it, the task id is shown.
+const TASKS = {};
+const question = id => (TASKS[id] && TASKS[id].question) || id;
+const runLabel = r => 'CLI ' + r.version + (r.plugin ? ' · plugin ' + r.plugin : '');
 
-function drawReference() {
-  const host = document.getElementById('ref');
-  if (!ref) {
-    host.innerHTML = '<p class="none">No reference run yet.</p>';
-    return;
+// The embedded summary has counts, not trial ids. The trials that did not pass are read from each run.json, when it can be reached.
+const failsOf = {};
+async function loadFails(id) {
+  if (!ID.test(id)) return [];
+  try {
+    const r = await fetch('runs/' + encodeURIComponent(id) + '/run.json', { cache: 'no-cache' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (j.schemaVersion !== 2) return null;
+    return (j.trials || []).filter(t => t.status !== 'PASS' && ID.test(t.id)).map(t => ({ id: t.id, task: t.task, status: t.status }));
+  } catch (e) { return null; }
+}
+
+// One run against the reference, only on the tasks both ran.
+function compare(run) {
+  if (!ref || !run) return null;
+  const refTasks = new Map(ref.tasks.map(t => [t.id, t]));
+  const shared = run.tasks.filter(t => refTasks.has(t.id)).map(t => ({ id: t.id, run: t, ref: refTasks.get(t.id) }));
+  const worse = shared.filter(s => rate(s.run) < rate(s.ref) - 1e-9);
+  const better = shared.filter(s => rate(s.run) > rate(s.ref) + 1e-9);
+  const sum = side => shared.reduce((a, s) => [a[0] + s[side].passed, a[1] + s[side].total], [0, 0]);
+  return { shared, worse, better, run: sum('run'), ref: sum('ref'), onlyRun: run.tasks.filter(t => !refTasks.has(t.id)).map(t => t.id) };
+}
+
+let selected = runs.length ? runs[0].runId : null;
+let measure = 'success';
+
+function render(focusSel) {
+  document.getElementById('app').replaceChildren(hero(), comparison(), latest(), reference(), footer());
+  if (focusSel) { const f = document.querySelector(focusSel); if (f) f.focus(); }
+}
+
+function failList(runId, cls, max) {
+  const fails = failsOf[runId];
+  if (!fails || !fails.length) return null;
+  const ul = el('ul', { class: cls, 'aria-label': 'Trials that did not pass' });
+  for (const f of fails.slice(0, max || fails.length))
+    ul.append(el('li', {}, el('a', { href: trialHref(runId, f.id) }, el('span', { class: 'st ' + f.status, text: f.status }),
+      cls === 'fails' ? question(f.task) : f.task, cls === 'fails' ? el('span', { class: 'mono', text: 'trial ' + f.id.split('__').pop() }) : null)));
+  if (max && fails.length > max) ul.append(el('li', {}, el('a', { href: runHref(runId), text: '+' + (fails.length - max) + ' more' })));
+  return ul;
+}
+
+function hero() {
+  const box = el('section', { class: 'hero', 'aria-labelledby': 'h-answer' });
+  const run = runs.find(r => r.runId === selected);
+  if (!ref && !runs.length) {
+    box.append(el('p', { class: 'kicker', text: 'Nothing published yet' }), el('h1', { id: 'h-answer', text: 'No runs yet.' }),
+      el('p', { class: 'hint', text: 'Start the “Harbor Benchmark” workflow in GitHub Actions. Tick every task and “reference” to set the first reference run. This page updates a few minutes after the run ends.' }));
+    return box;
   }
-  const [passed, total] = totals(ref);
-  host.className = 'ref';
-  host.innerHTML = `<div class="version">CLI ${esc(ref.version)}</div><div class="meta">${dayOf(ref, true)}</div>
-    <div class="pass"><b>${passed}</b> of ${total} trials passed</div>
-    <div class="meter"><i style="width:${(100 * passed) / total}%"></i></div>
-    <div class="sublabel">Tasks</div>${chips(ref)}
-    <a class="open" href="run.html?run=${encodeURIComponent(ref.runId)}">Open the reference run</a>`;
-}
-
-function drawPast() {
-  const host = document.getElementById('past');
-  host.innerHTML = data.former.length === 0 ? '' : `Past references ${data.former.map((f) => `<a href="references/${esc(f.runId)}.json">${esc(f.version)}</a>`).join('')}`;
-}
-
-function buildRuns() {
-  const host = document.getElementById('runs');
-  if (runs.length === 0) {
-    host.innerHTML = '<p class="none">No other run yet.</p>';
-    return;
+  if (!run) {
+    const [p, t] = totals(ref);
+    box.append(el('p', { class: 'kicker', text: 'Reference, CLI ' + ref.version + ', ' + date(ref.date) }),
+      el('h1', { id: 'h-answer' }, 'Reference run: ', el('span', { class: 'n-ref', text: pctOf(p, t) }), ' of trials passed (' + p + ' of ' + t + ').'),
+      el('p', { class: 'hint', text: 'No run since the reference. Start the “Harbor Benchmark” workflow to compare a new CLI build with it.' }),
+      failList(ref.runId, 'fails') || '');
+    return box;
   }
-  host.innerHTML = runs.map((run, i) => {
-    const [passed, total] = totals(run);
-    const tasks = sameTasks(run) ? '<div class="same">Same tasks as the reference</div>' : chips(run);
-    return `<div class="run" data-i="${i}" role="button" tabindex="0"><div><div class="version">${esc(run.version)}</div><div class="date">${dayOf(run, false)}</div></div>${tasks}<div class="n"><b>${passed}</b> of ${total}</div></div>`;
-  }).join('');
-  host.querySelectorAll('.run').forEach((el) => {
-    const pick = () => { selected = Number(el.dataset.i); draw(); };
-    el.onclick = pick;
-    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
-  });
-}
-
-function markRuns() {
-  document.querySelectorAll('#runs .run').forEach((el, i) => el.classList.toggle('on', i === selected));
-}
-
-function buildMeasures() {
-  const host = document.getElementById('measures');
-  host.innerHTML = MEASURES.map((m) => `<button type="button" data-id="${m.id}">${m.name}</button>`).join('');
-  host.querySelectorAll('button').forEach((b) => { b.onclick = () => { measure = MEASURES.find((m) => m.id === b.dataset.id); draw(); }; });
-}
-
-function markMeasures() {
-  document.querySelectorAll('#measures button').forEach((b) => b.classList.toggle('on', b.dataset.id === measure.id));
-}
-
-function niceTicks(maxValue) {
-  const raw = maxValue / 4;
-  const base = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((f) => f * base).find((x) => x >= raw);
-  return Array.from({ length: Math.ceil(maxValue / step) + 1 }, (_, i) => i * step);
-}
-
-const fmt = (v) => `${Math.round(v)}${measure.unit}`;
-
-function showTip(host, tip, title, refValue, runValue, runName, x, y) {
-  tip.replaceChildren();
-  const t = document.createElement('div');
-  t.className = 't';
-  t.textContent = title;
-  tip.append(t);
-  [[`Reference ${ref.version}`, refValue, 'var(--ref)'], [`Run ${runName}`, runValue, 'var(--bar)']].forEach(([name, value, color]) => {
-    const row = document.createElement('div');
-    row.className = 'r';
-    const key = document.createElement('i');
-    key.style.borderColor = color;
-    const label = document.createElement('span');
-    label.textContent = name;
-    const number = document.createElement('b');
-    number.textContent = fmt(value);
-    row.append(key, label, number);
-    tip.append(row);
-  });
-  const box = host.getBoundingClientRect();
-  tip.style.left = `${Math.min(Math.max(8, x - 95), box.width - 205)}px`;
-  tip.style.top = `${Math.max(8, y - 90)}px`;
-  tip.classList.add('on');
-}
-
-function drawChart() {
-  const run = runs[selected];
-  const both = ref.tasks.filter((t) => run.tasks.some((r) => r.id === t.id));
-  const shared = both.filter((t) => measure.get(t) !== null && measure.get(run.tasks.find((r) => r.id === t.id)) !== null);
-  const runName = `${run.version} (${dayOf(run, false)})`;
-  document.getElementById('note').textContent = `Reference ${ref.version} against run ${runName}, on the ${both.length} of ${ref.tasks.length} tasks they both ran.`;
-  document.getElementById('title').textContent = measure.name;
-  document.getElementById('view').textContent = asTable ? 'Chart' : 'Table';
-  document.getElementById('open-run').href = `run.html?run=${encodeURIComponent(run.runId)}`;
-  document.getElementById('keys').innerHTML = `<span><i style="background:var(--ref)"></i>Reference ${esc(ref.version)}</span><span><i style="background:var(--bar)"></i>Run ${esc(runName)}</span>`;
-  const plot = document.getElementById('plot');
-  const tip = document.getElementById('tip');
-  tip.classList.remove('on');
-  if (shared.length === 0) {
-    plot.innerHTML = `<div class="empty">${both.length === 0 ? 'No task in common with the reference' : 'No data for this measure on the tasks in common'}</div>`;
-    return;
+  const [rp, rt] = totals(run);
+  const c = compare(run);
+  if (!c || !c.shared.length) {
+    box.append(el('h1', { id: 'h-answer' }, el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + ').'),
+      el('p', { class: 'hint', text: ref ? 'This run shares no task with the reference, so it is not compared.' : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
+  } else {
+    const P = pctPair(c.run, c.ref);
+    box.append(el('h1', { id: 'h-answer' }, el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + c.run[0] + ' of ' + c.run[1] + '), against ',
+      el('span', { class: 'n-ref', text: P[1] }), ' for the reference.'));
+    const v = el('div', { class: 'verdict' });
+    v.append(c.worse.length ? el('span', { class: 'verdict-tag bad', text: plural(c.worse.length, 'task') + ' did worse' }) : el('span', { class: 'verdict-tag good', text: 'No task did worse' }));
+    if (c.better.length) v.append(el('span', { class: 'verdict-tag good', text: plural(c.better.length, 'task') + ' did better' }));
+    box.append(v);
   }
-  const refValues = shared.map((t) => measure.get(t));
-  const runValues = shared.map((t) => measure.get(run.tasks.find((r) => r.id === t.id)));
+  const fails = failsOf[run.runId];
+  if (fails && fails.length) box.append(el('p', { class: 'hint', text: 'Trials that did not pass:' }), failList(run.runId, 'fails'));
+  else if (fails) box.append(el('p', { class: 'hint' }, 'Every trial passed. ', el('a', { href: runHref(run.runId), text: 'Open the run' }), ' for time, tokens and steps.'));
+  return box;
+}
 
-  if (asTable) {
-    plot.innerHTML = `<table class="tbl"><thead><tr><th>Task</th><th>Reference ${esc(ref.version)}</th><th>Run ${esc(runName)}</th></tr></thead><tbody>${shared.map((t, i) => `<tr><td>${esc(t.id)}</td><td>${fmt(refValues[i])}</td><td>${fmt(runValues[i])}</td></tr>`).join('')}</tbody></table>`;
-    return;
+// Two bars per task, this run above the reference, each labelled with its own value.
+// Success uses one scale from 0 to 100%; time, tokens and steps are drawn against the larger of the two values.
+function bars(m, s) {
+  const a = m.get(s.ref), b = m.get(s.run);
+  const wrap = el('div', { class: 'bars' });
+  if (a == null || b == null) { wrap.append(el('span', { class: 'hint', text: 'No value for this measure' })); return wrap; }
+  const max = m.key === 'success' ? 1 : (Math.max(a, b) || 1);
+  const row = (who, cls, v, side) => el('div', { class: 'brow', role: 'img', 'aria-label': who + ': ' + m.fmt(v) + (m.key === 'success' ? ', ' + side.passed + ' of ' + side.total + ' passed' : '') },
+    el('span', { class: 'blab', 'aria-hidden': 'true', text: who }),
+    el('span', { class: 'btrack', 'aria-hidden': 'true' }, el('i', { class: 'bfill ' + cls, style: 'width:' + Math.max(1.5, Math.min(100, v / max * 100)) + '%' })),
+    el('span', { class: 'bval ' + cls, 'aria-hidden': 'true' }, el('b', { text: m.fmt(v) }), m.key === 'success' ? ' ' + side.passed + ' of ' + side.total : ''));
+  wrap.append(row('This run', 'u', b, s.run), row('Reference', 'r', a, s.ref));
+  return wrap;
+}
+
+function delta(m, s) {
+  const a = m.get(s.ref), b = m.get(s.run);
+  if (a == null || b == null) return el('div', { class: 'delta' }, el('b', { class: 'same', text: '–' }));
+  if (m.key === 'success') {
+    const d = Math.round((b - a) * 100);
+    return el('div', { class: 'delta' }, el('b', { class: d < 0 ? 'worse' : d > 0 ? 'better' : 'same', text: d === 0 ? 'Same' : (d > 0 ? '+' : '−') + Math.abs(d) + ' points' }),
+      null);
   }
-
-  const W = Math.max(280, plot.clientWidth);
-  const H = W < 520 ? 280 : 320;
-  const L = 40;
-  const B = 34;
-  const Tp = 12;
-  const R = 8;
-  const ticks = measure.id === 'rate' ? [0, 25, 50, 75, 100] : niceTicks(Math.max(...refValues, ...runValues, 1));
-  const max = ticks[ticks.length - 1];
-  const y = (v) => Tp + (H - Tp - B) * (1 - v / max);
-  const step = (W - L - R) / shared.length;
-  const bw = Math.min(24, step * 0.2);
-  const bar = (x, v, color) => {
-    const h = y(0) - y(v);
-    const r = Math.min(4, h);
-    return `<path class="bar" fill="${color}" d="M${x},${y(0)} V${y(v) + r} a${r},${r} 0 0 1 ${r},${-r} H${x + bw - r} a${r},${r} 0 0 1 ${r},${r} V${y(0)} Z"/>`;
-  };
-  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${measure.name}, reference against run">`;
-  ticks.forEach((v) => {
-    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-  });
-  shared.forEach((t, i) => {
-    const cx = L + step * (i + 0.5);
-    const hit = Math.min(step, 160);
-    svg += `<g class="grp" tabindex="0" data-i="${i}" role="img" aria-label="${esc(t.id)}: reference ${fmt(refValues[i])}, run ${fmt(runValues[i])}">`;
-    svg += `<rect class="hit" x="${cx - hit / 2}" y="${Tp}" width="${hit}" height="${H - Tp - B}" fill="transparent"/>`;
-    svg += bar(cx - bw - 1, refValues[i], 'var(--ref)') + bar(cx + 1, runValues[i], 'var(--bar)');
-    svg += '</g>';
-    svg += `<text x="${cx}" y="${H - 12}" text-anchor="middle">${esc(t.id)}</text>`;
-  });
-  plot.innerHTML = `${svg}</svg>`;
-  plot.querySelectorAll('.grp').forEach((g) => {
-    const i = Number(g.dataset.i);
-    const place = (e) => {
-      const host = plot.getBoundingClientRect();
-      const b = g.getBoundingClientRect();
-      const x = e ? e.clientX - host.left : b.left - host.left + b.width / 2;
-      const yy = e ? e.clientY - host.top : Tp + 160;
-      showTip(plot, tip, shared[i].id, refValues[i], runValues[i], runName, x, yy);
-    };
-    g.addEventListener('pointermove', place);
-    g.addEventListener('focus', () => place(null));
-    g.addEventListener('pointerleave', () => tip.classList.remove('on'));
-    g.addEventListener('blur', () => tip.classList.remove('on'));
-  });
+  const r = a ? b / a - 1 : 0, p = Math.round(Math.abs(r) * 100);
+  if (p < 5) return el('div', { class: 'delta' }, el('b', { class: 'same', text: 'About the same' }));
+  return el('div', { class: 'delta' }, el('b', { class: 'same', text: p + '% ' + (r > 0 ? m.more : m.less) }));
 }
 
-function draw() {
-  drawReference();
-  drawPast();
-  markRuns();
-  const compare = document.getElementById('compare');
-  compare.hidden = !ref || runs.length === 0;
-  if (compare.hidden) return;
-  markMeasures();
-  drawChart();
+function comparison() {
+  const run = runs.find(r => r.runId === selected);
+  const c = compare(run);
+  if (!c || !c.shared.length) return document.createDocumentFragment();
+  const m = MEASURES.find(x => x.key === measure);
+  const sec = el('section', { class: 'section', 'aria-labelledby': 'h-cmp' });
+  sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-cmp', text: 'Task by task' }),
+    el('p', {}, 'Each task has two bars: this run, then the reference. Success: longer is better. Time, tokens and steps: shorter is better.')));
+  const ms = el('div', { class: 'measures', role: 'group', 'aria-label': 'Measure' });
+  for (const x of MEASURES) {
+    const b = el('button', { type: 'button', class: 'chip', 'data-m': x.key, 'aria-pressed': String(x.key === measure), text: x.label });
+    b.addEventListener('click', () => { measure = x.key; render('[data-m="' + x.key + '"]'); });
+    ms.append(b);
+  }
+  sec.append(el('div', { class: 'cmp-bar' }, ms, el('div', { class: 'legend' },
+    el('span', { class: 'key', style: '--c: var(--run)' }, el('i', { class: 'bar' }), 'This run: ' + runLabel(run)),
+    el('span', { class: 'key', style: '--c: var(--ref)' }, el('i', { class: 'bar' }), 'Reference ' + ref.version),
+    el('span', { text: m.hint }))));
+  const list = el('ul', { class: 'cmp' });
+  for (const s of c.shared)
+    list.append(el('li', {}, el('div', {}, el('p', { class: 't-q' }, el('a', { href: taskHref(s.id), text: question(s.id) })), el('span', { class: 't-id', text: s.id })),
+      bars(m, s), delta(m, s)));
+  sec.append(list);
+  if (c.onlyRun.length) sec.append(el('p', { class: 'only', text: 'Not compared, because the reference did not run it: ' + c.onlyRun.join(', ') + '.' }));
+  return sec;
 }
 
-document.getElementById('view').onclick = () => { asTable = !asTable; draw(); };
-buildRuns();
-buildMeasures();
-draw();
-addEventListener('resize', draw);
+function runCard(run, isRef) {
+  const [p, t] = totals(run);
+  const card = el('article', { class: 'run' + (isRef ? ' is-ref' : '') + (!isRef && run.runId === selected ? ' is-on' : '') });
+  card.append(el('div', { class: 'run-top' },
+    el('div', {}, el('h3', { class: 'run-v' }, el('a', { href: runHref(run.runId), text: runLabel(run) })),
+      el('span', { class: 'run-date', text: date(run.date, true) + (isRef ? '' : ', ' + ago(run.date)) + ' · run ' + run.runId })),
+    el('span', { class: 'run-score' }, String(p), el('small', { text: 'of ' + t + ' passed' }))));
+  card.append(el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: 'width:' + (t ? p / t * 100 : 0) + '%' })));
+  if (!isRef && ref) {
+    const c = compare(run), line = el('p', { class: 'run-vs' });
+    if (!c.shared.length) line.append('No task in common with the reference.');
+    else if (c.worse.length) line.append(el('span', { class: 'worse', text: plural(c.worse.length, 'task') + ' worse' }), ' than the reference: ' + c.worse.map(s => s.id).join(', '));
+    else line.append(el('span', { class: 'better', text: 'No task worse' }), ' than the reference' + (c.shared.length < ref.tasks.length ? ', on ' + plural(c.shared.length, 'shared task') : ''));
+    card.append(line);
+  }
+  const chips = el('div', { class: 'tasks', 'aria-label': 'Tasks in this run' });
+  for (const task of run.tasks) {
+    const miss = task.total - task.passed;
+    chips.append(el('a', { class: 'task', href: taskHref(task.id), title: question(task.id) + ': ' + task.passed + ' of ' + task.total + ' passed' },
+      task.id, miss ? el('span', { class: 'bad', 'aria-label': miss + ' did not pass', text: '✕' + miss }) : null));
+  }
+  card.append(chips);
+  const fl = failList(run.runId, 'run-fail', 4); if (fl) card.append(fl);
+  if (!isRef && ref) {
+    const on = run.runId === selected;
+    const b = el('button', { type: 'button', class: 'chip', 'data-sel': run.runId, 'aria-pressed': String(on), text: on ? 'Compared above' : 'Compare with the reference' });
+    b.addEventListener('click', () => { selected = run.runId; render('#h-answer'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    card.append(el('div', { class: 'run-actions' }, b));
+  }
+  return card;
+}
+
+function latest() {
+  const sec = el('section', { class: 'section', 'aria-labelledby': 'h-runs' });
+  sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-runs', text: 'Latest runs' }),
+    el('p', { text: runs.length ? plural(runs.length, 'run') + ', newest first. The site keeps the 10 most recent.' : '' })));
+  if (!runs.length) sec.append(el('div', { class: 'empty' }, el('b', { text: 'No run since the reference.' }), 'Start the “Harbor Benchmark” workflow in GitHub Actions to test a new CLI build. It appears here a few minutes after it ends.'));
+  else sec.append(el('div', { class: 'runs' }, runs.map(r => runCard(r, false))));
+  return sec;
+}
+
+function reference() {
+  const sec = el('section', { class: 'section', 'aria-labelledby': 'h-ref' });
+  sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-ref', text: 'Reference' }),
+    el('p', { text: 'The run made with the stable CLI. Every run is compared with it.' })));
+  if (!ref) sec.append(el('div', { class: 'empty' }, el('b', { text: 'No reference yet.' }), 'Run the workflow with every task ticked and “reference” checked. That run becomes the comparison base.'));
+  else sec.append(el('div', { class: 'runs' }, runCard(ref, true)));
+  if (former.length) {
+    const p = el('p', { class: 'former' }, plural(former.length, 'former reference') + ':');
+    for (const f of former) p.append(el('a', { href: 'evolution.html', text: 'CLI ' + f.version }));
+    p.append(' · ', el('a', { href: 'evolution.html', text: 'See how the versions compare →' }));
+    sec.append(p);
+  }
+  return sec;
+}
+
+function footer() {
+  return el('footer', {}, 'Each trial is one attempt by a coding agent, in a clean machine, at a task written the way a user would ask it. ',
+    el('a', { href: 'task.html', text: 'What each task tests' }), '.');
+}
+
+render();
+const ids = [...new Set([...runs.map(r => r.runId), ref && ref.runId].filter(Boolean))];
+Promise.all([
+  fetch('tasks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.schemaVersion === 2) for (const t of j.tasks || []) TASKS[t.id] = t; }).catch(() => {}),
+  ...ids.map(id => loadFails(id).then(f => { failsOf[id] = f; })),
+]).then(() => render());
+})();
 </script>
 </body>
 </html>

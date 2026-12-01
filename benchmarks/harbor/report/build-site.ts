@@ -33,6 +33,7 @@ interface RunFile {
     date: string;
     attempts: number;
     isReference: boolean;
+    plugin?: string | null;
   };
   trials: {
     id: string;

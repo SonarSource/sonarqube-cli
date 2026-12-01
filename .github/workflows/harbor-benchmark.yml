@@ -4,13 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       agent_plugin:
-        description: SonarQube agent plugin in the agent environment ("with and without" runs each task both ways)
+        description: SonarQube agent plugin in the agent environment
         type: choice
         default: without
         options:
           - without
           - with
-          - with and without
       task_integrate_happy:
         description: "Task: integrate--happy"
         type: boolean
