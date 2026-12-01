@@ -244,9 +244,9 @@ describe('agent plugin installation', () => {
     const result = await harness.run('integrate opencode --non-interactive');
     expect(result.exitCode).toBe(0);
     expect(invocations()).toEqual([
-      ['plugin', 'list', '--standalone'],
+      ['plugin', 'list'],
       ['plugin', 'add', 'github:SonarSource/sonarqube-agent-plugins#master'],
-      ['plugin', 'list', '--standalone'],
+      ['plugin', 'list'],
     ]);
   }, 30000);
 
@@ -256,7 +256,7 @@ describe('agent plugin installation', () => {
       stub('opencode', [{ stdout: output }]);
       const result = await harness.run('integrate opencode --non-interactive');
       expect(result.exitCode).toBe(0);
-      expect(invocations()).toEqual([['plugin', 'list', '--standalone']]);
+      expect(invocations()).toEqual([['plugin', 'list']]);
       expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
       expect(result.stdout).toContain(
         'opencode plugin add github:SonarSource/sonarqube-agent-plugins#master',
