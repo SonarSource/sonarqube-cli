@@ -74,24 +74,28 @@ function piStatus(output: string): PluginStatus {
   if (text.trim() === 'No packages installed.') return 'missing';
   if (!/^(User|Global|Project|Local) packages:/m.test(text)) return 'unknown';
   const userPackages = text.split(/^(?:Project|Local) packages:/m)[0];
-  return userPackages
-    .split('\n')
-    .some((line) =>
-      /^ {2}(?:git:github\.com\/|https:\/\/github\.com\/|git@github\.com:)SonarSource\/sonarqube-agent-plugins(?:\.git)?(?:@[^ ]+)?(?: \(filtered\))?$/.test(
-        line.trimEnd(),
-      ),
-    )
-    ? 'installed'
-    : 'missing';
+  const prefixes = ['git:github.com/', 'https://github.com/', 'git@github.com:'];
+  for (const line of userPackages.split('\n')) {
+    if (!line.startsWith('  ') || line.startsWith('    ')) continue;
+    const source = line.trim().replace(/ \(filtered\)$/, '');
+    const prefix = prefixes.find((candidate) => source.startsWith(candidate));
+    if (!prefix) continue;
+    const repository = source
+      .slice(prefix.length)
+      .replace(/@[^\s]+$/, '')
+      .replace(/\.git$/, '');
+    if (repository === REPOSITORY) return 'installed';
+  }
+  return 'missing';
 }
 
 function openCodeStatus(output: string): PluginStatus {
   const text = stripAnsi(output).trim();
   if (text === 'No plugins found') return 'missing';
-  const [header, ...lines] = text.split(/\r?\n/).map((line) => line.trim());
-  if (!/^ID\s+VERSION\s+SOURCE$/.test(header) || lines.length === 0) return 'unknown';
-  const rows = lines.map((line) => line.split(/\s+/));
-  if (rows.some((columns) => columns.length < 3)) return 'unknown';
+  const [header, ...lines] = text.split(/\r?\n/);
+  if (!/^ID\s+VERSION\s+SOURCE$/.test(header.trim()) || lines.length === 0) return 'unknown';
+  const rows = lines.map((line) => line.trim().split(/\s+/));
+  if (rows.some((row) => row.length < 3)) return 'unknown';
   return rows.some(([id]) => id === 'sonarqube') ? 'installed' : 'missing';
 }
 
