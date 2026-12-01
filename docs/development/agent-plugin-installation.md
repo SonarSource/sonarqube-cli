@@ -1,6 +1,6 @@
 # Plugin installation during agent integration
 
-`sonar integrate <agent>` keeps configuring MCP and hooks through the existing integration features. After that succeeds, it checks for the SonarQube plugin using the agent CLI and installs it if missing. The plugin remains owned by the agent: rerunning integration leaves existing installations, versions, and disabled states alone. Removing CLI features does not uninstall the plugin.
+`sonar integrate <agent>` keeps configuring MCP and hooks through the existing integration features. The SonarQube plugin is included in the “What will be installed” preview and recommended by default. Customize offers an “Install SonarQube plugin?” choice; declining it skips all plugin CLI calls. When selected, the feature checks for the plugin using the agent CLI and installs it if missing, before the completion summary. The plugin remains owned by the agent: rerunning integration leaves existing installations, versions, and disabled states alone. The action is not recorded as CLI-owned state, so removing or reconciling CLI features does not uninstall or reinstall the plugin. Failed plugin setup warns and is omitted from the successful installed list.
 
 | Agent | Installation command |
 | --- | --- |

@@ -18,8 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { homedir } from 'node:os';
-
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
 import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
@@ -70,7 +68,7 @@ describe('integrateCopilot', () => {
   beforeEach(() => {
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
-    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue();
+    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue(true);
     hasVortexEntitlementSpy = spyOn(
       VortexEntitlementClient.prototype,
       'hasVortexEntitlement',
@@ -110,6 +108,6 @@ describe('integrateCopilot', () => {
     await integrateCopilot({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
-    expect(ensureAgentPluginSpy).toHaveBeenCalledWith('copilot-cli', homedir(), fake);
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { TestHarness } from '../../harness';
 import { IS_WINDOWS } from '../../harness/platform.ts';
 import { installRecordingStub, type StubResponse } from '../../harness/recording-stub.ts';
+import { chooseCustomize } from './integrate-test-helpers.ts';
 
 const AGENTS = [
   {
@@ -122,12 +123,58 @@ describe('agent plugin installation', () => {
       const result = await harness.run(`integrate ${agent} --non-interactive`);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('SonarQube plugin installed.');
+      expect(result.stdout.indexOf('SonarQube plugin installed.')).toBeLessThan(
+        result.stdout.indexOf('Setup complete!'),
+      );
+      expect(result.stdout.slice(0, result.stdout.indexOf('Installing'))).toContain(
+        'SonarQube plugin',
+      );
+      expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).toContain(
+        'SonarQube plugin',
+      );
+      expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
       expect(invocations().slice(agent === 'codex' ? 2 : 1, -1)).toEqual(commands);
       expect(invocations().at(-1)).toEqual(invocations()[0]);
       const mcp = harness.userHome.file(agent === 'codex' ? '.codex/config.toml' : '.unused');
       if (agent === 'codex') {
         expect(mcp.asText().match(/\[mcp_servers\.sonarqube\]/g)).toHaveLength(1);
       }
+    }, 30000);
+
+    it(`${agent} lets Customize skip plugin installation without calling the agent`, async () => {
+      stub(binary, [{ stdout: installed }]);
+      const session = harness.runInteractive(`integrate ${agent}`);
+      await chooseCustomize(session);
+      await session.accept('Install secrets detection?');
+      await session.accept('Install MCP server?');
+      await session.waitText('Install SonarQube plugin?');
+      expect(invocations()).toEqual([]);
+      session.write('n');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(invocations()).toEqual([]);
+      expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).not.toContain(
+        'SonarQube plugin',
+      );
+      expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
+    }, 30000);
+
+    it(`${agent} installs the plugin when Customize accepts it`, async () => {
+      stub(binary, [
+        { stdout: empty },
+        ...(agent === 'codex' ? [{ stdout: '{"marketplaces":[]}' }] : []),
+        ...commands.map(() => ({})),
+        { stdout: installed },
+      ]);
+      const session = harness.runInteractive(`integrate ${agent}`);
+      await chooseCustomize(session);
+      await session.accept('Install secrets detection?');
+      await session.accept('Install MCP server?');
+      await session.accept('Install SonarQube plugin?');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('SonarQube plugin installed.');
+      expect(invocations().slice(agent === 'codex' ? 2 : 1, -1)).toEqual(commands);
     }, 30000);
 
     it(`${agent} leaves an existing plugin alone`, async () => {
@@ -196,6 +243,10 @@ describe('agent plugin installation', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Setup complete!');
       expect(result.stdout).not.toContain('SonarQube plugin installed.');
+      expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).not.toContain(
+        'SonarQube plugin',
+      );
+      expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
       expect(result.stderr).toContain('Install manually: claude plugin install');
     },
     30000,

@@ -28,6 +28,7 @@ import type {
 } from '@/core/framework/features';
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
 
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createCompletionAnalysisHookSubfeature } from '../_common/features/completion-analysis-hook-feature.ts';
 import {
   createContextAugmentationSubfeature,
@@ -118,6 +119,7 @@ export const codexIntegration: IntegrationDeclaration<CodexIntegrationOptions> =
       resolveConfigPath: resolveCodexMcpConfigPath,
       format: 'toml',
     }),
+    createAgentPluginFeature(CODEX_INTEGRATION_ID),
   ],
 };
 

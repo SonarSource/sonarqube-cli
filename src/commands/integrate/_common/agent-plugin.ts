@@ -167,19 +167,19 @@ export async function ensureAgentPlugin(
   integrationId: string,
   installRoot: string,
   console: Console,
-): Promise<void> {
+): Promise<boolean> {
   if (integrationId === 'cursor') {
     console.info('Install the SonarQube plugin in Cursor: /add-plugin sonarqube');
-    return;
+    return false;
   }
   if (integrationId === 'opencode') {
     console.info(
       'Install the SonarQube plugin using the instructions at https://github.com/SonarSource/sonarqube-agent-plugins#opencode',
     );
-    return;
+    return false;
   }
   const installer = INSTALLERS[integrationId];
-  if (!installer) return;
+  if (!installer) return false;
   const run = (args: string[], timeout: number) =>
     spawnProcessWithTimeout(
       installer.command,
@@ -204,21 +204,21 @@ export async function ensureAgentPlugin(
       warn(
         `Could not list plugins with ${installer.command}; update the agent CLI or check its authentication.`,
       );
-      return;
+      return false;
     }
     const status = installer.status(listed.stdout);
     if (status === 'installed') {
       console.info('SonarQube plugin is already installed.');
-      return;
+      return true;
     }
     if (status === 'unknown') {
       warn(`Could not recognize the plugin list from ${installer.command}.`);
-      return;
+      return false;
     }
     const commands = await resolveInstallCommands(integrationId, installer, run);
     if (!commands) {
       warn('Could not check the Codex plugin marketplaces.');
-      return;
+      return false;
     }
     console.info(`Installing the SonarQube plugin with ${installer.command}...`);
     for (const args of commands) {
@@ -227,20 +227,22 @@ export async function ensureAgentPlugin(
         warn(
           `${installer.command} could not complete installation without interaction; it may require confirmation, authentication, or an update.`,
         );
-        return;
+        return false;
       }
     }
     // Some installers exit successfully after a declined prompt.
     const verified = await run(installer.list, CHECK_TIMEOUT_MS);
     if (verified.exitCode !== 0 || installer.status(verified.stdout) !== 'installed') {
       warn('Installation could not be verified; the installer may require confirmation.');
-      return;
+      return false;
     }
     console.discreetSuccess(
       'SonarQube plugin installed. Restart your agent session to load its skills.',
     );
+    return true;
   } catch (error) {
     reportPluginError(error, installer.command, warn);
+    return false;
   }
 }
 

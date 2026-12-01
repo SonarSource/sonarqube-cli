@@ -28,6 +28,7 @@ import type {
 } from '@/core/framework/features';
 import { wholeFile } from '@/core/framework/features';
 
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationExtensionSubfeature } from '../_common/features/context-augmentation-feature.ts';
 import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
@@ -115,6 +116,7 @@ export const piIntegration: IntegrationDeclaration<IntegrateAgentOptions> = {
       createCagExtensionSubfeature(),
     ]),
     createMcpServerFeature<IntegrateAgentOptions>({ resolveConfigPath: resolvePiMcpConfigPath }),
+    createAgentPluginFeature(PI_INTEGRATION_ID),
   ],
 };
 

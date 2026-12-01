@@ -92,7 +92,9 @@ export async function finalizeAgentInstall<TOptions extends IntegrateAgentOption
       });
     },
   });
-  await ensureAgentPlugin(params.integrationId, installRoot, params.ctx.console);
+  if (params.integrationId === 'cursor' || params.integrationId === 'opencode') {
+    await ensureAgentPlugin(params.integrationId, installRoot, params.ctx.console);
+  }
   await warnIfMcpRuntimeUnavailable(
     params.ctx.console,
     params.integrationId,
