@@ -37,6 +37,7 @@ import { EnvironmentBuilder } from './environment-builder.js';
 import { FakeBinariesServer, FakeBinariesServerBuilder } from './fake-binaries-server.js';
 import { FakeGitHubServer, FakeGitHubServerBuilder } from './fake-github-server.js';
 import { FakeGitLabServer, FakeGitLabServerBuilder } from './fake-gitlab-server.js';
+import { cursorPluginBundle, FakePluginBundleServer } from './fake-plugin-bundle-server.ts';
 import { FakeSonarQubeServer, FakeSonarQubeServerBuilder } from './fake-sonarqube-server.js';
 import { FakeUpdateScriptServer } from './fake-update-script-server.js';
 import { File } from './file';
@@ -74,6 +75,14 @@ function getAgentCliStubDir(): string {
   });
   agentCliStubDir = binDir;
   return binDir;
+}
+
+let defaultPluginBundleServer: FakePluginBundleServer | undefined;
+
+/** Shared bundle server so Cursor integration installs a plugin without reaching GitHub. */
+function defaultPluginBundleUrl(): string {
+  defaultPluginBundleServer ??= FakePluginBundleServer.start(cursorPluginBundle('1.0.0'));
+  return defaultPluginBundleServer.url();
 }
 
 export class TestHarness {
@@ -371,6 +380,8 @@ export class TestHarness {
       : {};
 
     const composed: Record<string, string> = {
+      // Cursor integration downloads the plugin bundle; tests must never reach GitHub.
+      SONARQUBE_CLI_AGENT_PLUGINS_BUNDLE_URL: defaultPluginBundleUrl(),
       ...this.systemEnvVars,
       ...builderExtraEnv,
       ...fakeBinariesEnv,

@@ -188,6 +188,14 @@ export const SONAR_CONTEXT_AUGMENTATION_DIST_PREFIX = 'Distribution/sonar-contex
 export const CLI_STABLE_VERSION_PATH = 'Distribution/sonarqube-cli/stable.version';
 export const UPDATE_SCRIPT_BASE_URL =
   'https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts';
+/**
+ * Plugin bundle attached to the latest sonarqube-agent-plugins GitHub release. Releases are
+ * immutable, so the CLI does not pin a version. Override via SONARQUBE_CLI_AGENT_PLUGINS_BUNDLE_URL
+ * for test environments.
+ */
+export const AGENT_PLUGINS_BUNDLE_URL =
+  process.env.SONARQUBE_CLI_AGENT_PLUGINS_BUNDLE_URL ??
+  'https://github.com/SonarSource/sonarqube-agent-plugins/releases/latest/download/sonarqube-agent-plugins.tar.gz';
 
 // ---------------------------------------------------------------------------
 // SonarQube Cloud

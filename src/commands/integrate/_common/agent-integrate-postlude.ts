@@ -29,7 +29,6 @@ import { installIntegration } from '@/core/framework/features';
 
 import { supportedIntegrations } from '../index.ts';
 import { resolveIntegrateInstallTarget } from './agent-integrate-prelude.ts';
-import { ensureAgentPlugin } from './agent-plugin.ts';
 import { buildRecordedIntegrationAttrs } from './context-augmentation.ts';
 import { recordIntegrationConfigured } from './integrate-telemetry.ts';
 import { warnIfMcpRuntimeUnavailable } from './mcp-runtime-warning.ts';
@@ -92,9 +91,6 @@ export async function finalizeAgentInstall<TOptions extends IntegrateAgentOption
       });
     },
   });
-  if (params.integrationId === 'cursor') {
-    await ensureAgentPlugin(params.integrationId, installRoot, params.ctx.console);
-  }
   await warnIfMcpRuntimeUnavailable(
     params.ctx.console,
     params.integrationId,

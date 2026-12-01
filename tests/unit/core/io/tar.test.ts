@@ -22,7 +22,14 @@ import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'bun:test';
 
-import { extractFileFromTar, extractFileFromTarGz, TAR_BLOCK_SIZE } from '@/core/io/tar.ts';
+import {
+  extractFileFromTar,
+  extractFileFromTarGz,
+  readTarGzTree,
+  readTarTree,
+  TAR_BLOCK_SIZE,
+  UnsafeTarArchiveError,
+} from '@/core/io/tar.ts';
 
 const NAME_LEN = 100;
 const MODE_OFFSET = 100;
@@ -42,13 +49,13 @@ const FILL_BYTE = 0xab;
  * Build a minimal valid USTAR file entry: 1 header block + N data blocks.
  * Returns the concatenated buffer (header + data, padded to 512-byte multiples).
  */
-function buildTarEntry(name: string, content: Buffer, prefix?: string): Buffer {
+function buildTarEntry(name: string, content: Buffer, prefix?: string, typeflag = '0'): Buffer {
   const header = Buffer.alloc(TAR_BLOCK_SIZE);
   header.write(name, 0, Math.min(name.length, NAME_LEN), 'utf-8');
   header.write('0000644\0', MODE_OFFSET, 'utf-8'); // file mode
   const sizeOctal = content.length.toString(8).padStart(SIZE_OCTAL_LEN, '0') + '\0';
   header.write(sizeOctal, SIZE_OFFSET, 'utf-8');
-  header.write('0', TYPEFLAG_OFFSET, 'utf-8'); // regular file
+  header.write(typeflag, TYPEFLAG_OFFSET, 'utf-8');
   if (prefix) {
     header.write(prefix, PREFIX_OFFSET, Math.min(prefix.length, PREFIX_LEN), 'utf-8');
   }
@@ -66,9 +73,9 @@ function buildTarEntry(name: string, content: Buffer, prefix?: string): Buffer {
 }
 
 function buildTarArchive(
-  entries: Array<{ name: string; content: Buffer; prefix?: string }>,
+  entries: Array<{ name: string; content: Buffer; prefix?: string; typeflag?: string }>,
 ): Buffer {
-  const blocks = entries.map((e) => buildTarEntry(e.name, e.content, e.prefix));
+  const blocks = entries.map((e) => buildTarEntry(e.name, e.content, e.prefix, e.typeflag));
   const eof = Buffer.alloc(TAR_BLOCK_SIZE * 2); // two empty blocks per spec
   return Buffer.concat([...blocks, eof]);
 }
@@ -159,5 +166,108 @@ describe('tar.extractFileFromTarGz', () => {
     const bytes = extractFileFromTarGz(gz, 'sonar-context-augmentation.exe');
     expect(bytes).not.toBeNull();
     expect(bytes!.toString('utf-8')).toBe('windows-binary');
+  });
+});
+
+const TREE_MAX_ENTRIES = 10;
+const DIRECTORY = '5';
+const SYMLINK = '2';
+const HARD_LINK = '1';
+const GNU_LONG_NAME = 'L';
+const PAX_HEADER = 'x';
+const CORRUPT_BYTE_OFFSET = 10;
+
+describe('tar.readTarTree', () => {
+  it('returns files and directories in archive order with normalized paths', () => {
+    const tar = buildTarArchive([
+      { name: 'skills/', content: Buffer.alloc(0), typeflag: DIRECTORY },
+      { name: 'skills/a/SKILL.md', content: Buffer.from('skill', 'utf-8') },
+      { name: 'plugin.json', content: Buffer.from('{}', 'utf-8'), prefix: '.cursor-plugin' },
+    ]);
+    expect(
+      readTarTree(tar, TREE_MAX_ENTRIES).map(({ path, type, data }) => ({
+        path,
+        type,
+        data: data.toString('utf-8'),
+      })),
+    ).toEqual([
+      { path: 'skills', type: 'directory', data: '' },
+      { path: 'skills/a/SKILL.md', type: 'file', data: 'skill' },
+      { path: '.cursor-plugin/plugin.json', type: 'file', data: '{}' },
+    ]);
+  });
+
+  it.each([
+    ['symbolic link', { name: 'link', typeflag: SYMLINK }],
+    ['hard link', { name: 'link', typeflag: HARD_LINK }],
+    ['GNU long name', { name: '././@LongLink', typeflag: GNU_LONG_NAME }],
+    ['pax header', { name: 'pax', typeflag: PAX_HEADER }],
+    ['parent traversal', { name: '../escape' }],
+    ['nested traversal', { name: 'skills/../../escape' }],
+    ['absolute path', { name: '/etc/passwd' }],
+    ['backslash path', { name: String.raw`skills\evil` }],
+    ['drive path', { name: 'C:evil' }],
+    ['empty segment', { name: 'skills//evil' }],
+    ['dot segment', { name: './evil' }],
+  ])('rejects a %s', (_label, entry) => {
+    const tar = buildTarArchive([{ content: Buffer.from('x', 'utf-8'), ...entry }]);
+    expect(() => readTarTree(tar, TREE_MAX_ENTRIES)).toThrow(UnsafeTarArchiveError);
+  });
+
+  it('rejects duplicate entries', () => {
+    const tar = buildTarArchive([
+      { name: 'a', content: Buffer.from('1', 'utf-8') },
+      { name: 'a', content: Buffer.from('2', 'utf-8') },
+    ]);
+    expect(() => readTarTree(tar, TREE_MAX_ENTRIES)).toThrow('repeats entry a');
+  });
+
+  it('rejects more entries than the limit', () => {
+    const tar = buildTarArchive([
+      { name: 'a', content: Buffer.alloc(0) },
+      { name: 'b', content: Buffer.alloc(0) },
+    ]);
+    expect(() => readTarTree(tar, 1)).toThrow('too many entries');
+  });
+
+  it('rejects a header whose checksum does not match', () => {
+    const tar = buildTarArchive([{ name: 'a', content: Buffer.from('1', 'utf-8') }]);
+    tar[CORRUPT_BYTE_OFFSET] = 'z'.charCodeAt(0);
+    expect(() => readTarTree(tar, TREE_MAX_ENTRIES)).toThrow('corrupt');
+  });
+
+  it('rejects an archive without its end-of-archive blocks', () => {
+    const entry = buildTarEntry('a', Buffer.from('1', 'utf-8'));
+    expect(() => readTarTree(entry, TREE_MAX_ENTRIES)).toThrow('truncated');
+  });
+});
+
+describe('tar.readTarGzTree', () => {
+  it('reads a gzipped archive', () => {
+    const tar = buildTarArchive([{ name: 'a', content: Buffer.from('1', 'utf-8') }]);
+    const entries = readTarGzTree(gzipSync(tar), {
+      maxArchiveBytes: tar.length,
+      maxEntries: TREE_MAX_ENTRIES,
+    });
+    expect(entries.map((entry) => entry.path)).toEqual(['a']);
+  });
+
+  it('rejects an archive that expands beyond the size limit', () => {
+    const tar = buildTarArchive([{ name: 'a', content: Buffer.alloc(TAR_BLOCK_SIZE * 4) }]);
+    expect(() =>
+      readTarGzTree(gzipSync(tar), {
+        maxArchiveBytes: TAR_BLOCK_SIZE,
+        maxEntries: TREE_MAX_ENTRIES,
+      }),
+    ).toThrow(UnsafeTarArchiveError);
+  });
+
+  it('rejects data that is not gzip', () => {
+    expect(() =>
+      readTarGzTree(Buffer.from('not gzip', 'utf-8'), {
+        maxArchiveBytes: TAR_BLOCK_SIZE,
+        maxEntries: TREE_MAX_ENTRIES,
+      }),
+    ).toThrow(UnsafeTarArchiveError);
   });
 });

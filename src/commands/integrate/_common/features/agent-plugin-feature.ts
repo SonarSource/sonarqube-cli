@@ -34,6 +34,11 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
 ): FeatureDeclaration<TOptions> {
   const agent =
     { 'claude-code': 'claude', 'copilot-cli': 'copilot' }[integrationId] ?? integrationId;
+  // Cursor's plugin is downloaded by the CLI rather than installed through an agent CLI.
+  const check =
+    integrationId === 'cursor'
+      ? `→ Check your network access, then re-run: sonar integrate ${agent}`
+      : `→ Check the agent CLI, then re-run: sonar integrate ${agent}`;
   return {
     id: AGENT_PLUGIN_FEATURE_ID,
     displayName: 'SonarQube plugin',
@@ -43,7 +48,7 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     postFailureExample: {
       title: 'Plugin setup remaining',
       lines: [
-        `→ Check the agent CLI, then re-run: sonar integrate ${agent}`,
+        check,
         '→ Or install the plugin manually:',
         ...agentPluginManualInstructions(integrationId).slice(1),
       ],
@@ -62,7 +67,7 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
               typeof result === 'string' ? result : 'Plugin installation was not completed.';
             const retry = reason.includes('command not found on PATH')
               ? `→ Add the ${agent} CLI to your PATH, then re-run: sonar integrate ${agent}`
-              : `→ Check the agent CLI, then re-run: sonar integrate ${agent}`;
+              : check;
             return {
               reason,
               instructions: [

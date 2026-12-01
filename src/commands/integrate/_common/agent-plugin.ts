@@ -28,6 +28,7 @@ import { antigravityPluginInstaller } from '../antigravity/plugin-installer.ts';
 import { claudePluginInstaller } from '../claude/plugin-installer.ts';
 import { codexPluginInstaller } from '../codex/plugin-installer.ts';
 import { copilotPluginInstaller } from '../copilot/plugin-installer.ts';
+import { ensureCursorPlugin, inspectCursorPlugin } from '../cursor/plugin-installer.ts';
 import { devinPluginInstaller } from '../devin/plugin-installer.ts';
 import { openCodePluginInstaller } from '../opencode/plugin-installer.ts';
 import { piPluginInstaller } from '../pi/plugin-installer.ts';
@@ -113,6 +114,7 @@ export async function inspectAgentPlugin(
   integrationId: string,
   targetRoot: string,
 ): Promise<(() => Promise<void>) | null | string | undefined> {
+  if (integrationId === 'cursor') return inspectCursorPlugin(targetRoot);
   const target = await inspectRemoval(integrationId, targetRoot, true);
   if (!target || typeof target === 'string') return target;
   return async () => {
@@ -188,10 +190,7 @@ export async function ensureAgentPlugin(
   installRoot: string,
   console: Console,
 ): Promise<boolean | string> {
-  if (integrationId === 'cursor') {
-    console.note(agentPluginManualInstructions(integrationId), 'Plugin setup remaining');
-    return false;
-  }
+  if (integrationId === 'cursor') return ensureCursorPlugin(installRoot, console);
   const installer = INSTALLERS[integrationId];
   if (!installer) return false;
   const run = (args: string[], timeout: number) =>

@@ -526,6 +526,7 @@ describe('integrate cursor', () => {
           await session.accept('Install secrets detection?');
           await session.accept('Install Vortex?');
           await session.accept('Install MCP server?');
+          await session.accept('Install SonarQube plugin?');
           result = await session.waitFinish();
         } else {
           result = await harness.run('integrate cursor --non-interactive', { extraEnv: runEnv });
