@@ -25,6 +25,7 @@ import { shellQuote } from '@/core/host/shell-quote';
 
 import { SONAR_SECRETS_MARKER } from '../_common/hooks.ts';
 
+export const COPILOT_PROMPT_SECRETS_MARKER = 'sonar-prompt-secrets';
 export const SCRIPT_REL_DIR = join(SONAR_SECRETS_MARKER, 'build-scripts');
 export const SCRIPT_BASENAME = 'pretool-secrets';
 export const HOOKS_JSON = 'hooks.json';

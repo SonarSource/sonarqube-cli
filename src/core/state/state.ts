@@ -422,6 +422,8 @@ export interface InstalledIntegration {
 export interface IntegrationsState {
   /** Installed declarative integrations */
   installed: InstalledIntegration[];
+  /** Agent setups skipped during onboarding. */
+  onboarding?: Record<string, { status: 'skipped' }>;
 }
 
 /**
