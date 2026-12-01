@@ -147,7 +147,11 @@ describe('generic integration installer', () => {
     const remaining = fake.calls.findIndex(
       (call) => call.method === 'note' && call.args[1] === 'Setup remaining',
     );
-    expect(remaining).toBeGreaterThan(fake.calls.findIndex((call) => call.method === 'outro'));
+    expect(fake.calls.some((call) => call.method === 'outro')).toBe(false);
+    expect(hasUiCall('text', 'Setup incomplete: some features could not be installed.')).toBe(true);
+    expect(remaining).toBeGreaterThan(
+      fake.calls.findIndex((call) => call.method === 'phase' && call.args[0] === 'Installed'),
+    );
     expect(fake.calls[remaining]?.args[0]).toBe('manual install command');
   });
 

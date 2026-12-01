@@ -124,6 +124,7 @@ export async function installIntegration<TOptions>({
   console.text('');
 
   const failureExamples: PostInstallExample[] = [];
+  let featureSkipped = false;
   try {
     const installedFeatures = await integrationInstaller.applyAndRecordFeatures(
       state,
@@ -149,6 +150,7 @@ export async function installIntegration<TOptions>({
         executionMode: 'install',
         console,
         onFeatureSkipped: ({ feature }) => {
+          featureSkipped = true;
           if (feature.postFailureExample) failureExamples.push(feature.postFailureExample);
         },
       },
@@ -174,6 +176,7 @@ export async function installIntegration<TOptions>({
       removedFeatures,
       console,
       failureExamples,
+      featureSkipped,
     );
 
     // Publish the project for command-executed telemetry. Project scope only:
