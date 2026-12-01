@@ -42,7 +42,10 @@ async function listAgentPlugins(
 ): Promise<SpawnResult> {
   const local = await run([...installer.list, '--marketplace', 'sonar'], CHECK_TIMEOUT_MS);
   if (local.exitCode === 0 && installedPluginListed(installer, local.stdout)) return local;
-  const listed = await run(installer.list, CODEX_REMOTE_CHECK_TIMEOUT_MS);
+  const listed = await run(
+    [...installer.list, '--marketplace', 'openai-curated-remote'],
+    CODEX_REMOTE_CHECK_TIMEOUT_MS,
+  );
   if (
     listed.stderr.includes('failed to list remote marketplace plugins') &&
     !installedPluginListed(installer, listed.stdout)

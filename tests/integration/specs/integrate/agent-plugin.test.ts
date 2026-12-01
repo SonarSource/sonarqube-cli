@@ -335,7 +335,7 @@ describe('agent plugin installation', () => {
     expect(result.stderr).not.toContain('timed out');
     expect(invocations()).toEqual([
       ['plugin', 'list', '--json', '--marketplace', 'sonar'],
-      ['plugin', 'list', '--json'],
+      ['plugin', 'list', '--json', '--marketplace', 'openai-curated-remote'],
     ]);
   }, 30000);
 
