@@ -62,7 +62,10 @@ function getAgentCliStubDir(): string {
   for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi', 'opencode']) {
     installRecordingStub(
       join(binDir, IS_WINDOWS ? `${command}.exe` : command),
-      { invocationsFile: join(binDir, `${command}-invocations.jsonl`), fallback: { exitCode: 1 } },
+      {
+        invocationsFile: join(binDir, `${command}-invocations.jsonl`),
+        agent: command,
+      },
       { linkBinary: true },
     );
   }

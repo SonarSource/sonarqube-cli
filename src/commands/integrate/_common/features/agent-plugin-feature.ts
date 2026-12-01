@@ -20,7 +20,11 @@
 
 import type { FeatureDeclaration } from '@/core/framework/features';
 
-import { agentPluginManualInstructions, ensureAgentPlugin } from '../agent-plugin.ts';
+import {
+  agentPluginManualInstructions,
+  ensureAgentPlugin,
+  inspectAgentPlugin,
+} from '../agent-plugin.ts';
 import type { IntegrateAgentOptions } from '../types.ts';
 
 export const AGENT_PLUGIN_FEATURE_ID = 'agent-plugin';
@@ -33,6 +37,7 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     displayName: 'SonarQube plugin',
     previewDescription: 'Adds SonarQube skills to your agent.',
     recordInstallation: false,
+    inspectInstalled: (targetRoot) => inspectAgentPlugin(integrationId, targetRoot),
     postFailureExample: {
       title: 'Plugin setup remaining',
       lines: [

@@ -282,7 +282,11 @@ export class IntegrationInstaller {
       const context = this.contextForApplication(state, application, 'install', options.console);
 
       options.callbacks?.onFeatureRemoveStart?.(feature);
-      await this.removeFeature(context, feature, options.callbacks ?? {});
+      if (application.removeExternal) {
+        await application.removeExternal();
+      } else {
+        await this.removeFeature(context, feature, options.callbacks ?? {});
+      }
 
       removeInstalledFeature(state, context, integration, feature);
 

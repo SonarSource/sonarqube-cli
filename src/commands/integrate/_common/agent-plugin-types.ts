@@ -33,6 +33,7 @@ export interface PluginInstaller {
   listPlugins?: (run: RunAgentCommand) => Promise<SpawnResult>;
   resolveInstallCommands?: (run: RunAgentCommand) => Promise<string[][] | undefined>;
   listFromWorkspace?: boolean;
+  removalArgs: (output: string) => string[] | undefined;
 }
 
 export function jsonPluginStatus(output: string, key: string, claude = false): PluginStatus {
@@ -55,4 +56,24 @@ export function jsonPluginStatus(output: string, key: string, claude = false): P
   )
     ? 'installed'
     : 'missing';
+}
+
+/** Match one exact installed JSON entry; ambiguous lists must not be modified. */
+export function singlePluginEntry(
+  output: string,
+  key: string,
+  nested = false,
+): Record<string, unknown> | undefined {
+  const parsed: unknown = JSON.parse(output);
+  const entries: unknown =
+    nested && parsed && typeof parsed === 'object' && 'installed' in parsed
+      ? parsed.installed
+      : parsed;
+  if (!Array.isArray(entries)) return undefined;
+  const matches = entries.filter((entry: unknown): entry is Record<string, unknown> => {
+    if (!entry || typeof entry !== 'object') return false;
+    const value = (entry as Record<string, unknown>)[key];
+    return typeof value === 'string' && value.split('@')[0] === 'sonarqube';
+  });
+  return matches.length === 1 ? matches[0] : undefined;
 }

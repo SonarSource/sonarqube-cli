@@ -23,7 +23,17 @@ import {
   PLUGIN_REPOSITORY,
   type PluginInstaller,
 } from '../_common/agent-plugin-types.ts';
+import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
+
 export const copilotPluginInstaller: PluginInstaller = {
+  removalArgs: (output) => {
+    const entry = singlePluginEntry(output, 'name');
+    if (entry?.source !== 'installed' || typeof entry.marketplace !== 'string') return undefined;
+    const selector = entry.marketplace ? `sonarqube@${entry.marketplace}` : 'sonarqube';
+    return /^sonarqube(?:@[a-zA-Z0-9._-]+)?$/.test(selector)
+      ? ['plugin', 'uninstall', selector]
+      : undefined;
+  },
   command: 'copilot',
   list: ['plugin', 'list', '--json'],
   install: [['plugin', 'install', PLUGIN_REPOSITORY]],

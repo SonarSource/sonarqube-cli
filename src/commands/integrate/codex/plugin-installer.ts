@@ -28,6 +28,7 @@ import {
   type PluginStatus,
   type RunAgentCommand,
 } from '../_common/agent-plugin-types.ts';
+import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
 
 // Codex can wait up to 60 seconds for its remote installed-plugin catalog.
 const CODEX_REMOTE_CHECK_TIMEOUT_MS = 75_000;
@@ -81,6 +82,16 @@ async function resolveInstallCommands(
 }
 
 const installer: PluginInstaller = {
+  removalArgs: (output) => {
+    const entry = singlePluginEntry(output, 'pluginId', true);
+    if (
+      !entry ||
+      typeof entry.pluginId !== 'string' ||
+      !/^sonarqube@[a-zA-Z0-9._-]+$/.test(entry.pluginId)
+    )
+      return undefined;
+    return ['plugin', 'remove', entry.pluginId];
+  },
   command: 'codex',
   list: ['plugin', 'list', '--json'],
   install: [

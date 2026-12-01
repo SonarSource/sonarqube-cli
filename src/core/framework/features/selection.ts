@@ -128,9 +128,22 @@ export async function customizeFeatureSelection<TOptions>(
   const toRemove = [...recommended.toRemove];
   const declined = [...recommended.declined];
 
-  for (const application of recommended.toInstall) {
+  for (let application of recommended.toInstall) {
     const { feature } = application;
-    const action = await resolveAvailableFeatureAction(feature, application.installed, console);
+    let installed = application.installed;
+    if (feature.inspectInstalled) {
+      const inspected = await feature.inspectInstalled(application.targetRoot);
+      if (inspected === undefined) {
+        console.warn(
+          `Could not check whether ${feature.displayName} is installed; leaving it unchanged.`,
+        );
+        declined.push(feature.id);
+        continue;
+      }
+      installed = inspected !== null;
+      if (inspected) application = { ...application, removeExternal: inspected };
+    }
+    const action = await resolveAvailableFeatureAction(feature, installed, console);
     if (action === 'install') {
       toInstall.push(await customizeSubfeatureSelection(application, declined, console));
     } else if (action === 'uninstall') {

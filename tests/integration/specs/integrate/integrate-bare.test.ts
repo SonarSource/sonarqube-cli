@@ -23,7 +23,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { hookScriptName, TestHarness } from '../../harness';
-import { chooseCustomize } from './integrate-test-helpers';
+import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 import { findInstalledFeature } from './state-helpers';
 
 describe('integrate (bare command)', () => {
@@ -102,7 +102,7 @@ describe('integrate (bare command)', () => {
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
-      await session.decline('Install SonarQube plugin?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
       const output = result.stdout + result.stderr;
 

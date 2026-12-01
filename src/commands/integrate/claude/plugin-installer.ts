@@ -19,7 +19,19 @@
  */
 
 import { jsonPluginStatus, type PluginInstaller } from '../_common/agent-plugin-types.ts';
+import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
+
 export const claudePluginInstaller: PluginInstaller = {
+  removalArgs: (output) => {
+    const entry = singlePluginEntry(output, 'id');
+    if (
+      entry?.scope !== 'user' ||
+      typeof entry.id !== 'string' ||
+      !/^sonarqube@[a-zA-Z0-9._-]+$/.test(entry.id)
+    )
+      return undefined;
+    return ['plugin', 'uninstall', entry.id, '--scope', 'user'];
+  },
   command: 'claude',
   list: ['plugin', 'list', '--json'],
   install: [['plugin', 'install', 'sonarqube@claude-plugins-official', '--scope', 'user']],

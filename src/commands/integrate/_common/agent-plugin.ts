@@ -18,6 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { homedir } from 'node:os';
+
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
 import type { Console } from '@/core/ui/console.ts';
 
@@ -50,6 +53,96 @@ export function agentPluginManualInstructions(integrationId: string): string[] {
         ...installer.install.map((args) => `${installer.command} ${args.join(' ')}`),
       ]
     : [];
+}
+
+type RemovalTarget = { command: string; args: string[] };
+
+function removalTarget(integrationId: string, output: string): RemovalTarget | null | undefined {
+  const installer = INSTALLERS[integrationId];
+  if (!installer) return undefined;
+  const status = installer.status(output);
+  if (status === 'missing') return null;
+  if (status !== 'installed') return undefined;
+  const args = installer.removalArgs(output);
+  return args ? { command: installer.command, args } : undefined;
+}
+
+async function inspectRemoval(
+  integrationId: string,
+  _targetRoot: string,
+): Promise<RemovalTarget | null | undefined> {
+  const installer = INSTALLERS[integrationId];
+  if (!installer) return undefined;
+  try {
+    const result = await spawnProcessWithTimeout(
+      installer.command,
+      installer.list,
+      {
+        cwd: installer.listFromWorkspace ? process.cwd() : homedir(),
+        stdin: 'ignore',
+        killProcessTree: true,
+        env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+      },
+      integrationId === 'codex' ? 75_000 : CHECK_TIMEOUT_MS,
+      'Plugin list timed out',
+    );
+    if (
+      result.exitCode !== 0 ||
+      (integrationId === 'codex' &&
+        result.stderr.includes('failed to list remote marketplace plugins'))
+    )
+      return undefined;
+    return removalTarget(integrationId, result.stdout);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function inspectAgentPlugin(
+  integrationId: string,
+  targetRoot: string,
+): Promise<(() => Promise<void>) | null | undefined> {
+  const target = await inspectRemoval(integrationId, targetRoot);
+  if (!target) return target;
+  return async () => {
+    const current = await inspectRemoval(integrationId, targetRoot);
+    if (
+      current?.command !== target.command ||
+      JSON.stringify(current.args) !== JSON.stringify(target.args)
+    ) {
+      throw new CommandFailedError(
+        'The installed SonarQube plugin changed or could not be identified. Check the agent’s plugin manager.',
+      );
+    }
+    try {
+      const result = await spawnProcessWithTimeout(
+        target.command,
+        target.args,
+        {
+          cwd: homedir(),
+          stdin: 'ignore',
+          killProcessTree: true,
+          env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+        },
+        INSTALL_TIMEOUT_MS,
+        'Plugin removal timed out',
+      );
+      if (result.exitCode !== 0)
+        throw new CommandFailedError(
+          `Could not remove the SonarQube plugin with ${target.command}. Remove it using the agent’s plugin manager.`,
+        );
+      const verified = await inspectRemoval(integrationId, targetRoot);
+      if (verified !== null)
+        throw new CommandFailedError(
+          'Plugin removal could not be verified. Check the agent’s plugin manager.',
+        );
+    } catch (error) {
+      if (error instanceof CommandFailedError) throw error;
+      throw new CommandFailedError(
+        'Could not remove the SonarQube plugin. Check the agent’s plugin manager.',
+      );
+    }
+  };
 }
 
 /** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */
