@@ -18,7 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { FeatureDeclaration } from '@/core/framework/features';
 
 import { agentPluginManualInstructions, ensureAgentPlugin } from '../agent-plugin.ts';
@@ -34,7 +33,6 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     displayName: 'SonarQube plugin',
     previewDescription: 'Adds SonarQube skills to your agent.',
     recordInstallation: false,
-    failureMode: 'skip',
     postFailureExample: {
       title: 'Plugin setup remaining',
       lines: agentPluginManualInstructions(integrationId),
@@ -44,8 +42,9 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
         id: 'install-agent-plugin',
         apply: async (context) => {
           if (!(await ensureAgentPlugin(integrationId, context.targetRoot, context.console))) {
-            throw new CommandFailedError('SonarQube plugin setup was skipped.');
+            return false;
           }
+          return undefined;
         },
       },
     ],

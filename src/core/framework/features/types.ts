@@ -138,8 +138,6 @@ export interface FeatureDeclaration<TOptions = Record<string, unknown>> {
   required?: boolean;
   /** False for one-off actions owned externally, which must not be removed or reconciled by the CLI. */
   recordInstallation?: boolean;
-  /** Continue when the feature has already reported its failure. */
-  failureMode?: 'skip';
   targetRoot?: FeatureTargetRoot<TOptions>;
   scope?: FeatureScope<TOptions>;
   dependencies?: DependencyDeclaration[];
@@ -203,7 +201,8 @@ export interface FeatureOperation {
   displayName?: string;
   version?: string;
   shouldApply?: (context: IntegrationContext) => MaybePromise<boolean>;
-  apply: (context: IntegrationContext) => MaybePromise<void>;
+  /** Return false after reporting an expected failure to skip recording this feature. */
+  apply: (context: IntegrationContext) => MaybePromise<void> | Promise<false | undefined> | false;
   undo?: (context: IntegrationContext) => MaybePromise<void>;
 }
 
