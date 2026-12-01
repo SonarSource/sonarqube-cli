@@ -49,7 +49,7 @@ export interface BindableRoot {
 
 /**
  * The repository slug the new roots can be bound through, or null when they cannot be: binding
- * needs SonarQube Cloud and a GitHub or Azure DevOps remote.
+ * needs SonarQube Cloud and a GitHub, Azure DevOps, or GitLab.com remote.
  */
 function bindableSlug(remote: string | undefined, { auth }: DetectDeps): string | null {
   if (!remote || auth.connectionType !== 'cloud') {
@@ -100,7 +100,7 @@ export async function bindNewRoots(
     return required
       ? allFailed(
           roots,
-          '--bind is unavailable: it needs SonarQube Cloud and a GitHub or Azure DevOps git remote. Nothing was created.',
+          '--bind is unavailable: it needs SonarQube Cloud and a GitHub, Azure DevOps, or GitLab.com git remote. Nothing was created.',
         )
       : undefined;
   }

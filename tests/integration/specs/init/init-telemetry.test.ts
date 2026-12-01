@@ -425,7 +425,7 @@ describe('sonar init telemetry', () => {
         if (situation === 'no remote') {
           initGitRepo(harness.cwd.path);
         } else {
-          withRemote('https://gitlab.com/example/repository.git');
+          withRemote('https://gitlab.example.com/example/repository.git');
         }
         let result;
         if (interactiveRun) {

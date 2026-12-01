@@ -32,7 +32,7 @@ const AZURE_HTTPS_PATH = /^\/[^/]+\/([^/]+)\/_git\/([^/]+)$/;
 const AZURE_LEGACY_PATH = /^\/(?:[^/]+\/)?([^/]+)\/_git\/([^/]+)$/;
 const LEGACY_DEFAULT_COLLECTION = 'defaultcollection';
 const AZURE_SSH_PATH = /^\/v3\/[^/]+\/([^/]+)\/([^/]+)$/;
-const GITLAB_HOST = 'gitlab.com';
+const GITLAB_HOSTS = new Set(['gitlab.com', 'altssh.gitlab.com']);
 const BITBUCKET_HOST = 'bitbucket.org';
 
 function isAzureHost(host: string): boolean {
@@ -40,7 +40,7 @@ function isAzureHost(host: string): boolean {
 }
 
 function isBindableHost(host: string): boolean {
-  return host === GITHUB_HOST || isAzureHost(host);
+  return host === GITHUB_HOST || GITLAB_HOSTS.has(host) || isAzureHost(host);
 }
 
 /** Whether init recognizes the remote for binding. Self-hosted instances are not recognized. */
@@ -56,7 +56,7 @@ export function classifyRemoteHost(remote: string | undefined): InitRemoteHost |
   }
   const host = parseGitRemote(remote)?.host;
   if (host === GITHUB_HOST) return 'github';
-  if (host === GITLAB_HOST) return 'gitlab';
+  if (host !== undefined && GITLAB_HOSTS.has(host)) return 'gitlab';
   if (host !== undefined && isAzureHost(host)) return 'azure_devops';
   if (host === BITBUCKET_HOST) return 'bitbucket';
   return 'other';
@@ -64,7 +64,7 @@ export function classifyRemoteHost(remote: string | undefined): InitRemoteHost |
 
 /**
  * The repository slug `sonar import --repo` expects: `owner/repo` on GitHub, `project/repo` on
- * Azure DevOps. Null when the remote is not a recognized bindable one.
+ * Azure DevOps, and the full namespace/repository path on GitLab.com. Null for unsupported remotes.
  */
 export function remoteRepositorySlug(remote: string): string | null {
   const parsed = parseGitRemote(remote);
@@ -81,5 +81,6 @@ export function remoteRepositorySlug(remote: string): string | null {
     return `${match[1]}/${match[2]}`;
   }
   const parts = path.split('/').filter(Boolean);
-  return parts.length === 2 ? parts.join('/') : null;
+  const validPath = GITLAB_HOSTS.has(host) ? parts.length >= 2 : parts.length === 2;
+  return validPath ? parts.join('/') : null;
 }
