@@ -26,11 +26,11 @@ import type { DopRepository, ImportApiClient } from './import-api.ts';
 import {
   type FetchPage,
   isAlreadyImported,
-  iterateRepoPages,
   type OnlyPrivateProjects,
   RepositoryCollection,
   type SkippedRepo,
 } from './repository-collection';
+import { findReposBySlugs } from './repository-matching.ts';
 
 const GITHUB_ALM_KEY = 'github';
 
@@ -631,56 +631,6 @@ async function resolveStreamingImport(
   }
 
   return { kind: 'streaming', collection, regex };
-}
-
-function matchesRepositorySlug(
-  repositorySlug: string,
-  requestedSlug: string,
-  almKey: string | undefined,
-  bitbucketWorkspace: string | undefined,
-): boolean {
-  if (requestedSlug === repositorySlug) return true;
-  if (almKey !== 'bitbucket' || repositorySlug.includes('/')) return false;
-
-  // Cloud returns repository-only slugs, so qualify them with the verified linked workspace.
-  const segments = requestedSlug.split('/');
-  const [workspace, repository] = segments;
-  return (
-    segments.length === 2 &&
-    workspace !== '' &&
-    repository !== '' &&
-    workspace === bitbucketWorkspace &&
-    repository === repositorySlug
-  );
-}
-
-/**
- * Fetch an org's repositories page by page, stopping as soon as every requested slug has been
- * matched instead of always scanning the whole org.
- */
-async function findReposBySlugs(
-  fetchPage: FetchPage,
-  slugs: string[],
-  almKey: string | undefined,
-  bitbucketWorkspace: string | undefined,
-): Promise<Map<string, DopRepository>> {
-  const remaining = new Set(slugs);
-  const found = new Map<string, DopRepository>();
-
-  for await (const { repositories } of iterateRepoPages(fetchPage)) {
-    for (const repo of repositories) {
-      const matchingSlugs = [...remaining].filter((slug) =>
-        matchesRepositorySlug(repo.slug, slug, almKey, bitbucketWorkspace),
-      );
-      for (const slug of matchingSlugs) {
-        found.set(slug, repo);
-        remaining.delete(slug);
-      }
-    }
-    if (remaining.size === 0) break;
-  }
-
-  return found;
 }
 
 /**
