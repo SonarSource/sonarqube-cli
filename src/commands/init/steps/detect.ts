@@ -53,6 +53,7 @@ export interface DetectDeps {
   interactive: boolean;
   /** `--dry-run`: every step stops before its first write and reports what it would do. */
   dryRun?: boolean;
+  dopSetting?: string;
   /** The path the caller consented to with `--link` or `--bind`. */
   intent?: InitIntent;
   /**
@@ -229,18 +230,6 @@ async function chooseNewProjectPath(
     }
     return { path: 'no-project', projectRoot, remote };
   }
-  if (auth.connectionType !== 'cloud') {
-    if (intent?.kind === 'bind') {
-      throw bindingUnavailable('creating a bound project is only available on SonarQube Cloud.');
-    }
-    if (!intent) {
-      console.info(
-        'Creating a bound project is only available on SonarQube Cloud for now.',
-        'stderr',
-      );
-    }
-    return { path: 'no-project', projectRoot, remote };
-  }
   // Without a terminal, binding is the default: nobody is there to decline it.
   const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
   if (intent && !bindWithoutPrompt) {
@@ -249,8 +238,9 @@ async function chooseNewProjectPath(
 
   const project = telemetry?.detected('bound_new');
   project?.begin('project_bind');
-  const organization = await resolveBindingOrganization(deps);
-  if (!organization) {
+  const organization =
+    auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
+  if (auth.connectionType === 'cloud' && !organization) {
     project?.record('project_bind', 'skipped');
     return { path: 'no-project', projectRoot, remote };
   }
