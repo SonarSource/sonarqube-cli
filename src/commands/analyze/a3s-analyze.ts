@@ -18,7 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolveOrganizationUuidV4 } from '@/core/launch-darkly/index.ts';
 
 import { runContextPassthrough } from '../context/index.ts';
 import type { AnalyzeSqaaOptions } from './sqaa-types.ts';
@@ -43,6 +45,18 @@ export function buildA3sAnalyzeArgs(options: AnalyzeSqaaOptions): string[] {
 export async function runA3sAnalyze(
   options: AnalyzeSqaaOptions,
   ctx: CommandInvocationContext,
+  resolveOrganizationUuid: typeof resolveOrganizationUuidV4 = resolveOrganizationUuidV4,
 ): Promise<void> {
-  await runContextPassthrough('analyze', buildA3sAnalyzeArgs(options), { ctx });
+  const auth = await ctx.resolveAuthOrNull();
+  const organizationUuid = auth ? await resolveOrganizationUuid(auth) : null;
+  if (!organizationUuid) {
+    throw new CommandFailedError('Could not resolve the organization UUID for this analysis.', {
+      remediationHint: 'Run: sonar auth login (SonarQube Cloud only)',
+    });
+  }
+  await runContextPassthrough('analyze', buildA3sAnalyzeArgs(options), {
+    ctx,
+    organizationId: organizationUuid,
+    projectKey: options.project,
+  });
 }

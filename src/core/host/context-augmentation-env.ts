@@ -23,6 +23,8 @@ import { INVOCATION_ID } from '@/core/telemetry/invocation-id.ts';
 
 export interface ContextAugmentationEnvContext {
   organization?: string;
+  /** Organization UUID v4, so CAG never has to look it up. */
+  organizationId?: string;
   projectKey?: string;
   serverUrl?: string;
   token?: string;
@@ -37,6 +39,7 @@ export interface ContextAugmentationEnvContext {
 
 type ContextAugmentationEnvKey =
   | 'SONAR_CONTEXT_ORGANIZATION'
+  | 'SONAR_CONTEXT_ORGANIZATION_ID'
   | 'SONAR_CONTEXT_PROJECT'
   | 'SONAR_CONTEXT_TOKEN'
   | 'SONAR_CONTEXT_URL'
@@ -68,12 +71,14 @@ export async function buildContextAugmentationEnv(
   // form trips @typescript-eslint/no-dynamic-delete), then set only the fields
   // provided so e.g. an explicit token is never paired with an inherited key.
   delete env.SONAR_CONTEXT_ORGANIZATION;
+  delete env.SONAR_CONTEXT_ORGANIZATION_ID;
   delete env.SONAR_CONTEXT_PROJECT;
   delete env.SONAR_CONTEXT_TOKEN;
   delete env.SONAR_CONTEXT_URL;
   delete env.SONAR_CONTEXT_WORKSPACE_ROOT;
 
   assignContextEnvValue(env, 'SONAR_CONTEXT_ORGANIZATION', context.organization);
+  assignContextEnvValue(env, 'SONAR_CONTEXT_ORGANIZATION_ID', context.organizationId);
   assignContextEnvValue(env, 'SONAR_CONTEXT_PROJECT', context.projectKey);
   assignContextEnvValue(env, 'SONAR_CONTEXT_TOKEN', context.token);
   assignContextEnvValue(env, 'SONAR_CONTEXT_URL', context.serverUrl);

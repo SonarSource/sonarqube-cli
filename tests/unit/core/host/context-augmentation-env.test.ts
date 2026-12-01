@@ -26,6 +26,7 @@ import { INVOCATION_ID } from '@/core/telemetry/invocation-id.ts';
 
 const KEYS = [
   'SONAR_CONTEXT_ORGANIZATION',
+  'SONAR_CONTEXT_ORGANIZATION_ID',
   'SONAR_CONTEXT_PROJECT',
   'SONAR_CONTEXT_TOKEN',
   'SONAR_CONTEXT_URL',
@@ -63,6 +64,7 @@ describe('buildContextAugmentationEnv', () => {
   it('sets every SONAR_CONTEXT_* key when a fully-populated context is provided', async () => {
     const env = await buildContextAugmentationEnv({
       organization: 'my-org',
+      organizationId: 'org-uuid',
       projectKey: 'my-project',
       serverUrl: 'https://sonar.example',
       token: 'tok',
@@ -70,6 +72,7 @@ describe('buildContextAugmentationEnv', () => {
     });
 
     expect(env.SONAR_CONTEXT_ORGANIZATION).toBe('my-org');
+    expect(env.SONAR_CONTEXT_ORGANIZATION_ID).toBe('org-uuid');
     expect(env.SONAR_CONTEXT_PROJECT).toBe('my-project');
     expect(env.SONAR_CONTEXT_URL).toBe('https://sonar.example');
     expect(env.SONAR_CONTEXT_TOKEN).toBe('tok');
@@ -87,6 +90,7 @@ describe('buildContextAugmentationEnv', () => {
   it('deletes each SONAR_CONTEXT_* key when its context field is the empty string', async () => {
     const env = await buildContextAugmentationEnv({
       organization: '',
+      organizationId: '',
       projectKey: '',
       serverUrl: '',
       token: '',

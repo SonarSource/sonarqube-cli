@@ -20,7 +20,9 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { buildA3sAnalyzeArgs } from '@/commands/analyze/a3s-analyze.ts';
+import { buildA3sAnalyzeArgs, runA3sAnalyze } from '@/commands/analyze/a3s-analyze.ts';
+import { CommandFailedError } from '@/core/commands/command-error.ts';
+import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 
 describe('buildA3sAnalyzeArgs', () => {
   it.each([
@@ -35,5 +37,19 @@ describe('buildA3sAnalyzeArgs', () => {
     ],
   ])('forwards %j as %j', (options, expected) => {
     expect(buildA3sAnalyzeArgs(options)).toEqual(expected);
+  });
+});
+
+describe('runA3sAnalyze', () => {
+  it('fails when the organization UUID cannot be resolved', async () => {
+    const ctx = {
+      resolveAuthOrNull: () => Promise.resolve({}),
+    } as unknown as CommandInvocationContext;
+
+    const error = await runA3sAnalyze({}, ctx, () => Promise.resolve(null)).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(CommandFailedError);
   });
 });
