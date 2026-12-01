@@ -89,7 +89,7 @@ async function inspectRemoval(
         killProcessTree: true,
         env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
       },
-      integrationId === 'codex' ? 75_000 : CHECK_TIMEOUT_MS,
+      installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS,
       'Plugin list timed out',
     );
     if (
@@ -99,7 +99,10 @@ async function inspectRemoval(
     )
       return undefined;
     return removalTarget(integrationId, result.stdout);
-  } catch {
+  } catch (error) {
+    if (error instanceof ProcessTimedOutError) {
+      return `${installer.command} plugin check timed out; SonarQube plugin was left unchanged.`;
+    }
     return undefined;
   }
 }

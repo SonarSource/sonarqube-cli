@@ -300,6 +300,21 @@ describe('agent plugin installation', () => {
     expect(result.stdout).toContain('Removed');
   }, 30000);
 
+  it('bounds a slow Codex Customize check and leaves the plugin unchanged', async () => {
+    stub('codex', [{ stdout: '{"installed":[]}', delayMs: 8000 }]);
+    const session = harness.runInteractive('integrate codex');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      'codex plugin check timed out; SonarQube plugin was left unchanged.',
+    );
+    expect(result.stdout).not.toContain('SonarQube plugin (currently installed)  Keep?');
+    expect(invocations()).toEqual([['plugin', 'list', '--json']]);
+  }, 30000);
+
   it('explains that a default-installed Codex plugin cannot be removed', async () => {
     stub('codex', [
       {

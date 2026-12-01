@@ -99,6 +99,7 @@ const installer: PluginInstaller = {
     return ['plugin', 'remove', entry.pluginId];
   },
   command: 'codex',
+  removalCheckTimeoutMs: 5_000,
   list: ['plugin', 'list', '--json'],
   install: [
     ['plugin', 'marketplace', 'add', PLUGIN_REPOSITORY],

@@ -33,6 +33,8 @@ export interface PluginInstaller {
   listPlugins?: (run: RunAgentCommand) => Promise<SpawnResult>;
   resolveInstallCommands?: (run: RunAgentCommand) => Promise<string[][] | undefined>;
   listFromWorkspace?: boolean;
+  /** Keep interactive removal checks responsive when a remote catalog is slow. */
+  removalCheckTimeoutMs?: number;
   removalArgs: (output: string) => string[] | { reason: string } | undefined;
 }
 
