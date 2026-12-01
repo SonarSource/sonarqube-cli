@@ -518,6 +518,125 @@ describe('sonar import', () => {
       { timeout: 15000 },
     );
 
+    it.each([
+      ['bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      ['Bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      ['BITBUCKET', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      [' bitbucket ', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'repositry', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace/'],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/workspace//'],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org//workspace'],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/'],
+      ['bitbucket', 'workspace//repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', '/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository/', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository', true, 'https://fixture-user@bitbucket.org/workspace'],
+      [
+        'bitbucket',
+        'workspace/repository',
+        true,
+        'https://fixture-user:fixture-pass@bitbucket.org/workspace',
+      ],
+      ['bitbucket', 'alice/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository,repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'a/repository,b/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/subgroup/repository', false, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'workspace/repository', false, ''],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/alice'],
+      ['bitbucket', 'workspace/repository', false, 'https://github.com/workspace'],
+      ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/workspace/extra'],
+      ['github', 'workspace/repository', false, 'https://bitbucket.org/workspace'],
+      ['gitlab', 'workspace/repository', false, 'https://bitbucket.org/workspace'],
+      ['microsoft', 'workspace/repository', false, 'https://bitbucket.org/workspace'],
+    ])(
+      'matches repository-only API slugs for %s request %s (matches: %s)',
+      async (almKey, slug, matches, almUrl) => {
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            {
+              key: 'my-org',
+              name: 'My Organization',
+              alm: { key: almKey, ...(almUrl ? { url: almUrl } : {}) },
+              actions: ADMIN_ACTIONS,
+            },
+          ])
+          .withDopRepositories('my-org', [
+            { id: '{repo-uuid}', name: 'repository', slug: 'repository' },
+          ])
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run(`import --non-interactive --repo ${slug}`, {
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+        });
+
+        expect(result.exitCode).toBe(matches ? 0 : 1);
+        const provisions = server
+          .getRecordedRequests()
+          .filter((request) => request.path === '/api/alm_integration/provision_projects');
+        expect(provisions).toHaveLength(matches ? 1 : 0);
+        if (matches) {
+          expect(new URLSearchParams(provisions[0].body ?? '').get('installationKeys')).toBe(
+            '{repo-uuid}',
+          );
+        } else {
+          const output = result.stdout + result.stderr;
+          expect(output).toContain('not found');
+          expect(output).toContain('repository slug(s) are correct');
+          expect(output).toContain('visible to the org');
+          expect(output).not.toContain('sonar init');
+          if (almKey === 'bitbucket' && slug.includes('/')) {
+            expect(output).toContain('workspace matches the linked Bitbucket workspace');
+          } else {
+            expect(output).not.toContain('linked Bitbucket workspace');
+          }
+        }
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'reports a workspace lookup failure without init-specific import advice',
+      async () => {
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            {
+              key: 'my-org',
+              name: 'My Organization',
+              alm: { key: 'bitbucket' },
+              actions: ADMIN_ACTIONS,
+            },
+          ])
+          .withOrganizationBindingsError(500)
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run('import --non-interactive --repo workspace/repository', {
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+        });
+
+        expect(result.exitCode).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('Failed to verify the linked Bitbucket workspace');
+        expect(output).toContain('Check your connection and retry.');
+        expect(output).not.toContain('sonar init');
+        expect(
+          server
+            .getRecordedRequests()
+            .filter((request) => request.path === '/api/alm_integration/provision_projects'),
+        ).toHaveLength(0);
+      },
+      { timeout: 15000 },
+    );
+
     it(
       'paginates --repo resolution until every slug is found, across multiple server pages',
       async () => {

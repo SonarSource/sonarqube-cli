@@ -601,7 +601,10 @@ export class FakeSonarQubeServerBuilder {
   private currentUserId = 'fake-user-uuid';
   private readonly dopRepositoriesByOrgId: Map<string, DopRepositoryConfig[]> = new Map();
   /** Keyed by org legacy id, for `GET /dop-translation/organization-bindings`. */
-  private readonly organizationBindingsByOrgId: Map<string, string> = new Map();
+  private readonly organizationBindingsByOrgId: Map<
+    string,
+    { devOpsPlatform: string; devOpsPlatformUrl?: string }
+  > = new Map();
   /** Bindings that show up only after some lookups, as when the user finishes linking in the browser. */
   private readonly organizationBindingsAppearingLater: Map<
     string,
@@ -741,11 +744,14 @@ export class FakeSonarQubeServerBuilder {
 
   /**
    * Configure `/dop-translation/organization-bindings`, overriding the value otherwise derived
-   * from the org's `alm.key`. The CLI only consults this endpoint when the org record has no
-   * `alm`, so a test needs both to exercise the fallback.
+   * from the org's `alm` metadata.
    */
-  withOrganizationBinding(organizationId: string, devOpsPlatform: string): this {
-    this.organizationBindingsByOrgId.set(organizationId, devOpsPlatform);
+  withOrganizationBinding(
+    organizationId: string,
+    devOpsPlatform: string,
+    devOpsPlatformUrl?: string,
+  ): this {
+    this.organizationBindingsByOrgId.set(organizationId, { devOpsPlatform, devOpsPlatformUrl });
     return this;
   }
 
@@ -2094,13 +2100,19 @@ export class FakeSonarQubeServerBuilder {
           if (appearingLater) {
             appearingLater.lookups += 1;
           }
+          const explicitBinding = organizationBindingsByOrgId.get(query.organizationId ?? '');
           const devOpsPlatform =
             (appearingLater && appearingLater.lookups > appearingLater.afterLookups
               ? appearingLater.devOpsPlatform
               : undefined) ??
-            organizationBindingsByOrgId.get(query.organizationId ?? '') ??
+            explicitBinding?.devOpsPlatform ??
             org?.alm?.key;
-          const organizationBindings = devOpsPlatform ? [{ devOpsPlatform }] : [];
+          const devOpsPlatformUrl = explicitBinding
+            ? explicitBinding.devOpsPlatformUrl
+            : org?.alm?.url;
+          const organizationBindings = devOpsPlatform
+            ? [{ devOpsPlatform, devOpsPlatformUrl }]
+            : [];
           return new Response(
             JSON.stringify({
               organizationBindings,

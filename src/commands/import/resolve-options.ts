@@ -21,15 +21,16 @@
 import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { Console, MultiSelectOption } from '@/core/ui/console.ts';
 
+import { resolveBitbucketWorkspace } from './bitbucket-workspace.ts';
 import type { DopRepository, ImportApiClient } from './import-api.ts';
 import {
   type FetchPage,
   isAlreadyImported,
-  iterateRepoPages,
   type OnlyPrivateProjects,
   RepositoryCollection,
   type SkippedRepo,
 } from './repository-collection';
+import { findReposBySlugs } from './repository-matching.ts';
 
 const GITHUB_ALM_KEY = 'github';
 
@@ -311,6 +312,7 @@ export interface RepoSource {
   notFoundHint: string;
   almKey: string | undefined;
   onlyPrivateProjects: OnlyPrivateProjects;
+  bitbucketWorkspace?: string;
 }
 
 /**
@@ -354,6 +356,12 @@ export async function resolveRepos(
     });
   }
 
+  const needsBitbucketWorkspace =
+    almKey === 'bitbucket' && opts.repo?.some((slug) => slug.includes('/'));
+  const bitbucketWorkspace = needsBitbucketWorkspace
+    ? await resolveBitbucketWorkspace(client, orgKey)
+    : undefined;
+
   return selectRepos(
     {
       fetchPage: (pageIndex, pageSize) =>
@@ -362,7 +370,10 @@ export async function resolveRepos(
       platformScope: "the selected organization's DevOps platform",
       noRepositoriesHint:
         'The organization may have no repositories visible to its connected DevOps platform, or the platform connection may need to be reconfigured.',
-      notFoundHint: 'Check that the repository slug(s) are correct and visible to the org.',
+      notFoundHint: needsBitbucketWorkspace
+        ? 'Check that the repository slug(s) are correct, visible to the org, and that the workspace matches the linked Bitbucket workspace.'
+        : 'Check that the repository slug(s) are correct and visible to the org.',
+      bitbucketWorkspace,
       almKey,
       onlyPrivateProjects,
     },
@@ -515,7 +526,12 @@ async function resolveReposBySlug(
   allowImported: boolean,
 ): Promise<ResolvedRepo[]> {
   const { almKey, onlyPrivateProjects } = source;
-  const matches = await findReposBySlugs(source.fetchPage, slugs);
+  const matches = await findReposBySlugs(
+    source.fetchPage,
+    slugs,
+    almKey,
+    source.bitbucketWorkspace,
+  );
 
   const notFound = slugs.filter((slug) => !matches.has(slug));
   if (notFound.length > 0) {
@@ -564,7 +580,7 @@ async function resolveReposBySlug(
     );
   }
 
-  return slugs.map((slug) => {
+  const repos = slugs.map((slug) => {
     const repo = matches.get(slug);
     if (!repo) {
       throw new CommandFailedError(`Repository '${slug}' not found.`);
@@ -575,6 +591,9 @@ async function resolveReposBySlug(
       boundProjectIds: repo.boundProjectIds,
     };
   });
+  return almKey === 'bitbucket'
+    ? [...new Map(repos.map((repo) => [repo.installationKey, repo])).values()]
+    : repos;
 }
 
 /**
@@ -612,30 +631,6 @@ async function resolveStreamingImport(
   }
 
   return { kind: 'streaming', collection, regex };
-}
-
-/**
- * Fetch an org's repositories page by page, stopping as soon as every requested slug has been
- * matched instead of always scanning the whole org.
- */
-async function findReposBySlugs(
-  fetchPage: FetchPage,
-  slugs: string[],
-): Promise<Map<string, DopRepository>> {
-  const remaining = new Set(slugs);
-  const found = new Map<string, DopRepository>();
-
-  for await (const { repositories } of iterateRepoPages(fetchPage)) {
-    for (const repo of repositories) {
-      if (remaining.has(repo.slug)) {
-        found.set(repo.slug, repo);
-        remaining.delete(repo.slug);
-      }
-    }
-    if (remaining.size === 0) break;
-  }
-
-  return found;
 }
 
 /**

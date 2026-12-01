@@ -33,14 +33,16 @@ const AZURE_LEGACY_PATH = /^\/(?:[^/]+\/)?([^/]+)\/_git\/([^/]+)$/;
 const LEGACY_DEFAULT_COLLECTION = 'defaultcollection';
 const AZURE_SSH_PATH = /^\/v3\/[^/]+\/([^/]+)\/([^/]+)$/;
 const GITLAB_HOSTS = new Set(['gitlab.com', 'altssh.gitlab.com']);
-const BITBUCKET_HOST = 'bitbucket.org';
+const BITBUCKET_HOSTS = new Set(['bitbucket.org', 'ssh.bitbucket.org', 'altssh.bitbucket.org']);
 
 function isAzureHost(host: string): boolean {
   return AZURE_HOSTS.has(host) || host.endsWith(AZURE_LEGACY_HOST_SUFFIX);
 }
 
 function isBindableHost(host: string): boolean {
-  return host === GITHUB_HOST || GITLAB_HOSTS.has(host) || isAzureHost(host);
+  return (
+    host === GITHUB_HOST || GITLAB_HOSTS.has(host) || BITBUCKET_HOSTS.has(host) || isAzureHost(host)
+  );
 }
 
 /** Whether init recognizes the remote for binding. Self-hosted instances are not recognized. */
@@ -58,13 +60,14 @@ export function classifyRemoteHost(remote: string | undefined): InitRemoteHost |
   if (host === GITHUB_HOST) return 'github';
   if (host !== undefined && GITLAB_HOSTS.has(host)) return 'gitlab';
   if (host !== undefined && isAzureHost(host)) return 'azure_devops';
-  if (host === BITBUCKET_HOST) return 'bitbucket';
+  if (host !== undefined && BITBUCKET_HOSTS.has(host)) return 'bitbucket';
   return 'other';
 }
 
 /**
  * The repository slug `sonar import --repo` expects: `owner/repo` on GitHub, `project/repo` on
- * Azure DevOps, and the full namespace/repository path on GitLab.com. Null for unsupported remotes.
+ * Azure DevOps, `workspace/repo` on Bitbucket Cloud, and the full namespace/repository path on
+ * GitLab.com. Null for unsupported remotes.
  */
 export function remoteRepositorySlug(remote: string): string | null {
   const parsed = parseGitRemote(remote);
@@ -79,6 +82,10 @@ export function remoteRepositorySlug(remote: string): string | null {
       return null;
     }
     return `${match[1]}/${match[2]}`;
+  }
+  if (BITBUCKET_HOSTS.has(host)) {
+    const segments = path.slice(1).split('/');
+    return segments.length === 2 && segments.every(Boolean) ? segments.join('/') : null;
   }
   const parts = path.split('/').filter(Boolean);
   const validPath = GITLAB_HOSTS.has(host) ? parts.length >= 2 : parts.length === 2;

@@ -1378,6 +1378,215 @@ describe('sonar init', () => {
     );
   });
 
+  describe('Bitbucket Cloud binding', () => {
+    function provisionRequests(server: FakeSonarQubeServer) {
+      return server
+        .getRecordedRequests()
+        .filter((request) => request.path === '/api/alm_integration/provision_projects');
+    }
+
+    it(
+      'reads the workspace from organization bindings when the organization record has no alm',
+      async () => {
+        const server = await newCloudServer()
+          .withOrganizations([{ key: ORG, name: ORG, actions: { admin: true } }])
+          .withOrganizationBinding(ORG, 'bitbucket', 'https://bitbucket.org/denis-leang/')
+          .withDopRepositories(ORG, [
+            { id: '{bitbucket-repo-uuid}', name: 'node-sast', slug: 'node-sast' },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote('git@ssh.bitbucket.org:denis-leang/node-sast.git');
+
+        const result = await harness.run('init --non-interactive --bind');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Created project');
+        const requests = provisionRequests(server);
+        expect(requests).toHaveLength(1);
+        expect(new URLSearchParams(requests[0].body ?? '').get('installationKeys')).toBe(
+          '{bitbucket-repo-uuid}',
+        );
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
+      },
+      TIMEOUT,
+    );
+
+    it.each([
+      'https://bitbucket.org/workspace/repository',
+      'git@bitbucket.org:workspace/repository.git',
+      'ssh://git@bitbucket.org/workspace/repository.git',
+      'https://bitbucket.org/workspace/repository.git',
+      'git@ssh.bitbucket.org:workspace/repository.git',
+      'git@altssh.bitbucket.org:workspace/repository.git',
+      'ssh://git@ssh.bitbucket.org/workspace/repository.git',
+      'ssh://git@altssh.bitbucket.org:443/workspace/repository.git',
+    ])(
+      'binds %s using the repository ID and saves its mapping',
+      async (remote) => {
+        const server = await newCloudServer()
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: 'bitbucket', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
+          .withDopRepositories(ORG, [
+            { id: 'wrong-repo', name: 'repository', slug: 'other/subgroup/repository' },
+            { id: '{bitbucket-repo-uuid}', name: 'repository', slug: 'repository' },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote(remote);
+
+        const result = await harness.run('init --non-interactive --bind');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Created project');
+        const requests = provisionRequests(server);
+        expect(requests).toHaveLength(1);
+        expect(new URLSearchParams(requests[0].body ?? '').get('installationKeys')).toBe(
+          '{bitbucket-repo-uuid}',
+        );
+        const config = harness.cwd.file('.sonar-config.json').asJson() as {
+          project: { projectKey: string; organization: string };
+        };
+        expect(config.project.organization).toBe(ORG);
+        expect(result.stdout).toContain(config.project.projectKey);
+      },
+      TIMEOUT,
+    );
+
+    it.each([
+      'https://bitbucket.org/workspace/repository.git',
+      'git@bitbucket.org:workspace/repository.git',
+      'git@ssh.bitbucket.org:workspace/repository.git',
+      'ssh://git@altssh.bitbucket.org:443/workspace/repository.git',
+    ])(
+      'offers interactive binding after Bitbucket organization authorization for %s',
+      async (remote) => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        const server = await newCloudServer()
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: '', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
+          .withDopRepositories(ORG, [
+            { id: '{bitbucket-repo-uuid}', name: 'repository', slug: 'repository' },
+          ])
+          .withOrganizationBindingAppearingAfter(ORG, 'bitbucket', 1)
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote(remote);
+
+        const session = harness.runInteractive('init');
+        await session.accept('Bind this repository');
+        await session.accept('Authorize it in the browser');
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Created project');
+        expect(result.stdout).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(provisionRequests(server)).toHaveLength(1);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'creates nothing when Bitbucket authorization is declined',
+      async () => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        const server = await newCloudServer()
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: '', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote('https://bitbucket.org/workspace/repository.git');
+
+        const session = harness.runInteractive('init --bind');
+        await session.decline('Authorize it in the browser');
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(1);
+        expect(provisionRequests(server)).toHaveLength(0);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it.each(['', ' --dry-run'])(
+      'requires a browser link for a noninteractive unlinked organization%s',
+      async (dryRun) => {
+        const server = await newCloudServer()
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              alm: { key: '', url: 'https://bitbucket.org/workspace' },
+              actions: { admin: true },
+            },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote('https://bitbucket.org/workspace/repository.git');
+
+        const result = await harness.run(`init --non-interactive --bind${dryRun}`);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(provisionRequests(server)).toHaveLength(0);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+  });
+
+  describe('Bitbucket Cloud dry run', () => {
+    it.each([true, false])(
+      'does not authorize, provision, or map (linked: %s)',
+      async (linked) => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        const server = await newCloudServer()
+          .withOrganizations([
+            {
+              key: ORG,
+              name: ORG,
+              ...(linked ? { alm: { key: 'bitbucket' } } : {}),
+              actions: { admin: true },
+            },
+          ])
+          .withDopRepositories(ORG, [
+            { id: '{repo-uuid}', name: 'repository', slug: 'workspace/repository' },
+          ])
+          .start();
+        harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        withRemote('https://bitbucket.org/workspace/repository.git');
+        const result = await harness.run('init --bind --dry-run');
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('workspace/repository');
+        expect(
+          server.getRecordedRequests().filter((request) => request.method === 'POST'),
+        ).toHaveLength(0);
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+  });
+
   describe('intent options', () => {
     function projectsCreated(server: FakeSonarQubeServer) {
       return server.getRecordedRequests().filter((r) => r.path === '/api/projects/create');
@@ -1497,7 +1706,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(2);
         expect(result.stderr).toContain(
-          '--bind is unavailable: the git remote is not a GitHub, Azure DevOps, or GitLab.com repository.',
+          '--bind is unavailable: the git remote is not a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud repository.',
         );
         expect(result.stderr).toContain("Run 'sonar init' again with --link <key>");
         expect(result.stderr).not.toContain('--create');

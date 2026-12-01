@@ -227,7 +227,7 @@ async function chooseNewProjectPath(
   if (repositorySlug === null) {
     if (intent?.kind === 'bind') {
       throw bindingUnavailable(
-        'the git remote is not a GitHub, Azure DevOps, or GitLab.com repository.',
+        'the git remote is not a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud repository.',
       );
     }
     return { path: 'no-project', projectRoot, remote };
