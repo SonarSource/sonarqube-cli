@@ -37,7 +37,8 @@ export async function resolveBitbucketWorkspace(
       );
     },
   );
-  if (binding?.devOpsPlatform !== 'bitbucket' || !binding.devOpsPlatformUrl) return undefined;
+  if (binding?.devOpsPlatform.trim().toLowerCase() !== 'bitbucket' || !binding.devOpsPlatformUrl)
+    return undefined;
   try {
     const url = new URL(binding.devOpsPlatformUrl);
     // Only the host and path identify the workspace; this URL is never requested.

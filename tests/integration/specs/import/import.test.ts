@@ -520,6 +520,9 @@ describe('sonar import', () => {
 
     it.each([
       ['bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      ['Bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      ['BITBUCKET', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
+      [' bitbucket ', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
       ['bitbucket', 'repository', true, 'https://bitbucket.org/workspace'],
       ['bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace/'],
       ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/workspace//'],
