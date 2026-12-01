@@ -34,6 +34,8 @@ import { piPluginInstaller } from '../pi/plugin-installer.ts';
 import { CHECK_TIMEOUT_MS, type PluginInstaller } from './agent-plugin-types.ts';
 
 const INSTALL_TIMEOUT_MS = 60_000;
+const OPENCODE_REMOVAL_CHECK_ATTEMPTS = 6;
+const OPENCODE_REMOVAL_CHECK_DELAY_MS = 500;
 const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
   'claude-code': claudePluginInstaller,
   codex: codexPluginInstaller,
@@ -127,11 +129,28 @@ export async function inspectAgentPlugin(
         INSTALL_TIMEOUT_MS,
         'Plugin removal timed out',
       );
-      if (result.exitCode !== 0)
+      if (result.exitCode !== 0) {
+        const args = target.args.map((arg) => (arg.includes('#') ? `'${arg}'` : arg)).join(' ');
         throw new CommandFailedError(
-          `Could not remove the SonarQube plugin with ${target.command}. Remove it using the agent’s plugin manager.`,
+          `Could not remove the SonarQube plugin with ${target.command}.`,
+          { remediationHint: `Run \`${target.command} ${args}\` to see the agent's error.` },
         );
-      const verified = await inspectRemoval(integrationId, targetRoot);
+      }
+      let verified = await inspectRemoval(integrationId, targetRoot);
+      // OpenCode reloads its running plugin service asynchronously after configuration changes.
+      if (integrationId === 'opencode') {
+        for (let attempt = 1; attempt < OPENCODE_REMOVAL_CHECK_ATTEMPTS && verified; attempt++) {
+          if (
+            verified.command !== target.command ||
+            JSON.stringify(verified.args) !== JSON.stringify(target.args)
+          )
+            break;
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, OPENCODE_REMOVAL_CHECK_DELAY_MS),
+          );
+          verified = await inspectRemoval(integrationId, targetRoot);
+        }
+      }
       if (verified !== null)
         throw new CommandFailedError(
           'Plugin removal could not be verified. Check the agent’s plugin manager.',

@@ -277,6 +277,29 @@ describe('agent plugin installation', () => {
     30000,
   );
 
+  it('waits for OpenCode to refresh its plugin list after removal', async () => {
+    const present =
+      'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master';
+    stub('opencode', [
+      { stdout: present },
+      { stdout: present },
+      {},
+      { stdout: present },
+      { stdout: 'No plugins found' },
+    ]);
+    const session = harness.runInteractive('integrate opencode');
+    await chooseCustomize(session);
+    await session.accept('Install secrets detection?');
+    await session.accept('Install MCP server?');
+    await session.decline('SonarQube plugin (currently installed)  Keep?');
+    await session.accept('Proceed with removal?');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(invocations().filter((args) => args[1] === 'remove')).toHaveLength(1);
+    expect(invocations().filter((args) => args[1] === 'list')).toHaveLength(4);
+    expect(result.stdout).toContain('Removed');
+  }, 30000);
+
   it('does not remove a different plugin if its identity changes after confirmation', async () => {
     stub('claude', [
       { stdout: '[{"id":"sonarqube@first","scope":"user"}]' },
@@ -309,6 +332,9 @@ describe('agent plugin installation', () => {
     const result = await session.waitFinish();
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).toContain('Could not remove the SonarQube plugin');
+    expect(result.stderr).toContain(
+      'claude plugin uninstall sonarqube@claude-plugins-official --scope user',
+    );
     expect(result.stdout).not.toContain('Removed');
   }, 30000);
 
