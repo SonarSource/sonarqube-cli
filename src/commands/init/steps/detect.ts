@@ -21,12 +21,6 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { ImportApiClient } from '@/commands/import/import-api.ts';
-import {
-  OrganizationImportPermissionError,
-  type ResolvedOrg,
-  resolveOrg,
-} from '@/commands/import/resolve-options.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import {
   authMatchesRecordedConnection,
@@ -49,6 +43,7 @@ import type { InitPath } from '../init-outcome.ts';
 import type { InitIntent } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
+import { resolveBindingOrganization } from './binding-organization.ts';
 
 export interface DetectDeps {
   auth: ResolvedAuth;
@@ -270,22 +265,4 @@ async function chooseNewProjectPath(
   return bind
     ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }
     : { path: 'no-project', projectRoot, remote };
-}
-
-/** An optional bind may be unavailable while an existing project can still be linked. */
-async function resolveBindingOrganization({
-  auth,
-  http,
-  intent,
-  console,
-}: DetectDeps): Promise<ResolvedOrg | undefined> {
-  try {
-    return await resolveOrg(new ImportApiClient(http), auth.orgKey);
-  } catch (error) {
-    if (intent?.kind === 'bind' || !(error instanceof OrganizationImportPermissionError)) {
-      throw error;
-    }
-    console.info(`${error.message} Continuing with existing projects only.`, 'stderr');
-    return undefined;
-  }
 }

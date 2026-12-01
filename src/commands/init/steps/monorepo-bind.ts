@@ -23,12 +23,7 @@
 import { CloudBackend } from '@/commands/import/cloud-backend.ts';
 import { ImportApiClient } from '@/commands/import/import-api.ts';
 import type { ImportPlan } from '@/commands/import/import-backend.ts';
-import {
-  OrganizationImportPermissionError,
-  resolveAlmKey,
-  type ResolvedOrg,
-  resolveOrg,
-} from '@/commands/import/resolve-options.ts';
+import { resolveAlmKey, type ResolvedOrg } from '@/commands/import/resolve-options.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
 
@@ -38,6 +33,7 @@ import { remoteRepositorySlug } from '../remote-host.ts';
 import { classifyInitFailure } from '../telemetry/failure-reason.ts';
 import type { InitFailureReason, InitStepOutcome } from '../telemetry/init-telemetry.ts';
 import { authorizeUnlessLinked } from './bind.ts';
+import { resolveBindingOrganization } from './binding-organization.ts';
 import type { DetectDeps } from './detect.ts';
 import { describeFailure, isRunFatal } from './linked-projects.ts';
 import { writeMapping } from './mapping.ts';
@@ -107,8 +103,21 @@ export async function bindNewRoots(
   }
   const { auth, http, console, dryRun } = deps;
   const api = new ImportApiClient(http);
-  const org = await resolveBindingOrganization(roots, api, deps);
+  let org: ResolvedOrg | undefined;
+  try {
+    org = await resolveBindingOrganization(deps);
+  } catch (error) {
+    recordBindDecision(roots, deps, 'failed');
+    for (const { path } of roots) {
+      deps.telemetry?.projectLabelled(path)?.stopAt('project_bind', classifyInitFailure(error));
+    }
+    throw error;
+  }
   if (!org) {
+    recordBindDecision(roots, deps, 'skipped');
+    for (const { path } of roots) {
+      deps.telemetry?.projectLabelled(path)?.stopAt('project_bind', 'permission');
+    }
     return undefined;
   }
   const noun = roots.length === 1 ? 'project' : 'projects';
@@ -154,29 +163,6 @@ function previewBindings(
     );
   }
   return roots.map(({ path, projectKey }) => ({ path, kind: 'would-bind', projectKey }));
-}
-
-/** A denied optional bind blocks only the new roots, not existing-project onboarding. */
-async function resolveBindingOrganization(
-  roots: readonly BindableRoot[],
-  api: ImportApiClient,
-  deps: DetectDeps,
-): Promise<ResolvedOrg | undefined> {
-  try {
-    return await resolveOrg(api, deps.auth.orgKey);
-  } catch (error) {
-    const optionalDenial =
-      deps.intent?.kind !== 'bind' && error instanceof OrganizationImportPermissionError;
-    recordBindDecision(roots, deps, optionalDenial ? 'skipped' : 'failed');
-    for (const { path } of roots) {
-      deps.telemetry?.projectLabelled(path)?.stopAt('project_bind', classifyInitFailure(error));
-    }
-    if (optionalDenial) {
-      deps.console.info(`${error.message} Continuing with existing projects only.`, 'stderr');
-      return undefined;
-    }
-    throw error;
-  }
 }
 
 async function importBatch(

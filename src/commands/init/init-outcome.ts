@@ -58,8 +58,8 @@ export type InitPath =
       remote: string;
       /** What `sonar import --repo` expects for the remote: `owner/repo`, or `project/repo` on Azure DevOps. */
       repositorySlug: string;
-      /** Reuses the organization whose import permission was checked before the bind prompt. */
-      organization: ResolvedOrg;
+      /** Cloud reuses its preflight organization; Server binding does not need one. */
+      organization?: ResolvedOrg;
     }
   /**
    * No project was found and none is bound to the repository: there is no git remote (`remote`
