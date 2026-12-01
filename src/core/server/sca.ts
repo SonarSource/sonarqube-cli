@@ -84,19 +84,6 @@ export class ScaClient {
       .orElse(() => okAsync<ScaEnablement>('check_failed'));
   }
 
-  /**
-   * Boolean wrapper over getScaEnablement for callers that gate on "enabled" only.
-   * Any failure (404, network, unauthorized, not enabled) is treated as "not available".
-   */
-  checkScaEnabled(
-    connectionType: 'cloud' | 'on-premise',
-    orgKey?: string,
-  ): ResultAsync<boolean, never> {
-    return this.getScaEnablement(connectionType, orgKey).map(
-      (enablement) => enablement === 'enabled',
-    );
-  }
-
   getWorstIssuesReleases(
     params: GetWorstIssuesReleasesParams,
   ): ResultAsync<GetWorstIssuesReleasesResult, HttpClientError> {
