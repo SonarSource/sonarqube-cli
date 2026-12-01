@@ -83,6 +83,39 @@ describe('integrate (bare command)', () => {
     expect(result.stdout).toContain('No supported coding agents detected.');
   });
 
+  it.each([
+    ['integrate --all', 'Use --non-interactive for unattended setup.'],
+    ['integrate --server https://sonar.example.test', '--server and --org require --all.'],
+    [
+      'integrate --all --non-interactive --server invalid',
+      '--server requires a valid HTTP(S) URL.',
+    ],
+    [
+      'integrate --all --non-interactive --server https://sonar.example.test --org team',
+      '--org requires a nonempty SonarQube Cloud organization key.',
+    ],
+  ])('rejects invalid or unattended bulk setup: %s', async (command, message) => {
+    const result = await harness.run(command);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain(message);
+  });
+
+  it('requires authentication for unattended setup without --all', async () => {
+    const result = await harness.run('integrate --non-interactive');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('Not authenticated.');
+  });
+
+  it('rejects --all with an explicit tool', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+
+    const result = await harness.run('integrate --all claude');
+
+    expect(result.stderr).toContain('Bulk setup options cannot be combined with an explicit tool.');
+    expect(result.exitCode).not.toBe(0);
+  });
+
   it(
     'configures new agents and protects unrecorded Sonar settings',
     async () => {
@@ -201,13 +234,17 @@ describe('integrate (bare command)', () => {
       expect(first.stdout).toContain('Copilot: Configured');
       const hooks = harness.userHome.file('.codex', 'hooks.json').asText();
 
-      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      const state = harness.stateJsonFile.asJson();
+      expect(state.integrations.onboarding?.codex).toBeUndefined();
+      harness.state().withRawState(JSON.stringify(state));
       harness.userHome.writeFile('.codex/config.toml', '');
       const hooksOnly = await harness.run('integrate --all --non-interactive');
       expect(hooksOnly.exitCode).toBe(0);
       expect(hooksOnly.stdout).toContain('Codex: Needs review');
       expect(harness.userHome.file('.codex/config.toml').asText()).toBe('');
 
+      state.integrations.onboarding = { codex: { status: 'retry_setup' } };
+      harness.state().withRawState(JSON.stringify(state));
       const customMcp = '[mcp_servers.sonarqube]\ncommand = "custom-sonar"\n';
       harness.userHome.writeFile('.codex/config.toml', customMcp);
       const retry = await harness.run('integrate --all --non-interactive');
@@ -221,6 +258,146 @@ describe('integrate (bare command)', () => {
     },
     { timeout: 30000 },
   );
+
+  it(
+    'retries a legacy untargeted setup on the active server when no configuration exists',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      harness.userHome.writeFile('.codex/config.toml', '');
+      const state = harness.state().build();
+      state.integrations.onboarding = { codex: { status: 'retry_setup' } };
+      harness.state().withRawState(JSON.stringify(state));
+
+      const retry = await harness.run('integrate --all --non-interactive');
+      expect(retry.exitCode).toBe(0);
+      expect(retry.stdout).toContain('Codex: Configured');
+      expect(harness.stateJsonFile.asJson().integrations.onboarding?.codex).toBeUndefined();
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'prepares signed-out agents and leaves token login non-interactive',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.userHome.writeFile('.claude.json', '{}');
+      const bulk = 'integrate --all --non-interactive';
+
+      const prepared = await harness.run(bulk + ' --server ' + server.baseUrl());
+      expect(prepared.exitCode).toBe(0);
+      expect(prepared.stdout).toContain('Claude Code: Waiting for sign-in');
+      expect(harness.userHome.exists('.claude', 'settings.json')).toBe(false);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+
+      const status = await harness.run('system status --format json');
+      expect(JSON.parse(status.stdout).pendingIntegrations).toEqual([
+        { agent: 'claude', status: 'waiting_for_sign_in', server: server.baseUrl() },
+      ]);
+      const textStatus = await harness.run('system status');
+      expect(textStatus.stdout).toContain('claude: Waiting for sign-in');
+
+      const login = await harness.runWithStdin(
+        'auth login --with-token --server ' + server.baseUrl(),
+        'test-token\n',
+      );
+      expect(login.exitCode).toBe(0);
+      expect(login.stderr).toContain(bulk);
+      expect(harness.userHome.exists('.claude', 'settings.json')).toBe(false);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+
+      const activated = await harness.run(bulk);
+      expect(activated.exitCode).toBe(0);
+      expect(activated.stdout).toContain('Claude Code: Configured');
+      expect(harness.userHome.exists('.claude', 'settings.json')).toBe(true);
+    },
+    { timeout: 30000 },
+  );
+
+  it.each([false, true])(
+    'activates prepared agents after browser login and preserves failed setup for retry (invalid config: %s)',
+    async (invalidConfig) => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.userHome.writeFile('.claude.json', '{}');
+      harness.userHome.writeFile('.codex/config.toml', invalidConfig ? 'invalid TOML' : '');
+
+      const prepared = await harness.run(
+        'integrate --all --non-interactive --server ' + server.baseUrl(),
+      );
+      expect(prepared.exitCode).toBe(0);
+      expect(prepared.stdout).toContain('Codex: Waiting for sign-in');
+      expect(prepared.stdout).toContain('Claude Code: Waiting for sign-in');
+      const otherTarget = 'https://sonar.example.test';
+      harness.userHome.writeFile('.copilot/marker', '{}');
+      const state = harness.stateJsonFile.asJson();
+      state.integrations.onboarding['copilot-cli'] = {
+        status: 'waiting_for_sign_in',
+        server: otherTarget,
+      };
+      harness.state().withRawState(JSON.stringify(state));
+
+      const session = harness.runInteractive('auth login --server ' + server.baseUrl(), {
+        browserToken: 'test-token',
+        extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+      });
+      await session.waitText('Connect to:');
+      session.write('y');
+      const login = await session.waitFinish();
+
+      expect(login.exitCode).toBe(0);
+      expect(login.stdout).toContain('Claude Code: Configured');
+      const pending = harness.stateJsonFile.asJson().integrations.onboarding;
+      expect(pending['claude-code']).toBeUndefined();
+      expect(pending['copilot-cli']).toEqual({
+        status: 'waiting_for_sign_in',
+        server: otherTarget,
+      });
+      expect(harness.userHome.exists('.copilot', 'mcp-config.json')).toBe(false);
+      if (invalidConfig) {
+        expect(login.stderr).toContain('Sign-in succeeded. Retry pending setup');
+        expect(pending.codex).toMatchObject({
+          server: server.baseUrl(),
+          status: 'retry_setup',
+        });
+      } else {
+        expect(login.stdout).toContain('Codex: Configured');
+        expect(pending.codex).toBeUndefined();
+      }
+    },
+    { timeout: 30000 },
+  );
+
+  it('rejects a conflicting explicit target without activating the pending target', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.userHome.writeFile('.claude.json', '{}');
+    const bulk = 'integrate --all --non-interactive --server ';
+    expect((await harness.run(bulk + server.baseUrl())).exitCode).toBe(0);
+
+    harness.state().withAuth(server.baseUrl(), 'test-token');
+    const state = harness.state().build();
+    state.integrations.onboarding = {
+      'claude-code': { status: 'waiting_for_sign_in', server: server.baseUrl() },
+    };
+    harness.state().withRawState(JSON.stringify(state));
+    const conflicting = await harness.run(bulk + 'https://sonar.example.test');
+    expect(conflicting.exitCode).toBe(1);
+    expect(conflicting.stderr).toContain('Pending setup targets a different SonarQube connection.');
+    expect(harness.userHome.exists('.claude', 'settings.json')).toBe(false);
+  });
+
+  it('keeps a prepared integration pending on a different connection', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    harness.userHome.writeFile('.claude.json', '{}');
+
+    const result = await harness.run(
+      'integrate --all --non-interactive --server https://sonar.example.test',
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Claude Code: Waiting for sign-in');
+    expect(harness.userHome.exists('.claude', 'settings.json')).toBe(false);
+  });
 
   it(
     'honors --non-interactive placed before the agent name',
@@ -355,11 +532,13 @@ describe('integrate (bare command)', () => {
   const CONFLICT_HINT =
     "→ Run 'sonar integrate' again anytime to add, customize or remove an agent.";
 
-  it(
-    'prints the coexistence warning once before explicit non-interactive bulk setup',
-    async () => {
-      const server = await harness.newFakeServer().withAuthToken('test-token').start();
-      harness.withAuth(server.baseUrl(), 'test-token');
+  it.each([true, false])(
+    'prints the coexistence warning once during explicit non-interactive bulk setup (signed in: %s)',
+    async (signedIn) => {
+      if (signedIn) {
+        const server = await harness.newFakeServer().withAuthToken('test-token').start();
+        harness.withAuth(server.baseUrl(), 'test-token');
+      }
       harness.userHome.writeFile('.claude.json', '{}');
       harness.userHome.writeFile('.cursor/marker', '{}');
 
@@ -369,10 +548,9 @@ describe('integrate (bare command)', () => {
       expect(result.stdout).toContain('Cursor and Claude Code may conflict at the hook level.');
       expect(result.stdout.match(/may conflict at the hook level/g)).toHaveLength(1);
       expect(result.stdout).toContain(CONFLICT_HINT);
-      expect(result.stdout).toContain('Cursor: Configured');
-      expect(result.stdout.indexOf(CONFLICT_HINT)).toBeLessThan(
-        result.stdout.indexOf('Installing '),
-      );
+      const setup = signedIn ? 'Installing ' : 'Cursor: Waiting for sign-in';
+      expect(result.stdout).toContain(signedIn ? 'Cursor: Configured' : setup);
+      expect(result.stdout.indexOf(CONFLICT_HINT)).toBeLessThan(result.stdout.indexOf(setup));
     },
     { timeout: 30000 },
   );

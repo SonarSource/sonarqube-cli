@@ -416,14 +416,20 @@ export interface InstalledIntegration {
   features: InstalledIntegrationFeature[];
 }
 
+export interface AgentOnboardingState {
+  status: 'waiting_for_sign_in' | 'retry_setup' | 'skipped';
+  server?: string;
+  org?: string;
+}
+
 /**
  * Registry of declarative integrations installed by the CLI.
  */
 export interface IntegrationsState {
   /** Installed declarative integrations */
   installed: InstalledIntegration[];
-  /** Agent setups skipped during onboarding. */
-  onboarding?: Record<string, { status: 'skipped' }>;
+  /** Per-agent setup initiated or skipped during onboarding. */
+  onboarding?: Partial<Record<string, AgentOnboardingState>>;
 }
 
 /**
