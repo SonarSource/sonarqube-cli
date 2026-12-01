@@ -44,6 +44,7 @@ import type { InitIntent } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 import { resolveBindingOrganization } from './binding-organization.ts';
+import { findProjectUnderGeneratedKey } from './no-project.ts';
 
 export interface DetectDeps {
   auth: ResolvedAuth;
@@ -236,6 +237,11 @@ async function chooseNewProjectPath(
   const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
   if (intent && !bindWithoutPrompt) {
     return { path: 'no-project', projectRoot, remote, repositorySlug };
+  }
+  // A project an earlier run created under the generated key is not bound, so the server misses it.
+  const existingKey = await findProjectUnderGeneratedKey(projectRoot, remote, deps);
+  if (existingKey) {
+    return { path: 'link-existing', projectRoot, remote, projectKey: existingKey };
   }
 
   const project = telemetry?.detected('bound_new');
