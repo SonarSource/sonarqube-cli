@@ -232,6 +232,52 @@ describe('agent plugin installation', () => {
     30000,
   );
 
+  it.each([
+    'git:github.com/SonarSource/sonarqube-agent-plugins',
+    'https://github.com/SonarSource/sonarqube-agent-plugins.git',
+    'git@github.com:SonarSource/sonarqube-agent-plugins@v2.7.0 (filtered)',
+  ])(
+    'recognizes a Pi user package source: %s',
+    async (source) => {
+      stub('pi', [{ stdout: `User packages:\n  ${source}\n    /some/cache/path` }]);
+      const result = await harness.run('integrate pi --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('SonarQube plugin already installed');
+      expect(invocations()).toEqual([['list']]);
+    },
+    30000,
+  );
+
+  it.each([
+    'User packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins-fork',
+    'Project packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins',
+  ])(
+    'does not treat a different or project-only Pi package as global: %s',
+    async (output) => {
+      stub('pi', [
+        { stdout: output },
+        {},
+        { stdout: 'User packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins' },
+      ]);
+      const result = await harness.run('integrate pi --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(invocations()).toEqual([
+        ['list'],
+        ['install', 'git:github.com/SonarSource/sonarqube-agent-plugins'],
+        ['list'],
+      ]);
+    },
+    30000,
+  );
+
+  it('preserves an unfamiliar Pi package list', async () => {
+    stub('pi', [{ stdout: 'unexpected output' }]);
+    const result = await harness.run('integrate pi --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toEqual([['list']]);
+    expect(result.stderr).toContain('Could not recognize the plugin list');
+  }, 30000);
+
   it('does not confuse OpenCode hook plugins with the SonarQube skills plugin', async () => {
     stub('opencode', [
       {
