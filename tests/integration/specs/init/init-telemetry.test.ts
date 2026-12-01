@@ -164,9 +164,9 @@ describe('sonar init telemetry', () => {
     TIMEOUT,
   );
 
-  it(
-    'reports creating a project bound to the repository',
-    async () => {
+  it.each([GITHUB_REMOTE, 'ssh://git@ssh.github.com:443/example/repository.git'])(
+    'reports creating a project bound to %s',
+    async (remote) => {
       interactive();
       await signInToCloud((s) =>
         s
@@ -177,7 +177,7 @@ describe('sonar init telemetry', () => {
             { id: 'repo-1', name: 'repository', slug: 'example/repository' },
           ]),
       );
-      withRemote(GITHUB_REMOTE);
+      withRemote(remote);
 
       const session = harness.runInteractive('init');
       await session.accept('Bind this repository');
@@ -185,6 +185,7 @@ describe('sonar init telemetry', () => {
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
+      expect(runEvent().remote_host).toBe('github');
       expect(runEvent().steps).toEqual([
         'login:already_done',
         'detect:success',

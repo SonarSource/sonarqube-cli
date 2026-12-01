@@ -26,6 +26,37 @@ import {
   remoteRepositorySlug,
 } from '@/commands/init/remote-host.ts';
 
+describe('GitHub alternate SSH endpoint', () => {
+  it.each([
+    'ssh://git@ssh.github.com:443/Example/Repository.git',
+    'ssh://git@SsH.GitHub.Com:443/Example/Repository',
+  ])('recognizes %s consistently', (remote) => {
+    expect(isBindableRemote(remote)).toBe(true);
+    expect(classifyRemoteHost(remote)).toBe('github');
+    expect(remoteRepositorySlug(remote)).toBe('Example/Repository');
+  });
+
+  it.each([
+    'https://ssh.github.com:443/example/repository.git',
+    'ssh://git@ssh.github.com:22/example/repository.git',
+    'ssh://git@ssh.github.com/example/repository.git',
+    'git@ssh.github.com:example/repository.git',
+    'ssh://git@ssh.github.com.example.org:443/example/repository.git',
+    'ssh://git@evilssh.github.com:443/example/repository.git',
+  ])('does not recognize %s as GitHub', (remote) => {
+    expect(isBindableRemote(remote)).toBe(false);
+    expect(classifyRemoteHost(remote)).toBe('other');
+    expect(remoteRepositorySlug(remote)).toBeNull();
+  });
+
+  it.each(['', 'example', 'example/repository/extra'])(
+    'does not derive a repository slug from malformed path %p',
+    (path) => {
+      expect(remoteRepositorySlug(`ssh://git@ssh.github.com:443/${path}`)).toBeNull();
+    },
+  );
+});
+
 describe('classifyRemoteHost', () => {
   it.each([
     ['https://github.com/example/repository.git', 'github'],
