@@ -33,14 +33,13 @@ function piStatus(output: string): PluginStatus {
   const prefixes = ['git:github.com/', 'https://github.com/', 'git@github.com:'];
   for (const line of userPackages.split('\n')) {
     if (!line.startsWith('  ') || line.startsWith('    ')) continue;
-    const source = line.trim().replace(/ \(filtered\)$/, '');
+    const source = line.trim().split(' ', 1)[0];
     const prefix = prefixes.find((candidate) => source.startsWith(candidate));
     if (!prefix) continue;
-    const repository = source
-      .slice(prefix.length)
-      .replace(/@[^\s]+$/, '')
-      .replace(/\.git$/, '');
-    if (repository === PLUGIN_REPOSITORY) return 'installed';
+    const repository = source.slice(prefix.length).split('@', 1)[0];
+    if (repository === PLUGIN_REPOSITORY || repository === `${PLUGIN_REPOSITORY}.git`) {
+      return 'installed';
+    }
   }
   return 'missing';
 }
