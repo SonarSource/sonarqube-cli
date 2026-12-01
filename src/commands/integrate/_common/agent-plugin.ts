@@ -220,7 +220,7 @@ export async function ensureAgentPlugin(
       warn('Could not check the Codex plugin marketplaces.');
       return false;
     }
-    console.info(`Installing the SonarQube plugin with ${installer.command}...`);
+    console.text(`     Installing the SonarQube plugin with ${installer.command}...`);
     for (const args of commands) {
       const result = await run(args, INSTALL_TIMEOUT_MS);
       if (result.exitCode !== 0) {
@@ -236,9 +236,7 @@ export async function ensureAgentPlugin(
       warn('Installation could not be verified; the installer may require confirmation.');
       return false;
     }
-    console.discreetSuccess(
-      'SonarQube plugin installed. Restart your agent session to load its skills.',
-    );
+    console.text('     SonarQube plugin installed. Restart your agent session to load its skills.');
     return true;
   } catch (error) {
     reportPluginError(error, installer.command, warn);
