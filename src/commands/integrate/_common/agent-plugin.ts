@@ -208,7 +208,7 @@ export async function ensureAgentPlugin(
     }
     const status = installer.status(listed.stdout);
     if (status === 'installed') {
-      console.info('SonarQube plugin is already installed.');
+      console.text('     SonarQube plugin already installed');
       return true;
     }
     if (status === 'unknown') {
