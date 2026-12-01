@@ -35,14 +35,6 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     displayName: 'SonarQube plugin',
     previewDescription: 'Adds SonarQube skills to your agent.',
     recordInstallation: false,
-    postFailureExample: {
-      title: 'Plugin setup remaining',
-      lines: [
-        `→ Check the agent CLI, then re-run: sonar integrate ${agent}`,
-        '→ Or install the plugin manually:',
-        ...agentPluginManualInstructions(integrationId).slice(1),
-      ],
-    },
     operations: [
       {
         id: 'install-agent-plugin',
