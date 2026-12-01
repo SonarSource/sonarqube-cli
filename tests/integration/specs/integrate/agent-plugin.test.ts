@@ -155,6 +155,7 @@ describe('agent plugin installation', () => {
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
       expect(invocations()).toEqual([]);
+      expect(result.stdout).not.toContain('Plugin setup remaining');
       expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).not.toContain(
         'SonarQube plugin',
       );
@@ -226,9 +227,9 @@ describe('agent plugin installation', () => {
     expect(invocations()).toHaveLength(2);
     expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
     expect(result.stdout).toContain(
-      '       codex plugin marketplace add SonarSource/sonarqube-agent-plugins',
+      'codex plugin marketplace add SonarSource/sonarqube-agent-plugins',
     );
-    expect(result.stdout).toContain('       codex plugin add sonarqube@sonar');
+    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
     expect(result.stderr).not.toContain('Install manually:');
     expect(result.stderr).not.toContain('SonarQube plugin setup was skipped');
   }, 30000);
@@ -295,13 +296,19 @@ describe('agent plugin installation', () => {
         'SonarQube plugin',
       );
       expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
-      expect(result.stdout).toContain('     Install manually:');
+      expect(result.stdout).toContain('Install manually:');
       expect(result.stdout).toContain(
-        '       claude plugin install sonarqube@claude-plugins-official --scope user',
+        'claude plugin install sonarqube@claude-plugins-official --scope user',
       );
       expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
       expect(result.stderr).not.toContain('Install manually:');
       expect(result.stderr).not.toContain('SonarQube plugin setup was skipped');
+      expect(result.stdout.indexOf('Plugin setup remaining')).toBeGreaterThan(
+        result.stdout.indexOf('Setup complete!'),
+      );
+      expect(result.stdout.indexOf('Install manually:')).toBeGreaterThan(
+        result.stdout.indexOf('Plugin setup remaining'),
+      );
     },
     30000,
   );
@@ -311,6 +318,20 @@ describe('agent plugin installation', () => {
     const result = await harness.run('integrate claude --non-interactive');
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain('claude is not installed or is not on PATH.');
+  }, 30000);
+
+  it('leaves Devin manual installation commands at the end of setup', async () => {
+    harness.withExtraEnv({ PATH: binDir });
+    const result = await harness.run('integrate devin --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
+    const remaining = result.stdout.indexOf('Plugin setup remaining');
+    expect(remaining).toBeGreaterThan(result.stdout.indexOf('Setup complete!'));
+    expect(result.stdout.slice(0, remaining)).not.toContain('devin plugins install');
+    expect(result.stdout.slice(remaining)).toContain(
+      'devin plugins install --local --yes SonarSource/sonarqube-agent-plugins',
+    );
+    expect(result.stderr).not.toContain('devin plugins install');
   }, 30000);
 
   it('bounds a stuck plugin check', async () => {

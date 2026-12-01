@@ -21,7 +21,7 @@
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { FeatureDeclaration } from '@/core/framework/features';
 
-import { ensureAgentPlugin } from '../agent-plugin.ts';
+import { agentPluginManualInstructions, ensureAgentPlugin } from '../agent-plugin.ts';
 import type { IntegrateAgentOptions } from '../types.ts';
 
 export const AGENT_PLUGIN_FEATURE_ID = 'agent-plugin';
@@ -35,14 +35,16 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     previewDescription: 'Adds SonarQube skills to your agent.',
     recordInstallation: false,
     failureMode: 'skip',
+    postFailureExample: {
+      title: 'Plugin setup remaining',
+      lines: agentPluginManualInstructions(integrationId),
+    },
     operations: [
       {
         id: 'install-agent-plugin',
         apply: async (context) => {
           if (!(await ensureAgentPlugin(integrationId, context.targetRoot, context.console))) {
-            throw new CommandFailedError(
-              'SonarQube plugin setup was skipped. Follow the manual instructions above.',
-            );
+            throw new CommandFailedError('SonarQube plugin setup was skipped.');
           }
         },
       },
