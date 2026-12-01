@@ -356,10 +356,11 @@ export async function resolveRepos(
     });
   }
 
-  const bitbucketWorkspace =
-    almKey === 'bitbucket' && opts.repo?.some((slug) => slug.includes('/'))
-      ? await resolveBitbucketWorkspace(client, orgKey)
-      : undefined;
+  const needsBitbucketWorkspace =
+    almKey === 'bitbucket' && opts.repo?.some((slug) => slug.includes('/'));
+  const bitbucketWorkspace = needsBitbucketWorkspace
+    ? await resolveBitbucketWorkspace(client, orgKey)
+    : undefined;
 
   return selectRepos(
     {
@@ -369,10 +370,9 @@ export async function resolveRepos(
       platformScope: "the selected organization's DevOps platform",
       noRepositoriesHint:
         'The organization may have no repositories visible to its connected DevOps platform, or the platform connection may need to be reconfigured.',
-      notFoundHint:
-        almKey === 'bitbucket'
-          ? 'Check that the repository workspace matches the linked Bitbucket workspace. To link an existing project, run sonar init --link <key>.'
-          : 'Check that the repository slug(s) are correct and visible to the org.',
+      notFoundHint: needsBitbucketWorkspace
+        ? 'Check that the repository slug(s) are correct, visible to the org, and that the workspace matches the linked Bitbucket workspace.'
+        : 'Check that the repository slug(s) are correct and visible to the org.',
       bitbucketWorkspace,
       almKey,
       onlyPrivateProjects,

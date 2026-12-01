@@ -524,6 +524,7 @@ describe('sonar import', () => {
       ['BITBUCKET', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
       [' bitbucket ', 'workspace/repository', true, 'https://bitbucket.org/workspace'],
       ['bitbucket', 'repository', true, 'https://bitbucket.org/workspace'],
+      ['bitbucket', 'repositry', false, 'https://bitbucket.org/workspace'],
       ['bitbucket', 'workspace/repository', true, 'https://bitbucket.org/workspace/'],
       ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org/workspace//'],
       ['bitbucket', 'workspace/repository', false, 'https://bitbucket.org//workspace'],
@@ -584,11 +585,54 @@ describe('sonar import', () => {
             '{repo-uuid}',
           );
         } else {
-          expect(result.stdout + result.stderr).toContain('not found');
-          if (almKey === 'bitbucket') {
-            expect(result.stdout + result.stderr).toContain('sonar init --link <key>');
+          const output = result.stdout + result.stderr;
+          expect(output).toContain('not found');
+          expect(output).toContain('repository slug(s) are correct');
+          expect(output).toContain('visible to the org');
+          expect(output).not.toContain('sonar init');
+          if (almKey === 'bitbucket' && slug.includes('/')) {
+            expect(output).toContain('workspace matches the linked Bitbucket workspace');
+          } else {
+            expect(output).not.toContain('linked Bitbucket workspace');
           }
         }
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'reports a workspace lookup failure without init-specific import advice',
+      async () => {
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            {
+              key: 'my-org',
+              name: 'My Organization',
+              alm: { key: 'bitbucket' },
+              actions: ADMIN_ACTIONS,
+            },
+          ])
+          .withOrganizationBindingsError(500)
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run('import --non-interactive --repo workspace/repository', {
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+        });
+
+        expect(result.exitCode).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('Failed to verify the linked Bitbucket workspace');
+        expect(output).toContain('Check your connection and retry.');
+        expect(output).not.toContain('sonar init');
+        expect(
+          server
+            .getRecordedRequests()
+            .filter((request) => request.path === '/api/alm_integration/provision_projects'),
+        ).toHaveLength(0);
       },
       { timeout: 15000 },
     );

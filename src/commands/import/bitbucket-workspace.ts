@@ -32,7 +32,7 @@ export async function resolveBitbucketWorkspace(
       throw new CommandFailedError(
         `Failed to verify the linked Bitbucket workspace: ${error.message}`,
         {
-          remediationHint: 'Check your connection and retry, or run sonar init --link <key>.',
+          remediationHint: 'Check your connection and retry.',
         },
       );
     },
