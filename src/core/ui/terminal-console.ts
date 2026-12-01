@@ -319,7 +319,7 @@ export class TerminalConsole implements Console {
   }
 
   warn(message: string): void {
-    this.write(process.stderr, `⚠️ ${yellow(message)}`);
+    this.write(process.stderr, `⚠️  ${yellow(message)}`);
   }
 
   error(message: string): void {

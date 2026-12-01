@@ -148,7 +148,7 @@ describe('TerminalConsole lines: real output', () => {
     });
     try {
       terminal.warn('be careful');
-      expect(output.join('')).toContain('be careful');
+      expect(output.join('')).toBe('⚠️  be careful\n');
     } finally {
       spy.mockRestore();
     }
