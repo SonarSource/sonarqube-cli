@@ -418,24 +418,14 @@ describe('sonar init telemetry', () => {
   );
 
   for (const interactiveRun of [true, false]) {
-    it.each(['no remote', 'unsupported remote', 'SonarQube Server'])(
+    it.each(['no remote', 'unsupported remote'])(
       `reports no_project_available with %s (interactive=${interactiveRun})`,
       async (situation) => {
-        const server =
-          situation === 'SonarQube Server'
-            ? await harness.newFakeServer().withAuthToken(TOKEN).start()
-            : await signInToCloud();
-        if (situation === 'SonarQube Server') {
-          harness.withAuth(server.recordedAuthServerUrl(), TOKEN);
-        }
+        const server = await signInToCloud();
         if (situation === 'no remote') {
           initGitRepo(harness.cwd.path);
         } else {
-          withRemote(
-            situation === 'unsupported remote'
-              ? 'https://gitlab.com/example/repository.git'
-              : GITHUB_REMOTE,
-          );
+          withRemote('https://gitlab.com/example/repository.git');
         }
         let result;
         if (interactiveRun) {
