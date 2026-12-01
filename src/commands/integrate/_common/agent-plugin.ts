@@ -140,7 +140,7 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
   },
   opencode: {
     command: 'opencode',
-    list: ['plugin', 'list', '--standalone'],
+    list: ['plugin', 'list'],
     install: [['plugin', 'add', `github:${REPOSITORY}#master`]],
     status: openCodeStatus,
   },
@@ -229,7 +229,10 @@ export async function ensureAgentPlugin(
       installer.command,
       args,
       {
-        cwd: installRoot,
+        cwd:
+          integrationId === 'opencode' && args[0] === 'plugin' && args[1] === 'list'
+            ? process.cwd()
+            : installRoot,
         stdin: 'ignore',
         killProcessTree: true,
         env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
