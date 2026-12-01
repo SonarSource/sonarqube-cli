@@ -567,7 +567,12 @@ describe.skipIf(IS_WINDOWS)('integrate opencode — OpenCode version notices', (
     );
     chmodSync(script, 0o755);
     harness.withExtraEnv({ PATH: `${binDir}:${pathWithoutOpenCode()}` });
-    return () => existsSync(marker) && readFileSync(marker, 'utf8').trim() === '--version';
+    return () =>
+      existsSync(marker) &&
+      readFileSync(marker, 'utf8')
+        .trim()
+        .split('\n')
+        .filter((line) => line === '--version').length === 1;
   }
 
   async function installAndExpectNoNotice(): Promise<void> {

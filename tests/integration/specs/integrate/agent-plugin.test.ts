@@ -67,6 +67,14 @@ const AGENTS = [
     commands: [['plugins', 'install', '--local', '--yes', 'SonarSource/sonarqube-agent-plugins']],
   },
   {
+    agent: 'opencode',
+    binary: 'opencode',
+    empty: 'No plugins found',
+    installed:
+      'ID          VERSION  SOURCE\r\nsonarqube   2.7.0    github:SonarSource/sonarqube-agent-plugins#master',
+    commands: [['plugin', 'add', 'github:SonarSource/sonarqube-agent-plugins#master']],
+  },
+  {
     agent: 'pi',
     binary: 'pi',
     empty: 'No packages installed.',
@@ -97,11 +105,11 @@ describe('agent plugin installation', () => {
   function stub(binary: string, sequence: readonly StubResponse[]): void {
     installRecordingStub(join(binDir, IS_WINDOWS ? `${binary}.exe` : binary), {
       invocationsFile: invocationFile,
-      sequence: [...sequence],
+      sequence: [...(binary === 'opencode' ? [{ stdout: 'opencode v2.4.3' }] : []), ...sequence],
     });
   }
 
-  function invocations(): string[][] {
+  function allInvocations(): string[][] {
     const file = harness.cliHome.file('plugin-invocations.jsonl');
     return file.exists()
       ? file
@@ -110,6 +118,10 @@ describe('agent plugin installation', () => {
           .split('\n')
           .map((line) => (JSON.parse(line) as { argv: string[] }).argv)
       : [];
+  }
+
+  function invocations(): string[][] {
+    return allInvocations().filter((argv) => argv[0] !== '--version');
   }
 
   for (const { agent, binary, empty, installed, commands } of AGENTS) {
@@ -123,6 +135,8 @@ describe('agent plugin installation', () => {
       const result = await harness.run(`integrate ${agent} --non-interactive`);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('     SonarQube plugin installed.');
+      if (agent === 'opencode')
+        expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([['--version']]);
       expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
       expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
       expect(result.stdout.indexOf('SonarQube plugin installed.')).toBeLessThan(
@@ -143,7 +157,7 @@ describe('agent plugin installation', () => {
       }
     }, 30000);
 
-    it(`${agent} lets Customize skip plugin installation without calling the agent`, async () => {
+    it(`${agent} lets Customize skip plugin installation without plugin commands`, async () => {
       stub(binary, [{ stdout: installed }]);
       const session = harness.runInteractive(`integrate ${agent}`);
       await chooseCustomize(session);
@@ -156,6 +170,7 @@ describe('agent plugin installation', () => {
       expect(result.exitCode).toBe(0);
       expect(invocations()).toEqual([]);
       expect(result.stdout).not.toContain('Plugin setup remaining');
+      if (agent === 'opencode') expect(allInvocations()).toEqual([['--version']]);
       expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).not.toContain(
         'SonarQube plugin',
       );
@@ -177,6 +192,8 @@ describe('agent plugin installation', () => {
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('     SonarQube plugin installed.');
+      if (agent === 'opencode')
+        expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([['--version']]);
       expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
       expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
       expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
@@ -191,6 +208,65 @@ describe('agent plugin installation', () => {
       expect(invocations()).toHaveLength(1);
     }, 30000);
   }
+
+  it.each([
+    { stdout: 'opencode 1.19.6' },
+    { stdout: 'unrecognized version output' },
+    { stdout: 'opencode 2.4.3', exitCode: 1 },
+  ])(
+    'does not invoke the OpenCode plugin installer without a confirmed V2 CLI: %j',
+    async (version) => {
+      installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
+        invocationsFile: invocationFile,
+        sequence: [version],
+      });
+      const result = await harness.run('integrate opencode --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(allInvocations()).toEqual([['--version']]);
+      expect(result.stdout).toContain('Plugin setup remaining');
+      expect(result.stdout).not.toContain('Installing SonarQube plugin');
+    },
+    30000,
+  );
+
+  it('does not confuse OpenCode hook plugins with the SonarQube skills plugin', async () => {
+    stub('opencode', [
+      {
+        stdout:
+          'ID  VERSION  SOURCE\nsonar-secrets  local  /home/test/.config/opencode/plugins/sonar-secrets.ts',
+      },
+      {},
+      {
+        stdout:
+          'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master',
+      },
+    ]);
+    const result = await harness.run('integrate opencode --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(invocations()).toEqual([
+      ['plugin', 'list', '--standalone'],
+      ['plugin', 'add', 'github:SonarSource/sonarqube-agent-plugins#master'],
+      ['plugin', 'list', '--standalone'],
+    ]);
+  }, 30000);
+
+  it.each(['unknown output', 'ID  VERSION  SOURCE', 'ID  VERSION  SOURCE\nsonarqube'])(
+    'preserves an unfamiliar OpenCode plugin list: %s',
+    async (output) => {
+      stub('opencode', [{ stdout: output }]);
+      const result = await harness.run('integrate opencode --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(invocations()).toEqual([['plugin', 'list', '--standalone']]);
+      expect(result.stderr.match(/SonarQube plugin:/g)).toHaveLength(1);
+      expect(result.stdout).toContain(
+        'opencode plugin add github:SonarSource/sonarqube-agent-plugins#master',
+      );
+      expect(result.stdout.indexOf('Plugin setup remaining')).toBeGreaterThan(
+        result.stdout.indexOf('Setup complete!'),
+      );
+    },
+    30000,
+  );
 
   it('checks a local Codex installation without requesting the remote catalog', async () => {
     stub('codex', [{ stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' }]);

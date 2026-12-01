@@ -58,8 +58,8 @@ let agentCliStubDir: string | undefined;
 function getAgentCliStubDir(): string {
   if (agentCliStubDir) return agentCliStubDir;
   const binDir = mkdtempSync(join(tmpdir(), 'sonar-agent-cli-stubs-'));
-  // Reuse linked binaries across harnesses: copying six Bun runtimes per test overwhelms Windows I/O.
-  for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi']) {
+  // Reuse linked binaries across harnesses: copying Bun runtimes per test overwhelms Windows I/O.
+  for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi', 'opencode']) {
     installRecordingStub(
       join(binDir, IS_WINDOWS ? `${command}.exe` : command),
       { invocationsFile: join(binDir, `${command}-invocations.jsonl`), fallback: { exitCode: 1 } },
