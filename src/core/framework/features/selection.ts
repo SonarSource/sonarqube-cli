@@ -128,9 +128,22 @@ export async function customizeFeatureSelection<TOptions>(
   const toRemove = [...recommended.toRemove];
   const declined = [...recommended.declined];
 
-  for (const application of recommended.toInstall) {
+  await recommended.toInstall.reduce(async (previous, application) => {
+    await previous;
     const { feature } = application;
-    const action = await resolveAvailableFeatureAction(feature, application.installed, console);
+    let installed = application.installed;
+    if (feature.inspectInstalled) {
+      const inspected = await feature.inspectInstalled(application.targetRoot);
+      if (inspected === undefined) {
+        console.warn(
+          `Could not check whether ${feature.displayName} is installed; leaving it unchanged.`,
+        );
+        declined.push(feature.id);
+        return;
+      }
+      installed = inspected;
+    }
+    const action = await resolveAvailableFeatureAction(feature, installed, console);
     if (action === 'install') {
       toInstall.push(await customizeSubfeatureSelection(application, declined, console));
     } else if (action === 'uninstall') {
@@ -138,7 +151,7 @@ export async function customizeFeatureSelection<TOptions>(
     } else {
       declined.push(feature.id);
     }
-  }
+  }, Promise.resolve());
 
   return { toInstall, toRemove, declined };
 }
@@ -149,7 +162,8 @@ async function customizeSubfeatureSelection<TOptions>(
   console: Console,
 ): Promise<FeatureApplication<TOptions>> {
   const subfeatureApplications: SubfeatureApplication<TOptions>[] = [];
-  for (const subfeatureApplication of application.subfeatureApplications) {
+  await application.subfeatureApplications.reduce(async (previous, subfeatureApplication) => {
+    await previous;
     const { subfeature } = subfeatureApplication;
     let { active } = subfeatureApplication;
     if (subfeatureApplication.available === true && subfeature.required !== true) {
@@ -159,7 +173,7 @@ async function customizeSubfeatureSelection<TOptions>(
       }
     }
     subfeatureApplications.push({ ...subfeatureApplication, active });
-  }
+  }, Promise.resolve());
   return { ...application, subfeatureApplications };
 }
 
