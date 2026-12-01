@@ -181,7 +181,8 @@ describe('agent plugin installation', () => {
       stub(binary, [{ stdout: installed }]);
       const result = await harness.run(`integrate ${agent} --non-interactive`);
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('SonarQube plugin is already installed.');
+      expect(result.stdout).toContain('     SonarQube plugin already installed');
+      expect(result.stdout).not.toMatch(/ℹ\s+SonarQube plugin/);
       expect(invocations()).toHaveLength(1);
     }, 30000);
   }
