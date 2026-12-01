@@ -30,6 +30,7 @@ import type {
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
 import { resolveDevinConfigDir } from '@/core/host/environment/devin-config-dir.ts';
 
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createCompletionAnalysisHookSubfeature } from '../_common/features/completion-analysis-hook-feature.ts';
 import {
   createContextAugmentationSubfeature,
@@ -267,5 +268,6 @@ export const devinIntegration: IntegrationDeclaration<DevinIntegrationOptions> =
       resolveConfigPath: resolveDevinMcpConfigPath,
       alwaysGlobal: true,
     }),
+    createAgentPluginFeature(DEVIN_INTEGRATION_ID),
   ],
 };

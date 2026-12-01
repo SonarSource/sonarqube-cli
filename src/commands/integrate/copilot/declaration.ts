@@ -27,6 +27,7 @@ import type {
 } from '@/core/framework/features';
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
 
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import {
   createCompletionAnalysisHookSubfeature,
   STOP_SCRIPT_REL,
@@ -92,6 +93,7 @@ export const copilotIntegration: IntegrationDeclaration<CopilotIntegrationOption
     createMcpServerFeature<CopilotIntegrationOptions>({
       resolveConfigPath: resolveCopilotMcpConfigPath,
     }),
+    createAgentPluginFeature(COPILOT_INTEGRATION_ID),
   ],
 };
 

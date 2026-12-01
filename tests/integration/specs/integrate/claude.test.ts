@@ -1373,6 +1373,7 @@ describe('integrate claude — interactive feature selection', () => {
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1424,6 +1425,7 @@ describe('integrate claude — interactive feature selection', () => {
         await chooseCustomize(session);
         await session.accept('Install secrets detection?');
         await session.accept('Install MCP server?');
+        await session.decline('Install SonarQube plugin?');
         result = await session.waitFinish();
       } else {
         result = await harness.run('integrate claude --non-interactive', { extraEnv });
@@ -1454,6 +1456,7 @@ describe('integrate claude — interactive feature selection', () => {
       await chooseCustomize(session);
       await session.decline('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1508,6 +1511,7 @@ ${result.stderr}`;
       await chooseCustomize(session);
       await session.decline('Install secrets detection?');
       await session.decline('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(1);
@@ -1583,6 +1587,7 @@ ${result.stderr}`).toContain('Installation cancelled');
       await session.accept('Install secrets detection?');
       await session.accept('Install Vortex?');
       await session.accept('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1640,6 +1645,7 @@ ${result.stderr}`).toContain('Installation cancelled');
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1699,6 +1705,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1731,6 +1738,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.decline('Proceed with removal?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1756,6 +1764,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.decline('secrets detection (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1802,6 +1811,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.decline('secrets detection (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1896,6 +1906,7 @@ ${result.stderr}`).not.toContain('Keep?');
       await session.accept('Proceed with removal?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1960,6 +1971,7 @@ ${result.stderr}`).not.toContain('Keep?');
       await session.decline('Vortex (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -2002,6 +2014,7 @@ ${result.stderr}`).not.toContain('Keep?');
       await session.accept('Install secrets detection?');
       await session.decline('Install Vortex?');
       await session.accept('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);

@@ -96,7 +96,7 @@ describe('integrateCommand', () => {
 
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
-    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue();
+    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -123,7 +123,7 @@ describe('integrateCommand', () => {
     await integrateClaude({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
-    expect(ensureAgentPluginSpy).toHaveBeenCalledWith('claude-code', homedir(), fake);
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('validates organization is provided when server is SonarQube Cloud', async () => {

@@ -69,6 +69,83 @@ describe('generic integration installer', () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
+  it('shows externally owned actions in the summary without recording or offering to remove them', async () => {
+    const state = getDefaultState('test');
+    loadStateSpy.mockReturnValue(state);
+    const calls: string[] = [];
+    const integration = registerIntegration(registry, 'external-action', [
+      {
+        id: 'plugin',
+        displayName: 'External plugin',
+        recordInstallation: false,
+        operations: [
+          {
+            id: 'install',
+            apply: () => {
+              calls.push('install');
+            },
+          },
+        ],
+      },
+    ]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const installed = await installIntegration({
+        registry,
+        integrationId: integration.id,
+        options: {},
+        targetRoot: tempDir,
+        scope: 'global',
+        console: fake,
+        nonInteractive: true,
+      });
+      expect(installed.map((feature) => feature.featureId)).toEqual(['plugin']);
+      expect(state.integrations.installed).toEqual([]);
+    }
+    expect(calls).toEqual(['install', 'install']);
+    expect(fake.calls.some((call) => call.method === 'phase' && call.args[0] === 'Installed')).toBe(
+      true,
+    );
+  });
+
+  it('continues past an optional feature failure without reporting it as installed', async () => {
+    const state = getDefaultState('test');
+    loadStateSpy.mockReturnValue(state);
+    const integration = registerIntegration(registry, 'optional-failure', [
+      {
+        id: 'plugin',
+        displayName: 'External plugin',
+        failureMode: 'warn',
+        operations: [
+          {
+            id: 'install',
+            apply: () => {
+              throw new Error('Plugin installation skipped');
+            },
+          },
+        ],
+      },
+      {
+        id: 'other',
+        displayName: 'Other feature',
+        operations: [{ id: 'other-operation', apply: () => undefined }],
+      },
+    ]);
+    const installed = await installIntegration({
+      registry,
+      integrationId: integration.id,
+      options: {},
+      targetRoot: tempDir,
+      scope: 'global',
+      console: fake,
+      nonInteractive: true,
+    });
+    expect(installed.map((feature) => feature.featureId)).toEqual(['other']);
+    expect(state.integrations.installed[0]?.features.map((feature) => feature.featureId)).toEqual([
+      'other',
+    ]);
+    expect(hasUiCall('warn', 'Plugin installation skipped')).toBe(true);
+  });
+
   it('applies selected resources and operations, records state, and emits generic messages', async () => {
     const state = getDefaultState('test');
     loadStateSpy.mockReturnValue(state);
