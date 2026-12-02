@@ -387,6 +387,11 @@ wD52B1oWBEBT48XRlvsNx3SUObmjEdivx/T95dgS9486MlhLDTA=
 -----END PGP SIGNATURE-----`,
 };
 
+// Populated by `bun run fetch:signatures` from package.json `agentPlugins` once that version is
+// published to binaries.sonarsource.com. An empty version or signature means no bundle is pinned.
+export const SONARQUBE_AGENT_PLUGINS_VERSION = '';
+export const SONARQUBE_AGENT_PLUGINS_SIGNATURE = ``;
+
 export const SCA_SCANNER_CLI_VERSION = '2025.6.0.26564';
 
 export const SCA_SCANNER_CLI_EXTENSIONS: Record<string, DependencyExtension> = {

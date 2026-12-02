@@ -97,6 +97,9 @@ export const SCA_SCANNER_CACHE_DIR = join(CLI_DIR, 'sca-scanner-cache');
 
 export const BIN_DIR = join(CLI_DIR, 'bin');
 
+/** CLI-owned copy of the SonarQube agent plugin bundle, registered with agents as a local marketplace. */
+export const AGENT_PLUGINS_DIR = join(CLI_DIR, 'agent-plugins');
+
 /** Directory used for global git hooks when core.hooksPath is set via sonar integrate git --global. */
 export const GLOBAL_HOOKS_DIR = join(CLI_DIR, 'hooks');
 
@@ -185,6 +188,7 @@ export const SONAR_CONTAINER_SCANNER_DIST_PREFIX = 'CommercialDistribution/sonar
  * path embeds the platform: `${SONAR_CONTEXT_AUGMENTATION_DIST_PREFIX}-${platform}/...`.
  */
 export const SONAR_CONTEXT_AUGMENTATION_DIST_PREFIX = 'Distribution/sonar-context-augmentation';
+export const SONARQUBE_AGENT_PLUGINS_DIST_PREFIX = 'Distribution/sonarqube-agent-plugins';
 export const CLI_STABLE_VERSION_PATH = 'Distribution/sonarqube-cli/stable.version';
 export const UPDATE_SCRIPT_BASE_URL =
   'https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts';

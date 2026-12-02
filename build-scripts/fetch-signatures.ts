@@ -66,6 +66,12 @@ interface ExternalBinary {
   platformNaming?: PlatformNamingScheme;
 }
 
+interface PinnedArchive {
+  version: string;
+  binaryPath: string;
+  artifactId: string;
+}
+
 interface SignatureResult {
   platform: string;
   armoredSignature: string;
@@ -81,7 +87,11 @@ async function fetchSignatures(): Promise<void> {
 
   const pkg = JSON.parse(readFileSync(PACKAGE_JSON_PATH, 'utf-8')) as {
     externalBinaries: Record<string, ExternalBinary>;
+    agentPlugins?: PinnedArchive;
   };
+  if (pkg.agentPlugins) {
+    await fetchAgentPluginsSignature(pkg.agentPlugins, verificationKey);
+  }
   for (const [binaryName, externalBinary] of Object.entries(pkg.externalBinaries)) {
     const { version, platforms } = externalBinary;
     console.log(`Fetching signatures for ${binaryName} v${version}\n`);
@@ -114,6 +124,34 @@ async function fetchSignatures(): Promise<void> {
     );
     console.log('');
   }
+}
+
+/** The platform-independent agent plugin bundle: one archive and one signature. */
+async function fetchAgentPluginsSignature(
+  archive: PinnedArchive,
+  verificationKey: openpgp.Key,
+): Promise<void> {
+  const { version, binaryPath, artifactId } = archive;
+  let signature = '';
+  if (version) {
+    console.log(`Fetching signature for ${artifactId} v${version}\n`);
+    const ascUrl = `${SONARSOURCE_BINARIES_URL}/${binaryPath}/${artifactId}-${version}.tar.gz.asc`;
+    signature = (await fetchTrustedSignature(ascUrl, artifactId, verificationKey)) ?? '';
+  } else {
+    console.log(`No ${artifactId} version pinned; clearing its signature\n`);
+  }
+
+  let content = readFileSync(SIGNATURES_TS_PATH, 'utf-8');
+  content = content.replace(
+    /^export const SONARQUBE_AGENT_PLUGINS_VERSION = '.*';$/m,
+    `export const SONARQUBE_AGENT_PLUGINS_VERSION = '${version}';`,
+  );
+  content = content.replace(
+    /^export const SONARQUBE_AGENT_PLUGINS_SIGNATURE = `[^`]*`;$/m,
+    `export const SONARQUBE_AGENT_PLUGINS_SIGNATURE = \`${signature.trim()}\`;`,
+  );
+  writeFileSync(SIGNATURES_TS_PATH, content, 'utf-8');
+  console.log(`Patched ${SIGNATURES_TS_PATH.toString()}\n`);
 }
 
 function patchSignaturesTs(
@@ -184,9 +222,21 @@ async function fetchAndVerifySignature(
   // The map key must match the URL platform so runtime lookups in signatures.ts
   // resolve correctly when a binary maps `x86-64 → x64`.
   const mapPlatformKey = urlPlatformKey(platform, binary);
-  const ascUrl = buildAscUrl(platform, binary);
+  const armoredSignature = await fetchTrustedSignature(
+    buildAscUrl(platform, binary),
+    displayPlatformKey,
+    verificationKey,
+  );
+  return armoredSignature ? { platform: mapPlatformKey, armoredSignature } : null;
+}
 
-  console.log(`  ${displayPlatformKey} … `);
+/** Download a detached signature, or null when it is not published, and check its issuer. */
+async function fetchTrustedSignature(
+  ascUrl: string,
+  label: string,
+  verificationKey: openpgp.Key,
+): Promise<string | null> {
+  console.log(`  ${label} … `);
 
   const ascResponse = await fetch(ascUrl);
   if (!ascResponse.ok) {
@@ -198,13 +248,13 @@ async function fetchAndVerifySignature(
       return null;
     }
     throw new Error(
-      `${displayPlatformKey}: ASC download failed: ${ascResponse.status} ${ascResponse.statusText}`,
+      `${label}: ASC download failed: ${ascResponse.status} ${ascResponse.statusText}`,
     );
   }
   const armoredSignature = await ascResponse.text();
 
   // Validate the .asc is a well-formed OpenPGP signature issued by the trusted key.
-  // Full binary verification happens at runtime during `sonar install *`.
+  // Full verification of the downloaded artifact happens at runtime.
   const signature = await openpgp.readSignature({ armoredSignature });
   const trustedKeyIDs = new Set([
     verificationKey.getKeyID().toHex(),
@@ -213,12 +263,11 @@ async function fetchAndVerifySignature(
   const signatureKeyIDs = signature.packets.map((p) => p.issuerKeyID.toHex());
   if (!signatureKeyIDs.some((id) => trustedKeyIDs.has(id))) {
     throw new Error(
-      `${displayPlatformKey}: signature not issued by the trusted SonarSource key ` +
+      `${label}: signature not issued by the trusted SonarSource key ` +
         `(got key IDs: ${signatureKeyIDs.join(', ')})`,
     );
   }
-
-  return { platform: mapPlatformKey, armoredSignature };
+  return armoredSignature;
 }
 
 try {
