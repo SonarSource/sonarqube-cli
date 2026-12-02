@@ -324,6 +324,24 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
     );
 
     it(
+      'skips a pipeline when sonar-project.properties configures the analysis',
+      async () => {
+        const existing = 'build:\n  stage: test\n  script: make\n';
+        harness.cwd.writeFile(GITLAB_CI, existing);
+        harness.cwd.writeFile('sonar-project.properties', 'sonar.sources=src\n');
+        await startServer();
+
+        const result = await harness.run(LINK);
+
+        expect(harness.cwd.file(GITLAB_CI).asText()).toBe(existing);
+        expect(result.stdout).toContain(
+          'No CI pipeline was generated: the repository already has a SonarQube analysis configuration.',
+        );
+      },
+      TIMEOUT,
+    );
+
+    it(
       'skips a repository that uses another CI system',
       async () => {
         harness.cwd.writeFile('Jenkinsfile', 'pipeline {}\n');

@@ -26,12 +26,7 @@ import { HTTP_STATUS_BAD_REQUEST } from '@/core/server/http-constants.ts';
 import { deleteBranchUnlessRequestOpen } from '../branch-guard.ts';
 import { hasExistingProjectAnalysis } from '../shared.ts';
 import type { OnboardCiSqsClient } from '../sqs-api.ts';
-import {
-  type CiFileSkip,
-  classifyExistingCiFile,
-  classifyRootFiles,
-  DEFAULT_CI_FILE,
-} from './assessment.ts';
+import { classifyCiFiles, DEFAULT_CI_FILE } from './assessment.ts';
 import {
   buildUpdatedCiYml,
   generateCiYml,
@@ -77,19 +72,6 @@ function isBranchAlreadyExistsError(err: unknown): boolean {
   );
 }
 
-function toSkip(skip: CiFileSkip | null): RepoClassification | null {
-  return skip && { outcome: 'skip', ...skip };
-}
-
-/** Root-file checks for a repo without a CI config file yet. */
-async function classifyNewRepo(
-  ctx: ProcessRepoContext,
-  repo: RepoWithBranch,
-): Promise<RepoClassification | null> {
-  const treeEntries = await ctx.gitlab.listRepoTree(repo.id, repo.default_branch);
-  return toSkip(classifyRootFiles(new Set(treeEntries.map((f: GitLabTreeEntry) => f.name))));
-}
-
 export async function assessRepo(
   ctx: ProcessRepoContext,
   repo: RepoWithBranch,
@@ -130,17 +112,15 @@ export async function assessRepo(
   const rawCi = await ctx.gitlab.getFileContent(repo.id, ciFilePath, repo.default_branch);
   const existingCi = rawCi === '' ? null : rawCi;
 
-  const skip =
-    existingCi !== null
-      ? toSkip(
-          classifyExistingCiFile(existingCi, ciFilePath, {
-            stage: ctx.options.stage,
-            fromTemplate: Boolean(ctx.jobTemplateContent),
-          }),
-        )
-      : await classifyNewRepo(ctx, repo);
+  const treeEntries = await ctx.gitlab.listRepoTree(repo.id, repo.default_branch);
+  const skip = classifyCiFiles(
+    existingCi,
+    ciFilePath,
+    new Set(treeEntries.map((f: GitLabTreeEntry) => f.name)),
+    { stage: ctx.options.stage, fromTemplate: Boolean(ctx.jobTemplateContent) },
+  );
   if (skip) {
-    return skip;
+    return { outcome: 'skip', ...skip };
   }
 
   const openMrs = await ctx.gitlab.listOpenMergeRequests(repo.id, CI_BRANCH);

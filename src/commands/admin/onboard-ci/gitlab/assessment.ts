@@ -24,6 +24,7 @@ import { hasSonarAnalysis } from '../ci-detection.ts';
 import { GITLAB_DEFAULT_STAGES, GITLAB_IMPLICIT_STAGES, SkipReason } from './types.ts';
 
 export const DEFAULT_CI_FILE = '.gitlab-ci.yml';
+const SONAR_PROJECT_PROPERTIES = 'sonar-project.properties';
 
 enum OtherCiMarker {
   Jenkinsfile = 'Jenkinsfile',
@@ -56,8 +57,27 @@ function stageConflicts(existingCiContent: string, requestedStage: string): bool
   }
 }
 
-/** Why the job cannot be appended to the existing CI file, if it cannot. */
-export function classifyExistingCiFile(
+/**
+ * Why the repository's files rule out adding the job, if they do. `existingCi` is the CI file's
+ * content, or null when there is none; `rootFiles` are the names at the repository root.
+ */
+export function classifyCiFiles(
+  existingCi: string | null,
+  ciFilePath: string,
+  rootFiles: ReadonlySet<string>,
+  job: CiJobShape,
+): CiFileSkip | null {
+  if (existingCi === null) {
+    return classifyRootFiles(rootFiles);
+  }
+  // As on GitHub, the properties file means the repository is analyzed whatever its CI file holds.
+  if (rootFiles.has(SONAR_PROJECT_PROPERTIES)) {
+    return { reason: SkipReason.AlreadyConfigured };
+  }
+  return classifyExistingCiFile(existingCi, ciFilePath, job);
+}
+
+function classifyExistingCiFile(
   existingCi: string,
   ciFilePath: string,
   job: CiJobShape,
@@ -85,12 +105,11 @@ export function classifyExistingCiFile(
   return null;
 }
 
-/** Why a repository without a CI file should not get one, judging by the names at its root. */
-export function classifyRootFiles(rootFiles: ReadonlySet<string>): CiFileSkip | null {
+function classifyRootFiles(rootFiles: ReadonlySet<string>): CiFileSkip | null {
   if (Object.values(OtherCiMarker).some((f) => rootFiles.has(f))) {
     return { reason: SkipReason.OtherCiDetected };
   }
-  if (rootFiles.has('sonar-project.properties')) {
+  if (rootFiles.has(SONAR_PROJECT_PROPERTIES)) {
     return { reason: SkipReason.AlreadyConfigured };
   }
   return null;

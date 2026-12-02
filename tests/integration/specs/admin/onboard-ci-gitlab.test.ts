@@ -450,6 +450,32 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(gitlabServer.createdMrs).toHaveLength(0);
     });
 
+    it('skips repo with sonar-project.properties and a CI file without analysis (ALREADY_CONFIGURED)', async () => {
+      const { gitlabServer } = await startServers(harness, {
+        gitlabProjects: [
+          {
+            id: 9,
+            name: 'props-and-ci-repo',
+            path_with_namespace: `${GROUP}/props-and-ci-repo`,
+            default_branch: 'main',
+            rootFiles: [
+              { name: 'sonar-project.properties' },
+              { name: '.gitlab-ci.yml', content: 'build:\n  stage: test\n  script: make\n' },
+            ],
+          },
+        ],
+        bindings: [
+          { projectKey: 'props-and-ci-repo-key', repository: '9', dopSettingId: DOP_SETTING_ID },
+        ],
+      });
+
+      const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('already configured');
+      expect(gitlabServer.createdMrs).toHaveLength(0);
+    });
+
     it('skips repos not bound in SonarQube (NOT_IN_SONARQUBE)', async () => {
       const { gitlabServer, sqsServer } = await startServers(harness, {
         gitlabProjects: [

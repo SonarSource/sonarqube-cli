@@ -26,11 +26,7 @@ import {
   WORKFLOWS_DIR,
 } from '@/commands/admin/onboard-ci/github/assessment.ts';
 import { generateWorkflow, WORKFLOW_PATH } from '@/commands/admin/onboard-ci/github/templates.ts';
-import {
-  classifyExistingCiFile,
-  classifyRootFiles,
-  DEFAULT_CI_FILE,
-} from '@/commands/admin/onboard-ci/gitlab/assessment.ts';
+import { classifyCiFiles, DEFAULT_CI_FILE } from '@/commands/admin/onboard-ci/gitlab/assessment.ts';
 import { buildUpdatedCiYml, generateCiYml } from '@/commands/admin/onboard-ci/gitlab/templates.ts';
 import { TriggerOn } from '@/commands/admin/onboard-ci/gitlab/types.ts';
 import { localRepoFiles, type RepoFiles } from '@/commands/admin/onboard-ci/repo-files.ts';
@@ -208,10 +204,8 @@ async function resolveDefaultBranch(gitRoot: string): Promise<string | undefined
 
 async function planGitlabJob(gitRoot: string, files: RepoFiles): Promise<CiPlan> {
   const existing = (await files.readFile(DEFAULT_CI_FILE)) || null;
-  const filesSkip =
-    existing === null
-      ? classifyRootFiles(new Set((await files.listDirectory('')).map(({ name }) => name)))
-      : classifyExistingCiFile(existing, DEFAULT_CI_FILE, { fromTemplate: false });
+  const rootFiles = new Set((await files.listDirectory('')).map(({ name }) => name));
+  const filesSkip = classifyCiFiles(existing, DEFAULT_CI_FILE, rootFiles, { fromTemplate: false });
   if (filesSkip) {
     return skip(SKIP_REASONS[filesSkip.reason] ?? filesSkip.reason);
   }
