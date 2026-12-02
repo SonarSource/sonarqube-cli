@@ -287,13 +287,15 @@ jobs:
           reference=()
           if [ "${REFERENCE}" = "true" ]; then reference=(--reference); fi
           cli=sonar
+          label=""
           if [ -n "${CLI_BINARY}" ]; then
             chmod +x "${CLI_BINARY}"
             cli="${CLI_BINARY}"
+            label=" (${CLI_REF})"
             echo "CLI under test: \`${CLI_REF}\`" >> "$GITHUB_STEP_SUMMARY"
           fi
           bun benchmarks/harbor/report/run-json.ts \
-            --cli-version "$("${cli}" --version)" --run-id "${GITHUB_RUN_ID}" \
+            --cli-version "$("${cli}" --version)${label}" --run-id "${GITHUB_RUN_ID}" \
             --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --attempts "${ATTEMPTS}" "${reference[@]}" \
             --out release-report harbor-jobs
 
