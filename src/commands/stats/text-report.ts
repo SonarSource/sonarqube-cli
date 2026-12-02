@@ -35,6 +35,7 @@ import {
   BAR_WIDTH,
   BASE_COLUMN_GAP_WIDTH,
   computeAlignedTotalsLayout,
+  renderBarList,
 } from './text-report-helpers.ts';
 import {
   type PopulatedStatsViewModel,
@@ -194,29 +195,26 @@ function toAnalyzerRunsRow({ analyzer, runs }: StatsAnalyzerTotal): RunsRow {
   return { label: analyzerDisplayLabel(analyzer), runs };
 }
 
-const STOP_POINT_COPY: Record<StatsStopPoint, { label: string; detail: string }> = {
-  commit: { label: 'at commit', detail: 'secrets in staged files' },
-  prompt: { label: 'at a prompt', detail: 'secrets in prompt text' },
-  'file-read': { label: 'at a file read', detail: 'an agent tried to read it' },
-  push: { label: 'at push', detail: 'secrets in unpushed commits' },
+// Partial so a stop point added to the ledger before its label falls back to the raw key.
+const STOP_POINT_LABELS: Partial<Record<StatsStopPoint, string>> = {
+  commit: 'at commit',
+  prompt: 'at a prompt',
+  'file-read': 'at a file read',
+  push: 'at push',
 };
+
+const STOPPED_NOTE = 'a block can stop more than one secret';
 
 function printStoppedSection(stopped: StatsStoppedViewModel, console: Console): void {
   const { total, entries, topSecretTypes } = stopped;
+  const rows = entries.map((entry) => ({
+    label: STOP_POINT_LABELS[entry.point] ?? entry.point,
+    count: entry.count,
+  }));
 
   console.blank();
-  console.print(bold(`Secrets blocked · ${total} total`));
-
-  const [pointWidth] = columnFormatting([
-    [...entries.map((entry) => STOP_POINT_COPY[entry.point].label)],
-  ]);
-  const [countWidth] = columnFormatting([[...entries.map((entry) => String(entry.count))]]);
-
-  for (const entry of entries) {
-    const { label, detail } = STOP_POINT_COPY[entry.point];
-    console.print(
-      `    ${label.padEnd(pointWidth)}   ${String(entry.count).padStart(countWidth)}   ${detail}`,
-    );
+  for (const line of renderBarList(rows, total, { title: 'Secrets blocked', note: STOPPED_NOTE })) {
+    console.print(line);
   }
 
   if (topSecretTypes.length > 0) {

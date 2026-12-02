@@ -267,7 +267,7 @@ describe('sonar stats', () => {
   );
 
   it(
-    'renders the Secrets blocked breakdown by stop point when a hook blocks a commit',
+    'renders the blocked total, note and an at-commit bar row when a hook blocks a commit',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -282,7 +282,8 @@ describe('sonar stats', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Secrets blocked');
       expect(result.stdout).toContain('at commit');
-      expect(result.stdout).toContain('secrets in staged files');
+      expect(result.stdout).toMatch(/Secrets blocked +1 +a block can stop more than one secret/);
+      expect(result.stdout).toMatch(/at commit +1 +▓{18}/);
       expect(result.stdout).toMatch(/\d+ .+ token/i);
     },
     { timeout: 30000 },
