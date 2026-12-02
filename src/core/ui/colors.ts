@@ -61,9 +61,10 @@ function c(fn: (s: string) => string): ColorFn {
 
 const PURPLE = 135; // #AF5FFF
 const SOFT_BLUE = 69; // #5F87FF
+const ORANGE = 209; // #FF875F
 
 function ansi256(n: number): ColorFn {
-  return (s: string) => (isTTY ? `\x1b[38;5;${n}m${s}\x1b[0m` : s);
+  return (s: string) => (isTTY && pc.isColorSupported ? `\x1b[38;5;${n}m${s}\x1b[0m` : s);
 }
 
 export const green = c(pc.green);
@@ -78,6 +79,7 @@ export const white = c(pc.white);
 export const blue = c(pc.blue);
 export const softBlue = ansi256(SOFT_BLUE);
 export const purple = ansi256(PURPLE);
+export const orange = ansi256(ORANGE);
 
 export const STATUS_COLORS: Record<StepStatus, ColorFn> = {
   done: green,

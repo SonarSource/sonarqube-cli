@@ -18,13 +18,21 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import type { RiskVM } from '../view-model';
+import { pluralize } from './dependency-risk-helpers/pluralize.ts';
 
+export const RISK_TABLE_WIDTH = 80;
+export const RISK_TABLE_DIVIDER = '═'.repeat(RISK_TABLE_WIDTH);
+export const LINE_INDENT = '  ';
 const SEVERITY_WIDTH = 9;
 const STATUS_WIDTH = 8;
 
-export function genericRiskInfo(risk: RiskVM, body: string): string {
-  const severity = risk.severity.padEnd(SEVERITY_WIDTH);
-  const status = risk.status.padEnd(STATUS_WIDTH);
-  return `${severity} ${status} ${body}`;
+export function formatRiskPackageHeader(name: string, count: number): string {
+  const label = `── ${name} (${count} ${pluralize(count, 'risk')}) `;
+  return label + '─'.repeat(Math.max(1, RISK_TABLE_WIDTH - Bun.stringWidth(label)));
+}
+
+export function formatRiskRow(severity: string, body: string, status?: string): string {
+  const padding = ' '.repeat(Math.max(0, SEVERITY_WIDTH - Bun.stringWidth(severity)));
+  const statusColumn = status === undefined ? '' : `${status.padEnd(STATUS_WIDTH)} `;
+  return `${LINE_INDENT}${severity}${padding} ${statusColumn}${body}`;
 }

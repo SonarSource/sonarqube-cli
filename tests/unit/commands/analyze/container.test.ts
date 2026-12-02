@@ -151,7 +151,7 @@ describe('analyzeContainer', () => {
 
     expect(process.exitCode).toBe(0);
     expect(console.findCall('print', 'WARNING: the backend [redacted] 1 package(s)')).toBeDefined();
-    expect(console.findCall('print', 'No findings in the packages analyzed.')).toBeDefined();
+    expect(console.findCall('print', 'No risks found in the packages analyzed.')).toBeDefined();
   });
 
   it('does not corrupt output when token is empty', async () => {

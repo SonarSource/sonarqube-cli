@@ -28,10 +28,14 @@ import {
   parseContainerScanReport,
 } from '@/commands/analyze/container-scanner-report.ts';
 import {
-  formatContainerScanTable,
+  formatContainerScanTable as formatColoredTable,
   hasSkippedPackagesWarning,
   sanitizeScannerTerminalText,
 } from '@/commands/analyze/container-scanner-table.ts';
+import { stripAnsi } from '@/core/ui/colors.ts';
+
+const formatContainerScanTable: typeof formatColoredTable = (...args) =>
+  stripAnsi(formatColoredTable(...args));
 
 const configuration = {
   imageInput: './my-image.tar',
@@ -213,23 +217,28 @@ describe('container scanner report', () => {
     const output = formatContainerScanTable(report!);
     const lines = output.split('\n');
 
-    expect(output.indexOf('── b@1.0 (1 finding) ──')).toBeLessThan(
-      output.indexOf('── alpine/apk-tools@3.0.6-r0 (3 findings) ──'),
-    );
+    expect(lines.slice(0, 3)).toEqual(['Image', '  ✓  Input: ./my-image.tar', '']);
+    const headers = lines.filter((line) => line.startsWith('──'));
+    expect(headers).toEqual([
+      '── b@1.0 (1 risk) '.padEnd(80, '─'),
+      '── alpine/apk-tools@3.0.6-r0 (3 risks) '.padEnd(80, '─'),
+    ]);
     expect(output.indexOf('CVE-2024-0001')).toBeLessThan(output.indexOf('CVE-2024-0002'));
 
     const blockerRow = lines.find((line) => line.includes('CVE-2025-9999'))!;
     const highRow = lines.find((line) => line.includes('CVE-2025-0001'))!;
     const mediumRow = lines.find((line) => line.includes('CVE-2024-0001'))!;
-    expect(blockerRow).toBe('  BLOCKER  CVSS  10  CVE-2025-9999');
-    expect(highRow).toBe('  HIGH     CVSS 8.1  CVE-2025-0001');
+    expect(blockerRow).toBe('  BLOCKER   CVSS  10 CVE-2025-9999');
+    expect(highRow).toBe('  HIGH      CVSS 8.1 CVE-2025-0001');
     expect(mediumRow).toBe('  MEDIUM             CVE-2024-0001');
     expect(blockerRow.indexOf('CVE-')).toBe(highRow.indexOf('CVE-'));
     expect(highRow.indexOf('CVE-')).toBe(mediumRow.indexOf('CVE-'));
 
-    expect(output).toContain('4 findings in 2 affected packages');
-    expect(output).toContain('Highest severity: BLOCKER');
-    expect(output).toContain('Fail threshold: HIGH · 2 findings reached the threshold');
+    expect(lines.slice(-3)).toEqual([
+      '═'.repeat(80),
+      '',
+      '⚠️  2 affected packages · 4 risks found · 2 at or above HIGH',
+    ]);
   });
 
   it('omits the CVSS column when no findings carry a CVSS score and handles --fail-on none', () => {
@@ -246,9 +255,8 @@ describe('container scanner report', () => {
 
     expect(report.exitCode).toBe(0);
     const output = formatContainerScanTable(report);
-    expect(output).toContain('  HIGH     CVE-2025-0001');
-    expect(output).toContain('Highest severity: HIGH');
-    expect(output).toContain('Fail threshold: disabled');
+    expect(output).toContain('\n  HIGH      CVE-2025-0001\n');
+    expect(output).toContain('⚠️  1 affected package · 1 risk found · Fail threshold disabled');
   });
 
   it('retains below-threshold findings on a passing scan with zero threshold hits', () => {
@@ -268,9 +276,8 @@ describe('container scanner report', () => {
 
     expect(report.exitCode).toBe(0);
     const output = formatContainerScanTable(report);
-    expect(output).toContain('── musl@1.2.5 (2 findings) ──');
-    expect(output).toContain('Highest severity: MEDIUM');
-    expect(output).toContain('Fail threshold: HIGH · 0 findings reached the threshold');
+    expect(output).toContain('── musl@1.2.5 (2 risks) ──');
+    expect(output).toContain('⚠️  1 affected package · 2 risks found · None at or above HIGH');
   });
 
   it('sanitizes cells before applying fallbacks and coalesces unknown packages cleanly', () => {
@@ -325,17 +332,17 @@ describe('container scanner report', () => {
     })!;
 
     const output = formatContainerScanTable(report);
-    expect(output).toContain('── alpine/curl@8.0 (2 findings) ──');
-    expect(output).toContain('  HIGH     Unknown finding');
-    expect(output).toContain('  LOW      CVE-2025-0001');
-    expect(output).toContain('── Unknown package (2 findings) ──');
-    expect(output).toContain('── openssl (1 finding) ──');
-    expect(output).toContain('── pkg:generic/libfoo@0.1 (1 finding) ──');
+    expect(output).toContain('── alpine/curl@8.0 (2 risks) ──');
+    expect(output).toContain('\n  HIGH      Unknown risk\n');
+    expect(output).toContain('\n  LOW       CVE-2025-0001\n');
+    expect(output).toContain('── Unknown package (2 risks) ──');
+    expect(output).toContain('── openssl (1 risk) ──');
+    expect(output).toContain('── pkg:generic/libfoo@0.1 (1 risk) ──');
     expect(output).not.toContain('@1.0');
     expect(output).not.toContain('openssl@');
     expect(output).not.toContain('CVSS');
     expect(output).toContain(
-      '4 findings in 3 affected packages · 2 findings with unknown package identity',
+      '3 affected packages · 6 risks found · 2 with unknown package identity',
     );
   });
 
@@ -350,8 +357,8 @@ describe('container scanner report', () => {
       exitCode: 0,
     });
 
-    expect(output.match(/── demo-lib@1\.0 \(1 finding\) ──/g)).toHaveLength(2);
-    expect(output).toContain('2 findings in 2 affected packages');
+    expect(output.match(/── demo-lib@1\.0 \(1 risk\) ──/g)).toHaveLength(2);
+    expect(output).toContain('2 affected packages · 2 risks found');
   });
 
   it('qualifies zero findings for structured errors or skipped-package warnings (including ANSI)', () => {
@@ -360,21 +367,21 @@ describe('container scanner report', () => {
       stdout: JSON.stringify({ issues: [], errors: [], configuration, exitCode: 0 }),
       stderr: '',
     })!;
-    expect(formatContainerScanTable(report, '')).toContain('No findings.');
+    expect(formatContainerScanTable(report, '')).toContain('✅  No risks found.');
     expect(hasSkippedPackagesWarning('')).toBeFalse();
     expect(
       formatContainerScanTable(
         report,
         'WARNING: the backend skipped 1 package(s): unsupported format',
       ),
-    ).toContain('No findings in the packages analyzed.');
+    ).toContain('⚠️  No risks found in the packages analyzed.');
     expect(formatContainerScanTable(report, 'WARNING: the backend skipped 1 package(s)')).toContain(
-      'No findings in the packages analyzed.',
+      '⚠️  No risks found in the packages analyzed.',
     );
     const ansiWarning = '\u001b[33mWARNING: the backend skipped 2 package(s): NO_VERSION\u001b[0m';
     expect(hasSkippedPackagesWarning(ansiWarning)).toBeTrue();
     expect(formatContainerScanTable(report, ansiWarning)).toContain(
-      'No findings in the packages analyzed.',
+      '⚠️  No risks found in the packages analyzed.',
     );
 
     const partialReport = {
@@ -382,7 +389,7 @@ describe('container scanner report', () => {
       errors: [{ kind: 'backendAnalysis', message: 'Partial data' }],
     };
     expect(formatContainerScanTable(partialReport, '')).toContain(
-      'No findings in the packages analyzed.',
+      '⚠️  No risks found in the packages analyzed.',
     );
     expect(countContainerAnalysisErrors(partialReport)).toBe(1);
   });
@@ -409,8 +416,8 @@ describe('container scanner report', () => {
         'WARNING: the backend skipped 1 package(s)',
       ),
     ).toContain('Results are incomplete.');
-    expect(output).toContain('── busybox@1.37 (1 finding) ──');
-    expect(output).toContain('Fail threshold: HIGH · 1 finding reached the threshold');
+    expect(output).toContain('── busybox@1.37 (1 risk) ──');
+    expect(output).toContain('1 risk found · 1 at or above HIGH');
   });
 
   it('renders a wrapper failure as a failed scan, without a clean scan message', () => {
