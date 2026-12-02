@@ -24,8 +24,12 @@ import type { CommandInvocationContext } from '@/core/commands/invocation-contex
 import { detectCallerAgent } from '@/core/host/environment/agent-detector.ts';
 import { loadState } from '@/core/state/state-repository.ts';
 
-import { resumePendingAgentSetups } from '../integrate/_common/bulk-agent-setup.ts';
-import { pendingAgentSetups } from '../integrate/_common/pending-agent-setup.ts';
+import { resumePendingAfterSignIn } from '../integrate/_common/bulk-agent-setup.ts';
+import {
+  pendingAgentSetups,
+  RESUME_SETUP_COMMAND,
+  setupMatches,
+} from '../integrate/_common/pending-agent-setup.ts';
 import { authLogin, type AuthLoginOptions } from './login.ts';
 
 export async function loginAndResumeOnboarding(
@@ -34,9 +38,10 @@ export async function loginAndResumeOnboarding(
 ): Promise<void> {
   const target = await authLogin(opts, ctx);
   try {
-    if (!pendingAgentSetups(loadState()).length) return;
+    const login = { serverUrl: target.server, orgKey: target.org };
+    if (!pendingAgentSetups(loadState()).some((pending) => setupMatches(login, pending))) return;
     if (opts.withToken || !ctx.console.canPrompt() || detectCallerAgent()) {
-      ctx.console.warn("Finish pending setup with 'sonar integrate --all --non-interactive'.");
+      ctx.console.warn(`Finish pending setup with '${RESUME_SETUP_COMMAND}'.`);
       return;
     }
     const fresh = await new AuthResolver().resolveAuth({ silent: true });
@@ -48,11 +53,9 @@ export async function loginAndResumeOnboarding(
         organization: target.org,
       })
     ) {
-      await resumePendingAgentSetups(ctx, fresh.value);
+      await resumePendingAfterSignIn(ctx, fresh.value);
     }
   } catch {
-    ctx.console.warn(
-      "Sign-in succeeded. Retry pending setup with 'sonar integrate --all --non-interactive'.",
-    );
+    ctx.console.warn(`Sign-in succeeded. Retry pending setup with '${RESUME_SETUP_COMMAND}'.`);
   }
 }

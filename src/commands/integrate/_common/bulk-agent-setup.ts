@@ -51,7 +51,12 @@ import {
 } from '../integration-handlers.ts';
 import { withAgentInstallLock } from './agent-install-lock.ts';
 import { MCP_CONFIG_RESOURCE_ID } from './features/mcp-server-feature.ts';
-import { pendingAgentSetups, setupMatches, type SetupTarget } from './pending-agent-setup.ts';
+import {
+  pendingAgentSetups,
+  RESUME_SETUP_COMMAND,
+  setupMatches,
+  type SetupTarget,
+} from './pending-agent-setup.ts';
 
 type AgentSetupStatus = 'Ready to configure' | 'Already configured' | 'Skipped' | 'Needs review';
 type AgentSetupOutcome =
@@ -199,11 +204,11 @@ export async function integrateAllAgents(
         configureAgent(ctx, agent, auth, target, pendingOnly),
       );
       ctx.console.print(setupMessage(agent, outcome));
-      return earlierFailed;
+      return earlierFailed || (pendingOnly && outcome === 'Needs review');
     } catch (error) {
       const guidance = (await hasExistingConfig(agent))
         ? setupMessage(agent, 'Needs review')
-        : `${agentDisplayName(agent)}: Retry setup with 'sonar integrate --all --non-interactive'.`;
+        : `${agentDisplayName(agent)}: Retry setup with '${pendingOnly ? RESUME_SETUP_COMMAND : 'sonar integrate --all --non-interactive'}'.`;
       ctx.console.warn(`${guidance} ${(error as Error).message}`);
       return true;
     }
@@ -283,12 +288,18 @@ export async function resumePendingAgentSetups(
     .filter((pending) => setupMatches(auth, pending))
     .map((pending) => pending.agent);
   if (!agents.length) return false;
-  try {
-    await integrateAllAgents(ctx, auth, agents, {}, true);
-  } catch {
-    ctx.console.warn(
-      "Sign-in succeeded. Retry pending setup with 'sonar integrate --all --non-interactive'.",
-    );
-  }
+  await integrateAllAgents(ctx, auth, agents, {}, true);
   return true;
+}
+
+export async function resumePendingAfterSignIn(
+  ctx: CommandInvocationContext,
+  auth: ResolvedAuth,
+): Promise<boolean> {
+  try {
+    return await resumePendingAgentSetups(ctx, auth);
+  } catch {
+    ctx.console.warn(`Sign-in succeeded. Retry pending setup with '${RESUME_SETUP_COMMAND}'.`);
+    return true;
+  }
 }
