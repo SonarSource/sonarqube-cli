@@ -27,16 +27,9 @@ on:
         type: boolean
         default: true
       attempts:
-        description: Attempts per task
-        type: choice
+        description: Attempts per task, from 5 to 20
+        type: string
         default: "5"
-        options:
-          - "5"
-          - "6"
-          - "7"
-          - "8"
-          - "9"
-          - "10"
       reference:
         description: Make this run the new reference run (CLI stable)
         type: boolean
