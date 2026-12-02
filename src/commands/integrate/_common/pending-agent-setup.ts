@@ -33,6 +33,7 @@ import type { AgentOnboardingState, CliState } from '@/core/state/state.ts';
 import { AGENT_INTEGRATION_IDS } from '../integration-handlers.ts';
 
 export type SetupTarget = Pick<AgentOnboardingState, 'server' | 'org'>;
+export const RESUME_SETUP_COMMAND = 'sonar integrate --resume';
 
 export function resolveSetupTarget(options: SetupTarget): SetupTarget {
   const org = options.org?.trim();

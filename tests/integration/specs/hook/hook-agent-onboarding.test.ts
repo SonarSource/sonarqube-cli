@@ -178,7 +178,7 @@ describe('sonar hook agent-onboarding', () => {
     ).toContain('continue the original request');
     expect(
       harness.userHome.file('.gemini', 'config', 'skills', 'sonar-sign-in', 'SKILL.md').asText(),
-    ).toContain('continue the original request');
+    ).toContain('sonar integrate --resume');
 
     harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
     const dismissal = await harness.run('integrate --dismiss-agent opencode');
@@ -186,5 +186,45 @@ describe('sonar hook agent-onboarding', () => {
     expect(
       harness.userHome.file('.config', 'opencode', 'skills', 'sonar-sign-in', 'SKILL.md').exists(),
     ).toBe(false);
+  });
+
+  it('preserves unmanaged sign-in skills and prepares other agents on repeated MDM runs', async () => {
+    const custom = '---\nname: sonar-sign-in\n---\nA developer-owned skill.\n';
+    const roots = ['.config/opencode', '.gemini/config'];
+    harness.userHome.writeFile('.claude.json', '{}');
+    for (const root of roots) {
+      harness.userHome.writeFile(root + '/skills/sonar-sign-in/SKILL.md', custom);
+    }
+
+    for (let run = 0; run < 2; run++) {
+      const result = await harness.run('integrate --all --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('OpenCode: Needs review');
+      expect(result.stdout).toContain('Antigravity: Needs review');
+      expect(result.stdout).toContain('Claude Code: Waiting for sign-in');
+      for (const root of roots) {
+        expect(harness.userHome.file(root, 'skills', 'sonar-sign-in', 'SKILL.md').asText()).toBe(
+          custom,
+        );
+      }
+      const state = harness.stateJsonFile.asJson();
+      expect(state.integrations.onboarding).toEqual({
+        'claude-code': { status: 'waiting_for_sign_in' },
+      });
+      harness.state().withRawState(JSON.stringify(state));
+    }
+  });
+
+  it('leaves setup out of the pending list when writing its hook fails', async () => {
+    harness.userHome.writeFile('.claude/settings.json', '{invalid json');
+    harness.userHome.writeFile('.cursor/marker', '');
+
+    const result = await harness.run('integrate --all --non-interactive');
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain('Cursor: Waiting for sign-in');
+    expect(harness.userHome.file('.claude', 'settings.json').asText()).toBe('{invalid json');
+    expect(harness.stateJsonFile.asJson().integrations.onboarding).toEqual({
+      cursor: { status: 'waiting_for_sign_in' },
+    });
   });
 });

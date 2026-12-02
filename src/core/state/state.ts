@@ -429,6 +429,10 @@ export interface AgentOnboardingState {
 export interface IntegrationsState {
   /** Installed declarative integrations */
   installed: InstalledIntegration[];
+  /** Agents whose successful setup included an explicit feature opt-out. */
+  agentsWithFeatureOptOuts?: string[];
+  /** Whether this profile has seen the optional post-login agent setup offer. */
+  postLoginSetupOffered?: boolean;
   /** Per-agent setup initiated or skipped during onboarding. */
   onboarding?: Partial<Record<string, AgentOnboardingState>>;
 }
