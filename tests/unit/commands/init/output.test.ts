@@ -49,13 +49,17 @@ describe('renderProjectDashboards', () => {
     ],
     [
       'a linked existing project',
-      { kind: 'linked', projectKey: 'k' },
+      { kind: 'linked', projectKey: 'k', projectRoot: '/repo' },
       [`Project dashboard: ${URL('k')}`],
     ],
-    ['a bound new project', { kind: 'bound', projectKey: 'k' }, [`Project dashboard: ${URL('k')}`]],
+    [
+      'a bound new project',
+      { kind: 'bound', projectKey: 'k', projectRoot: '/repo' },
+      [`Project dashboard: ${URL('k')}`],
+    ],
     [
       'a project key that needs escaping',
-      { kind: 'linked', projectKey: 'a b' },
+      { kind: 'linked', projectKey: 'a b', projectRoot: '/repo' },
       [`Project dashboard: ${URL('a%20b')}`],
     ],
   ])('prints the link for %s', (_name, outcome, expected) => {
