@@ -144,6 +144,7 @@ async function resetEnvironment(console: Console, options: SystemResetOptions): 
         applyCleanedState(latest, mergeCleanedFields(results.map((r) => r.cleaned)));
         clearLegacyState(latest);
         delete latest.integrations.onboarding;
+        delete latest.integrations.agentsWithFeatureOptOuts;
         // Not tied to any step above — would otherwise survive reset indefinitely.
         latest.knownServerProjectMappings = [];
       });
