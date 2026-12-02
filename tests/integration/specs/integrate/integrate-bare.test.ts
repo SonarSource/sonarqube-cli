@@ -607,11 +607,18 @@ describe('integrate (bare command)', () => {
     );
 
     expect(login.exitCode).toBe(0);
-    expect(JSON.parse(login.stdout)).toEqual({
+    const result = JSON.parse(login.stdout) as { nextCommand: string };
+    expect(result).toEqual({
       status: 'connected',
       server: server.baseUrl(),
-      nextCommand: 'sonar integrate --all --non-interactive',
+      nextCommand: 'sonar integrate --resume',
     });
+    harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+    harness.userHome.writeFile('.cursor/marker', '');
+    const resume = await harness.run(result.nextCommand.replace('sonar ', ''));
+    expect(resume.exitCode).toBe(0);
+    expect(resume.stdout).toContain('Claude Code: Configured');
+    expect(harness.userHome.exists('.cursor', 'hooks.json')).toBe(false);
   });
 
   it.each(['', '--format json'])(
@@ -669,9 +676,43 @@ describe('integrate (bare command)', () => {
         acceptSetup ? 'Claude Code: Configured' : 'You can set up your coding agents later',
       );
       expect(harness.userHome.exists('.claude', 'settings.json')).toBe(acceptSetup);
+      if (!acceptSetup) {
+        harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+        const repeat = harness.runInteractive('auth login --server ' + server.baseUrl(), {
+          extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+        });
+        await repeat.waitText('Connect to:');
+        repeat.write('y');
+        const secondLogin = await repeat.waitFinish();
+        expect(secondLogin.exitCode).toBe(0);
+        expect(secondLogin.stdout).not.toContain(
+          'Set up SonarQube for your detected coding agents',
+        );
+        expect(harness.userHome.exists('.claude', 'settings.json')).toBe(false);
+      }
     },
     { timeout: 30000 },
   );
+
+  it('keeps the setup offer available when the post-login entitlement lookup fails', async () => {
+    const server = await harness
+      .newFakeServer()
+      .withAuthToken('test-token')
+      .withVortexEntitlement('server', '00000000-0000-0000-0000-000000000000')
+      .withSqaaEntitlementStatusCode(503)
+      .start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    harness.userHome.writeFile('.claude.json', '{}');
+    const login = harness.runInteractive('auth login --server ' + server.baseUrl(), {
+      extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+    });
+    await login.waitText('Connect to:');
+    login.write('y');
+    const result = await login.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Continue agent setup with 'sonar integrate'.");
+    expect(harness.stateJsonFile.asJson().integrations.postLoginSetupOffered).toBeUndefined();
+  });
 
   it(
     'honors --non-interactive placed before the agent name',

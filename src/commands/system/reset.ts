@@ -145,6 +145,7 @@ async function resetEnvironment(console: Console, options: SystemResetOptions): 
         clearLegacyState(latest);
         delete latest.integrations.onboarding;
         delete latest.integrations.agentsWithFeatureOptOuts;
+        delete latest.integrations.postLoginSetupOffered;
         // Not tied to any step above — would otherwise survive reset indefinitely.
         latest.knownServerProjectMappings = [];
       });
