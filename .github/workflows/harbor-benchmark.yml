@@ -41,6 +41,10 @@ on:
         description: Make this run the new reference run (CLI stable)
         type: boolean
         default: false
+      cli_ref:
+        description: "CLI under test: a branch, tag or full 40-character commit SHA to build instead of the stable CLI (empty = stable)"
+        type: string
+        default: ""
 
 permissions:
   id-token: write
@@ -64,16 +68,62 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Refuse a branch build as the reference
+        if: ${{ inputs.cli_ref != '' && inputs.reference }}
+        run: |
+          echo "::error::A reference run must use the stable CLI: leave cli_ref empty or untick reference."
+          exit 1
+
       - name: Plan the jobs
         id: plan
         env:
           INPUT_SELECTION: ${{ toJSON(inputs) }}
         run: python3 -I benchmarks/harbor/ci/plan-matrix.py
 
+  build-cli:
+    name: Build the CLI under test
+    runs-on: sonar-m
+    needs: plan
+    if: ${{ inputs.cli_ref != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.cli_ref }}
+          persist-credentials: false
+
+      - name: Vault Secrets
+        id: secrets
+        uses: SonarSource/vault-action-wrapper@a7fa5fd4a4e4e0f2593f6137c0812cac196cf4ce # 3.7.0
+        with:
+          secrets: |
+            development/artifactory/token/{REPO_OWNER_NAME_DASH}-private-reader username | ARTIFACTORY_USER;
+            development/artifactory/token/{REPO_OWNER_NAME_DASH}-private-reader access_token | ARTIFACTORY_ACCESS_TOKEN;
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          artifactory-username: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_USER }}
+          artifactory-password: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
+
+      - name: Build the binary
+        env:
+          ARTIFACTORY_PRIVATE_READER_PASSWORD: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
+          BUN_CONFIG_REGISTRY: https://repox.jfrog.io/artifactory/api/npm/npm/
+        run: bun run build:binary
+
+      - name: Check the binary runs
+        run: dist/sonarqube-cli --version
+
+      - name: Upload the CLI under test
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cli-under-test
+          path: dist/sonarqube-cli
+
   benchmark:
     name: Benchmark - ${{ matrix.os }} - ${{ matrix.task }} - ${{ matrix.agent.name }} - ${{ matrix.agent.model }} - plugin ${{ matrix.plugin }} - ${{ matrix.attempt }}
     runs-on: sonar-m
-    needs: plan
+    needs: [plan, build-cli]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -95,6 +145,13 @@ jobs:
             development/kv/data/devex-harbor-sqc url | HB_SQC_URL;
             development/team/sonarlint/kv/data/sonarcloud-it token | HB_SONAR_ADMIN_TOKEN;
 
+      - name: Download the CLI under test
+        if: ${{ inputs.cli_ref != '' }}
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: cli-under-test
+          path: ${{ runner.temp }}/cli-under-test
+
       - name: Run benchmark as an unprivileged user
         env:
           AGENT: ${{ matrix.agent.name }}
@@ -103,6 +160,7 @@ jobs:
           TASK: ${{ matrix.task }}
           AGENT_PLUGIN: ${{ matrix.plugin }}
           HB_SONAR_ADMIN_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).HB_SONAR_ADMIN_TOKEN }}
+          CLI_BINARY: ${{ inputs.cli_ref != '' && format('{0}/cli-under-test/sonarqube-cli', runner.temp) || '' }}
           HB_SONAR_PROJECT: SonarSource_sonarqube-cli
           SONAR_RUN_TOKEN_ID_FILE: ${{ runner.temp }}/sonar-run-token-id
           HB_SONAR_ORG: ${{ fromJSON(steps.secrets.outputs.vault).HB_SQC_ORGANIZATION }}
@@ -157,7 +215,7 @@ jobs:
   report:
     name: Report
     runs-on: sonar-xs
-    needs: [plan, benchmark]
+    needs: [plan, build-cli, benchmark]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     outputs:
       release-report: ${{ steps.release-report-upload.outcome == 'success' }}
@@ -184,6 +242,13 @@ jobs:
           pattern: harbor-jobs-*
           path: harbor-jobs
           merge-multiple: true
+
+      - name: Download the CLI under test
+        if: ${{ inputs.cli_ref != '' }}
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: cli-under-test
+          path: ${{ runner.temp }}/cli-under-test
 
       - name: Install the SonarQube CLI to read its version
         shell: bash
@@ -216,11 +281,19 @@ jobs:
         env:
           ATTEMPTS: ${{ inputs.attempts }}
           REFERENCE: ${{ inputs.reference }}
+          CLI_BINARY: ${{ inputs.cli_ref != '' && format('{0}/cli-under-test/sonarqube-cli', runner.temp) || '' }}
+          CLI_REF: ${{ inputs.cli_ref }}
         run: |
           reference=()
           if [ "${REFERENCE}" = "true" ]; then reference=(--reference); fi
+          cli=sonar
+          if [ -n "${CLI_BINARY}" ]; then
+            chmod +x "${CLI_BINARY}"
+            cli="${CLI_BINARY}"
+            echo "CLI under test: \`${CLI_REF}\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
           bun benchmarks/harbor/report/run-json.ts \
-            --cli-version "$(sonar --version)" --run-id "${GITHUB_RUN_ID}" \
+            --cli-version "$("${cli}" --version)" --run-id "${GITHUB_RUN_ID}" \
             --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --attempts "${ATTEMPTS}" "${reference[@]}" \
             --out release-report harbor-jobs
 
