@@ -455,7 +455,7 @@ function runCard(run, isRef) {
 function latest() {
   const sec = el('section', { class: 'section', 'aria-labelledby': 'h-runs' });
   sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-runs', text: 'Latest runs' }),
-    el('p', { text: runs.length ? plural(runs.length, 'run') + ', newest first. The site keeps the 10 most recent.' : '' })));
+    el('p', { text: runs.length ? plural(runs.length, 'run') + ', newest first. The site keeps the 12 most recent.' : '' })));
   if (!runs.length) sec.append(el('div', { class: 'empty' }, el('b', { text: 'No run since the reference.' }), 'Start the “Harbor Benchmark” workflow in GitHub Actions to test a new CLI build. It appears here a few minutes after it ends.'));
   else sec.append(el('div', { class: 'runs' }, runs.map(r => runCard(r, false))));
   return sec;

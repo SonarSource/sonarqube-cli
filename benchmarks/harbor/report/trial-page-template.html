@@ -427,7 +427,7 @@ function fail(app, title, text) {
     render(app, { run, trial, sum, task, sameTask, nextFail });
   } catch (e) {
     if (e && e.message === 'schema') return fail(app, 'This page cannot read this data.', 'The file uses a newer data format than this page knows.');
-    fail(app, 'This trial is not on the site.', 'The site keeps the reference run and the 10 latest runs in full. Older runs leave the site with their trials.');
+    fail(app, 'This trial is not on the site.', 'The site keeps the reference run and the 12 latest runs in full. Older runs leave the site with their trials.');
   }
 })();
 })();

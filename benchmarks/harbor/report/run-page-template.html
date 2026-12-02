@@ -441,7 +441,7 @@ function fail(app, title, text) {
     render(app, { run, ref: isFormer ? null : ref, tasks, isFormer });
   } catch (e) {
     if (e && e.message === 'schema') return fail(app, 'This page cannot read this data.', 'The file uses a newer data format than this page knows.');
-    fail(app, 'This run is not on the site.', 'The site keeps the reference run and the 10 latest runs. Older runs leave the site.');
+    fail(app, 'This run is not on the site.', 'The site keeps the reference run and the 12 latest runs. Older runs leave the site.');
   }
 })();
 })();
