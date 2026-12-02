@@ -19,7 +19,6 @@
  */
 
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
-import { sumBy } from '@/core/stats/stats-aggregation.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
@@ -32,7 +31,6 @@ import type {
   StatsMetricRow,
 } from './view-model.ts';
 
-const MAX_SPARKLINE_COLUMNS = 30;
 const SPARKLINE_BLOCKS = '▁▂▃▄▅▆▇█';
 const SPARKLINE_MAX_LEVEL = SPARKLINE_BLOCKS.length - 2;
 
@@ -109,14 +107,11 @@ function formatDate(ms: number): string {
 const CARD_COLUMN_GAP = '  ';
 const HEADER_COLUMN_GAP_WIDTH = 12;
 const ALL_TIME_LABEL = 'all time';
-const ALL_HISTORY_SUBTITLE_INDENT = ' '.repeat(16);
 
 interface CardLayout {
   labelWidth: number;
   numberWidth: number;
-  bucketDays: number;
   columnsShown: number;
-  columnLabel: string;
 }
 
 export function printSummaryCard(model: PopulatedStatsViewModel, console: Console): void {
@@ -124,13 +119,9 @@ export function printSummaryCard(model: PopulatedStatsViewModel, console: Consol
   const shown = { ...model, metrics: displayedMetrics(model) };
   const placeholderRows = resolvePlaceholderRows(entitlement);
   const layout = resolveCardLayout(shown.metrics, placeholderRows);
-  const headerAndMetricLines =
-    window.since === 'all'
-      ? allHistoryCardLines(shown, layout)
-      : windowedCardLines(window.days, shown, layout);
 
   console.note([
-    ...headerAndMetricLines,
+    ...windowedCardLines(window.days, shown, layout),
     ...placeholderRows.flatMap((row) => formatPlaceholderLines(row, layout.labelWidth)),
   ]);
 }
@@ -148,43 +139,15 @@ function resolveCardLayout(
   const labels = [...metrics.map(metricLabel), ...placeholderRows.map((row) => row.label)];
   const [labelWidth] = columnFormatting([labels]);
   const [numberWidth] = columnFormatting([metrics.map((row) => String(row.windowValue))]);
-  const dayCount = Math.max(...metrics.map(dayCountOf));
-  const bucketDays = resolveBucketDays(dayCount);
-  return {
-    labelWidth,
-    numberWidth,
-    bucketDays,
-    columnsShown: Math.ceil(dayCount / bucketDays),
-    columnLabel: formatColumnLabel(bucketDays),
-  };
+  return { labelWidth, numberWidth, columnsShown: Math.max(...metrics.map(dayCountOf)) };
 }
 
 function dayCountOf(row: StatsMetricRow): number {
   return row.daily.length;
 }
 
-function resolveBucketDays(totalDays: number): number {
-  return Math.max(1, Math.ceil(totalDays / MAX_SPARKLINE_COLUMNS));
-}
-
-function downsampleSum(values: readonly number[], bucketDays: number): number[] {
-  const buckets: number[] = [];
-  for (let start = 0; start < values.length; start += bucketDays) {
-    buckets.push(sumBy(values.slice(start, start + bucketDays), identity));
-  }
-  return buckets;
-}
-
-function identity(value: number): number {
-  return value;
-}
-
 function dailyValueOf(day: StatsDailyValue): number {
   return day.value;
-}
-
-function formatColumnLabel(bucketDays: number): string {
-  return bucketDays === 1 ? 'day' : `${bucketDays} days`;
 }
 
 function metricLabel(row: StatsMetricRow): string {
@@ -200,17 +163,7 @@ function cardTitle(firstSeenMs: number | null): string {
 function formatMetricPrefix(row: StatsMetricRow, layout: CardLayout): string {
   const label = metricLabel(row).padEnd(layout.labelWidth);
   const value = String(row.windowValue).padStart(layout.numberWidth);
-  const series = downsampleSum(row.daily.map(dailyValueOf), layout.bucketDays);
-  return `${label}${CARD_COLUMN_GAP}${value}${CARD_COLUMN_GAP}${sparkline(series)}`;
-}
-
-function allHistoryCardLines(model: PopulatedStatsViewModel, layout: CardLayout): string[] {
-  return [
-    cardTitle(model.firstSeenMs),
-    `${ALL_HISTORY_SUBTITLE_INDENT}one column per ${layout.columnLabel}`,
-    '',
-    ...model.metrics.map((row) => formatMetricPrefix(row, layout)),
-  ];
+  return `${label}${CARD_COLUMN_GAP}${value}${CARD_COLUMN_GAP}${sparkline(row.daily.map(dailyValueOf))}`;
 }
 
 function windowedCardLines(
@@ -218,12 +171,12 @@ function windowedCardLines(
   model: PopulatedStatsViewModel,
   layout: CardLayout,
 ): string[] {
-  const { labelWidth, numberWidth, columnsShown, columnLabel } = layout;
+  const { labelWidth, numberWidth, columnsShown } = layout;
   const { metrics, firstSeenMs } = model;
   const allTimeValues = metrics.map((row) => row.allTimeValue.toLocaleString('en-US'));
   const [allTimeWidth] = columnFormatting([[ALL_TIME_LABEL, ...allTimeValues]]);
 
-  const subtitle = `last ${days} days · one column per ${columnLabel}`;
+  const subtitle = `last ${days} days · one column per day`;
   const rowPrefixLength =
     labelWidth + CARD_COLUMN_GAP.length + numberWidth + CARD_COLUMN_GAP.length + columnsShown;
   const subtitlePrefixLength = labelWidth + subtitle.length;

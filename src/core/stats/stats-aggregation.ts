@@ -356,16 +356,13 @@ export function windowDailyDependencyRisks(
   return fillDailyGaps(grouped, startDayEpoch, endDayEpoch, (dayEpoch) => ({ dayEpoch, count: 0 }));
 }
 
-export function resolveSinceDays(since: Exclude<StatsSinceChoice, 'all'>): number {
-  return Number.parseInt(since, 10);
-}
-
 export function resolveSinceMs(since: StatsSinceChoice): number {
   if (since === 'all') {
     return 0;
   }
+  const days = Number.parseInt(since, 10);
   const todayStartMs = Math.floor(Date.now() / DAY_MS) * DAY_MS;
-  return todayStartMs - (resolveSinceDays(since) - 1) * DAY_MS;
+  return todayStartMs - (days - 1) * DAY_MS;
 }
 
 function byStopPointRank(a: StatsStoppedBreakdown, b: StatsStoppedBreakdown): number {

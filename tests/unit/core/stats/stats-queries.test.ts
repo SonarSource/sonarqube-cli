@@ -156,7 +156,7 @@ describe('queryStatsSummary', () => {
     expect(summary.totalRuns).toBe(1);
   });
 
-  it('--since all sources totals and breakdowns from stats_aggregates, not surviving raw rows', () => {
+  it('an all-time query sources totals and breakdowns from stats_aggregates, not surviving raw rows', () => {
     const db = openStatsDb();
     const trueFirstSeenMs = Date.now() - 400 * DAY_MS;
     insertAggregate(db, 'global', '', {
@@ -181,7 +181,7 @@ describe('queryStatsSummary', () => {
     expect(summary.analyzers).toEqual([{ analyzer: 'sonar-secrets', runs: 500, findings: 300 }]);
   });
 
-  it('--since all attributes topSecretTypes findings to the right rule even when a non-secrets rule aggregate sorts earlier', () => {
+  it('an all-time query attributes topSecretTypes findings to the right rule even when a non-secrets rule aggregate sorts earlier', () => {
     const db = openStatsDb();
     insertRuleMessage(db, 'secrets:aws-key', 'AWS access keys should not be disclosed');
     insertRuleMessage(db, 'secrets:github-token', 'GitHub tokens should not be disclosed');
@@ -200,7 +200,7 @@ describe('queryStatsSummary', () => {
     ]);
   });
 
-  it('--since all sums a shared rule key across analyzers instead of one overwriting the other', () => {
+  it('an all-time query sums a shared rule key across analyzers instead of one overwriting the other', () => {
     const db = openStatsDb();
     insertRuleMessage(db, 'shared:S6290', 'Shared rule message');
     // Neither row alone reaches TOP_RULES_MIN_COUNT (10); only their sum does.
@@ -215,7 +215,7 @@ describe('queryStatsSummary', () => {
     ]);
   });
 
-  it('known gap: at --since all, `stopped` reflects only surviving rows, unlike allTime.secretsBlockedTotal', () => {
+  it('known gap: in an all-time query, `stopped` reflects only surviving rows, unlike allTime.secretsBlockedTotal', () => {
     const db = openStatsDb();
     insertAggregate(db, 'global', '', { blocked: 40 });
     insertEvent(
@@ -245,7 +245,7 @@ describe('queryStatsSummary', () => {
     ]);
   });
 
-  it('--since all sorts analyzers by runs descending regardless of insertion order', () => {
+  it('an all-time query sorts analyzers by runs descending regardless of insertion order', () => {
     const db = openStatsDb();
     insertAggregate(db, 'analyzer', 'sca-scanner-cli', { runs: 1 });
     insertAggregate(db, 'analyzer', 'sonar-secrets', { runs: 5 });

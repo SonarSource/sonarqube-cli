@@ -96,38 +96,21 @@ describe('stats rendering helpers', () => {
       rowGap: ' '.repeat(21),
     });
   });
-  it.each(['7d', '14d', '30d', 'all'] as const)('preserves the %s summary card', (since) => {
-    const console = renderCard(buildPopulatedStatsViewModel(summary, since, ENTITLED));
+  it('preserves the 30d summary card', () => {
+    const console = renderCard(buildPopulatedStatsViewModel(summary, ENTITLED));
     expect(console.calls).toMatchSnapshot();
   });
-  it.each(['30d', 'all'] as const)(
-    'omits the since date from the %s title when the first-seen date is unknown',
-    (since) => {
-      const model = {
-        ...buildPopulatedStatsViewModel(summary, since, ENTITLED),
-        firstSeenMs: null,
-      };
+  it('omits the since date from the title when the first-seen date is unknown', () => {
+    const model = { ...buildPopulatedStatsViewModel(summary, ENTITLED), firstSeenMs: null };
 
-      const [lines] = renderCard(model).calls[0].args as [string[]];
+    const [lines] = renderCard(model).calls[0].args as [string[]];
 
-      expect(lines[0]).toBe('◆ sonar stats');
-    },
-  );
+    expect(lines[0]).toBe('◆ sonar stats');
+  });
   it('keeps unavailable-service placeholders and the learn-more line', () => {
     const console = renderCard(
-      buildPopulatedStatsViewModel(summary, '30d', { vortex: 'not_entitled', sca: 'not_enabled' }),
+      buildPopulatedStatsViewModel(summary, { vortex: 'not_entitled', sca: 'not_enabled' }),
     );
-    expect(console.calls).toMatchSnapshot();
-  });
-  it('sums long daily series into at most thirty columns', () => {
-    const dayEpochs = Array.from({ length: 31 }, (_, index) => 20454 + index);
-    const longSummary: StatsSummary = {
-      ...summary,
-      daily: dayEpochs.map((dayEpoch) => ({ dayEpoch, runs: 1, findings: 0 })),
-      dailySecretsBlocked: dayEpochs.map((dayEpoch) => ({ dayEpoch, count: 0 })),
-      dailyDependencyRisks: dayEpochs.map((dayEpoch) => ({ dayEpoch, count: 0 })),
-    };
-    const console = renderCard(buildPopulatedStatsViewModel(longSummary, 'all', ENTITLED));
     expect(console.calls).toMatchSnapshot();
   });
 });
