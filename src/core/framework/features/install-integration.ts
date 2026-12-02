@@ -61,6 +61,7 @@ export interface InstallIntegrationSuccessFacts {
   installedFeatures: InstalledIntegrationFeature[];
   featuresDeclined: string[];
   featuresUninstalled: string[];
+  hasFeatureOptOuts: boolean;
   repoRoot: string | null;
 }
 
@@ -177,6 +178,9 @@ export async function installIntegration<TOptions>({
         installedFeatures,
         featuresDeclined: featureSelection.declined,
         featuresUninstalled: featureSelection.toRemove.map((application) => application.feature.id),
+        hasFeatureOptOuts:
+          featureSelection.declined.length > 0 ||
+          featureSelection.toRemove.length > recommended.toRemove.length,
         repoRoot: resolveRepoRootForScope(scope, targetRoot),
       });
     }
