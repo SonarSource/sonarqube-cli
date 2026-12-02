@@ -24,7 +24,9 @@
 // organization lookups are shared, so `OrganizationsClient` is exposed as a field rather
 // than re-declared method by method.
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import logger from '@/core/observability/logger.ts';
+import { BadRequestError } from '@/core/server/errors.ts';
 import type { SonarHttpClient } from '@/core/server/http-client.ts';
 import { OrganizationsClient } from '@/core/server/organizations.ts';
 import { ProjectsClient } from '@/core/server/projects.ts';
@@ -107,6 +109,11 @@ export class ImportApiClient {
       .postFormJson<{ projects: ProvisionedProject[] }>('/api/alm_integration/provision_projects', {
         organization,
         installationKeys: installationKey,
+      })
+      .mapErr((error) => {
+        if (!(error instanceof BadRequestError) || error.errors.length < 2) return error;
+        const messages = [...new Set([error.message, ...error.errors])];
+        return new CommandFailedError(messages.join('; '), { cause: error });
       })
       .orThrow();
   }
