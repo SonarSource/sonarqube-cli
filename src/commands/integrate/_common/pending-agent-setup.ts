@@ -46,7 +46,10 @@ export function resolveSetupTarget(options: SetupTarget): SetupTarget {
   return { ...(server ? { server: normalizeServerUrl(server) } : {}), ...(org ? { org } : {}) };
 }
 
-export function setupMatches(auth: ResolvedAuth, target: SetupTarget): boolean {
+export function setupMatches(
+  auth: Pick<ResolvedAuth, 'serverUrl' | 'orgKey'>,
+  target: SetupTarget,
+): boolean {
   return (
     (target.server === undefined || normalizeServerUrl(auth.serverUrl) === target.server) &&
     (target.org === undefined || auth.orgKey === target.org)
