@@ -678,11 +678,11 @@
       { title: 'Scan',                cmd: 'sonar analyze dependency-risks -p <key>',        desc: 'Detects security and license risks in your project dependencies.' },
     ],
     install: [
-      { title: 'Check for updates',   cmd: 'sonar update --status',      desc: 'Check if a newer version is available without installing.' },
+      { title: 'Check for updates',   cmd: 'sonar update status',      desc: 'Check if a newer version is available without installing.' },
       { title: 'Update',              cmd: 'sonar update',               desc: 'Install the latest version of the CLI.' },
     ],
     troubleshoot: [
-      { title: 'Check status',        cmd: 'sonar system status',        desc: 'Prints authentication state, installed binaries and available updates, configured integrations, and MCP server status. Add <code>--json</code> for machine-readable output.' },
+      { title: 'Check status',        cmd: 'sonar system status',        desc: 'Prints authentication state, installed binaries and available updates, configured integrations, and MCP server status. Add <code>--format json</code> for machine-readable output.' },
       { title: 'Factory reset',       cmd: 'sonar system reset',         desc: 'Last resort: returns the CLI to a factory-like state — removes integrations, cleans up managed binaries, and clears auth. Works even when auth is broken.' },
     ],
   };

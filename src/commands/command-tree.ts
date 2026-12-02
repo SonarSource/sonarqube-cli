@@ -1116,18 +1116,10 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   system
     .command('status')
     .description('Show overall system status: authentication, installed binaries, and integrations')
-    // `--format` carries a Commander-level default of 'text', so it is always set even
-    // when only the deprecated `--json` flag was passed — `--json` flag should be checked first
     .showUpdateNotification(
-      (opts) =>
-        !opts.json && (typeof opts.format !== 'string' || opts.format.toLowerCase() !== 'json'),
+      (opts) => typeof opts.format !== 'string' || opts.format.toLowerCase() !== 'json',
     )
     .addOption(formatOption(SYSTEM_STATUS_VALID_FORMATS, 'text'))
-    .addOption(
-      new SonarOption('--json', 'Output as JSON for machine consumption').stage(
-        Stage.Deprecated({ sinceVersion: '1.9', replacement: '--format json' }),
-      ),
-    )
     .anonymousAction((ctx, options: SystemStatusOptions) => systemStatus(options, ctx));
 
   system
@@ -1193,8 +1185,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
   if (CURRENT_DISTRIBUTION.enableSelfUpdate) {
     // Retry surface for a global-integrations migration the post-update run could not finish.
     // Shared with the `self-update` alias below so both retry it the same way. Skipped for a
-    // pure status check — either the deprecated --status flag or the `update status`
-    // subcommand — since neither must write anything.
+    // pure status check through `self-update --status` or `update status`,
+    // since neither must write anything.
     const retryGlobalIntegrationsMigration = async (
       thisCommand: Command,
       actionCommand: Command,
@@ -1214,11 +1206,6 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       })
       .enablePositionalOptions()
       .rejectUnknownSubcommands()
-      .addOption(
-        new SonarOption('--status', 'Check for a newer version without installing').stage(
-          Stage.Deprecated({ sinceVersion: '1.9', replacement: 'sonar update status' }),
-        ),
-      )
       .option('--force', 'Install the latest version even if already up to date')
       .anonymousAction((ctx, options: UpdateVersionOptions) => updateVersion(options, ctx))
       .hook('preAction', retryGlobalIntegrationsMigration);
@@ -1235,7 +1222,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       .stage(Stage.Deprecated({ sinceVersion: '1.4', replacement: 'sonar update' }))
       .option('--status', 'Check for a newer version without installing')
       .option('--force', 'Install the latest version even if already up to date')
-      .anonymousAction((ctx, options: UpdateVersionOptions) => updateVersion(options, ctx))
+      .anonymousAction((ctx, options: UpdateVersionOptions & { status?: boolean }) =>
+        options.status ? updateStatus({}, ctx) : updateVersion(options, ctx),
+      )
       .hook('preAction', retryGlobalIntegrationsMigration);
   }
 

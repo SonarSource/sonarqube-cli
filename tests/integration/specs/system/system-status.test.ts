@@ -302,7 +302,7 @@ describe('system status', () => {
       expect(textResult.stdout).toContain('RECOMMENDATIONS');
       expect(textResult.stdout).toContain('reauthenticate');
 
-      const jsonResult = await harness.run('system status --json');
+      const jsonResult = await harness.run('system status --format json');
       expect(jsonResult.exitCode).toBe(0);
       const json = JSON.parse(jsonResult.stdout) as { auth: { token: string } };
       expect(json.auth.token).toBe('invalid');
@@ -322,7 +322,7 @@ describe('system status', () => {
       expect(textResult.exitCode).toBe(0);
       expect(textResult.stdout).toContain('Token:   Set, Unverified');
 
-      const jsonResult = await harness.run('system status --json');
+      const jsonResult = await harness.run('system status --format json');
       expect(jsonResult.exitCode).toBe(0);
       const json = JSON.parse(jsonResult.stdout) as { auth: { token: string } };
       expect(json.auth.token).toBe('set_unverified');
@@ -345,9 +345,9 @@ describe('system status', () => {
   );
 
   it(
-    'outputs valid JSON with --json flag when not authenticated',
+    'outputs valid JSON with --format json when not authenticated',
     async () => {
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
 
@@ -365,38 +365,15 @@ describe('system status', () => {
     { timeout: 15000 },
   );
 
-  it(
-    'outputs the same JSON with --format json as with the deprecated --json flag',
-    async () => {
-      const jsonFlagResult = await harness.run('system status --json');
-      const formatFlagResult = await harness.run('system status --format json');
+  it('rejects the removed JSON option', async () => {
+    const result = await harness.run('system status --json');
 
-      expect(formatFlagResult.exitCode).toBe(jsonFlagResult.exitCode);
-      expect(JSON.parse(formatFlagResult.stdout)).toEqual(JSON.parse(jsonFlagResult.stdout));
-    },
-    { timeout: 15000 },
-  );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("unknown option '--json'");
+  });
 
   it(
-    'warns that --json is deprecated in favor of --format json, on stderr only',
-    async () => {
-      const result = await harness.run('system status --json');
-
-      expect(result.exitCode).toBe(0);
-      expect(result.stderr).toContain(
-        "'--json' is deprecated since 1.9 and will be removed in a future version.",
-      );
-      expect(result.stderr).toContain("Use '--format json' instead.");
-      // The deprecation notice must never land on stdout — it would corrupt the JSON.
-      expect(() => {
-        JSON.parse(result.stdout);
-      }).not.toThrow();
-    },
-    { timeout: 15000 },
-  );
-
-  it(
-    'does not warn when using --format json instead of the deprecated --json flag',
+    'outputs JSON without warnings',
     async () => {
       const result = await harness.run('system status --format json');
 
@@ -425,7 +402,7 @@ describe('system status', () => {
       const server = await harness.newFakeServer().withAuthToken('my-token').start();
       harness.state().withAuth(server.baseUrl(), 'my-token', 'my-org');
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
 
@@ -453,7 +430,7 @@ describe('system status', () => {
       expect(textResult.stdout).toContain('Claude Code');
       expect(textResult.stdout).toContain('INTEGRATIONS');
 
-      const jsonResult = await harness.run('system status --json');
+      const jsonResult = await harness.run('system status --format json');
       expect(jsonResult.exitCode).toBe(0);
       const json = JSON.parse(jsonResult.stdout) as {
         integrations: Array<{ id: string; name: string; path?: string }>;
@@ -477,7 +454,7 @@ describe('system status', () => {
       expect(result.stdout).toContain('AUTHENTICATION');
       expect(result.stdout).toContain('NETWORK');
 
-      const jsonResult = await harness.run('system status --json');
+      const jsonResult = await harness.run('system status --format json');
       expect(jsonResult.exitCode).toBe(0);
       const json = JSON.parse(jsonResult.stdout) as { integrations: unknown[] };
       expect(json.integrations).toEqual([]);
@@ -490,7 +467,7 @@ describe('system status', () => {
     async () => {
       harness.state().withSecretsBinaryInstalled();
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
 
@@ -538,7 +515,7 @@ describe('system status', () => {
         }),
       );
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as {
@@ -578,7 +555,7 @@ describe('system status', () => {
         }),
       );
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as { recommendations: string[] };
@@ -623,9 +600,9 @@ describe('system status', () => {
   );
 
   it(
-    'includes recommendations in --json output',
+    'includes recommendations in JSON output',
     async () => {
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as { recommendations: string[] };
@@ -805,7 +782,7 @@ command = "another-tool stop"
         SONARQUBE_CLI_TOKEN: 'test-token',
       });
 
-      const result = await harness.run('system status --json', {
+      const result = await harness.run('system status --format json', {
         extraEnv: { PATH: harness.cwd.path },
       });
 
@@ -838,7 +815,7 @@ command = "another-tool stop"
         SONARQUBE_CLI_TOKEN: 'test-token',
       });
 
-      const result = await harness.run('system status --json', {
+      const result = await harness.run('system status --format json', {
         extraEnv: { SONARQUBE_CLI_MCP_WSL: 'invalid' },
       });
 
@@ -1184,7 +1161,7 @@ command = "another-tool stop"
         ),
       );
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as { binaries: Array<{ name: string }> };
@@ -1294,7 +1271,7 @@ command = "another-tool stop"
         ),
       );
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as { integrations: Array<{ id: string }> };
@@ -1340,7 +1317,7 @@ command = "another-tool stop"
       // Preserve state after the second run before checking system status
       harness.state().withRawState(harness.stateJsonFile.asText());
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as { integrations: Array<{ id: string }> };
       expect(json.integrations.filter((i) => i.id === 'claude-code')).toHaveLength(1);
@@ -1379,7 +1356,7 @@ command = "another-tool stop"
         .state()
         .withRawState(JSON.stringify(mcpClaudeIntegrationState(harness.userHome.path)));
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as {
@@ -1501,7 +1478,7 @@ command = "another-tool stop"
 
       harness.state().withRawState(JSON.stringify(multiMcpState));
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const json = JSON.parse(result.stdout) as {
@@ -1564,7 +1541,7 @@ command = "another-tool stop"
       expect(result.stdout).toContain('Secrets Hook');
       expect(result.stdout).toContain('MCP Server');
 
-      const jsonResult = await harness.run('system status --json');
+      const jsonResult = await harness.run('system status --format json');
       expect(jsonResult.exitCode).toBe(0);
       const json = JSON.parse(jsonResult.stdout) as {
         integrations: Array<{
@@ -1623,7 +1600,7 @@ command = "another-tool stop"
       expect(result.stdout).toContain('sonar integrate antigravity');
       expect(result.stdout).toContain('reinstall secrets hook configuration');
 
-      const jsonResult = await harness.run('system status --json');
+      const jsonResult = await harness.run('system status --format json');
       expect(jsonResult.exitCode).toBe(0);
       const json = JSON.parse(jsonResult.stdout) as {
         healthy: boolean;
@@ -1744,7 +1721,7 @@ command = "another-tool stop"
       async function runStatusJson(extraEnv: Record<string, string>) {
         const server = await harness.newFakeServer().withAuthToken('my-token').start();
         harness.state().withAuth(server.baseUrl(), 'my-token');
-        const result = await harness.run('system status --json', { extraEnv });
+        const result = await harness.run('system status --format json', { extraEnv });
         return (JSON.parse(result.stdout) as { network: { clientCertificate: unknown } }).network
           .clientCertificate;
       }
@@ -1860,7 +1837,7 @@ command = "another-tool stop"
         expect(result.stdout).toContain('SYSTEM CHECK: Healthy');
         expect(result.stdout).not.toContain("Re-enable Vortex for organization 'my-org'");
 
-        const jsonResult = await harness.run('system status --json', { extraEnv });
+        const jsonResult = await harness.run('system status --format json', { extraEnv });
         const json = JSON.parse(jsonResult.stdout) as {
           healthy: boolean;
           vortex: { applicable: boolean; status: string };
@@ -1885,7 +1862,7 @@ command = "another-tool stop"
         );
         expect(result.stdout).not.toContain('Unknown (check failed)');
 
-        const jsonResult = await harness.run('system status --json', { extraEnv });
+        const jsonResult = await harness.run('system status --format json', { extraEnv });
         const json = JSON.parse(jsonResult.stdout) as {
           vortex: { applicable: boolean; status: string };
         };
@@ -1919,7 +1896,7 @@ command = "another-tool stop"
         expect(result.stdout).toContain('RECOMMENDATIONS');
         expect(result.stdout).toContain("Re-enable Vortex for organization 'my-org'");
 
-        const jsonResult = await harness.run('system status --json', { extraEnv });
+        const jsonResult = await harness.run('system status --format json', { extraEnv });
         const json = JSON.parse(jsonResult.stdout) as {
           healthy: boolean;
           vortex: { applicable: boolean; status: string };
@@ -1953,7 +1930,7 @@ command = "another-tool stop"
         expect(result.stdout).toContain('SYSTEM CHECK: Healthy');
         expect(result.stdout).not.toContain('Re-enable Vortex');
 
-        const jsonResult = await harness.run('system status --json', { extraEnv });
+        const jsonResult = await harness.run('system status --format json', { extraEnv });
         const json = JSON.parse(jsonResult.stdout) as {
           healthy: boolean;
           vortex: { applicable: boolean; status: string; consumption?: unknown };
@@ -2002,7 +1979,7 @@ command = "another-tool stop"
         expect(result.stdout).not.toMatch(/A3S|CAG/);
         expect(result.stdout).not.toContain('Not entitled');
 
-        const jsonResult = await harness.run('system status --json');
+        const jsonResult = await harness.run('system status --format json');
         const json = JSON.parse(jsonResult.stdout) as { vortex: unknown };
         expect(json.vortex).toEqual({ applicable: true, status: 'unsupported' });
       },

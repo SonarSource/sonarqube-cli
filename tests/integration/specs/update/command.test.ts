@@ -40,22 +40,12 @@ describe('update command', () => {
     await harness.dispose();
   });
 
-  it(
-    'sonar update --status reports an available update and warns that the flag is deprecated',
-    async () => {
-      const newerVersion = '99.0.0';
-      await harness.newFakeBinariesServer().withStableVersion(newerVersion).start();
+  it('rejects the removed status option', async () => {
+    const result = await harness.run('update --status');
 
-      const result = await harness.run('update --status');
-
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout + result.stderr).toContain(`Update available: v${newerVersion}`);
-      expect(result.stderr).toContain(
-        "'--status' is deprecated since 1.9 and will be removed in a future version. Use 'sonar update status' instead.",
-      );
-    },
-    { timeout: 15000 },
-  );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("unknown option '--status'");
+  });
 
   it(
     'sonar update status reports an available update without a deprecation warning',

@@ -134,8 +134,6 @@ export const VALID_FORMATS = ['text', 'json'] as const;
 
 export interface SystemStatusOptions {
   format?: string;
-  /** Deprecated CLI flag, kept working as an alias for `format: 'json'`. */
-  json?: boolean;
 }
 
 type IntegrationConfigStatus = 'configured' | 'invalid' | 'not_configured';
@@ -453,9 +451,7 @@ export async function systemStatus(
   ctx: CommandInvocationContext,
 ): Promise<void> {
   const { console } = ctx;
-  // `--format` carries a Commander-level default of 'text', so it is always set even
-  // when only the deprecated `--json` flag was passed — `--json` flag should be checked first
-  const format = resolveFormatOption(options.json ? 'json' : options.format, VALID_FORMATS, 'text');
+  const format = resolveFormatOption(options.format, VALID_FORMATS, 'text');
   const state = loadState();
   const integrations = getInstalledIntegrations(state);
   const vortexInstalled = state.integrations.installed.some((integration) =>
