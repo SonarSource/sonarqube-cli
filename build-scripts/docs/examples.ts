@@ -101,7 +101,7 @@ export const EXAMPLES: Record<string, Example[]> = {
     {
       command: 'sonar integrate git',
       description:
-        'Install a pre-commit hook that scans staged files for secrets globally for all repositories (interactive; sets git config --global core.hooksPath)',
+        'Install a global pre-commit hook that scans staged files for secrets (interactive)',
     },
     {
       command: 'sonar integrate git --hook pre-push',
