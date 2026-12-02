@@ -107,11 +107,11 @@ describe('sonar stats', () => {
       const result = await harness.run('stats');
 
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('Analyses run');
-      expect(result.stdout).toContain('secrets');
-      expect(result.stdout).toContain('last 30 days');
-      expect(result.stdout).toContain('all time');
-      expect(result.stdout).toMatch(/Analyses run\s+1\s+\S+\s+1/);
+      expect(result.stdout).toContain('sonar stats · last 30 days');
+      expect(result.stdout).toMatch(/Secrets +1 scan +→ +1 unique secret detected/);
+      expect(result.stdout).toMatch(/Vortex +0 analyses +→ +0 issues found/);
+      expect(result.stdout).toMatch(/Dependencies +0 scans +→ +0 newly introduced risks/);
+      expect(result.stdout).toContain('Analyses run by scanner');
     },
     { timeout: 30000 },
   );
@@ -212,8 +212,8 @@ describe('sonar stats', () => {
       const result = await harness.run('stats');
 
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('last 30 days');
-      expect(result.stdout).toMatch(/Analyses run\s+1\s+\S+\s+2/);
+      expect(result.stdout).toContain('sonar stats · last 30 days');
+      expect(result.stdout).toMatch(/Secrets +1 scan +→/);
     },
     { timeout: 30000 },
   );
@@ -235,8 +235,7 @@ describe('sonar stats', () => {
 
       const result = await harness.run('stats');
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('dependency risks');
-      expect(result.stdout).toContain('not enabled for this organization');
+      expect(result.stdout).toMatch(/Dependencies +not enabled for this organization/);
 
       const jsonResult = await harness.run('stats --json');
       expect(jsonResult.exitCode).toBe(0);
@@ -317,8 +316,8 @@ describe('sonar stats', () => {
       });
       const text = await harness.run('stats');
       expect(text.exitCode).toBe(0);
-      expect(text.stdout).toContain('last 30 days');
-      expect(text.stdout).toMatch(new RegExp(`Analyses run\\s+${expectedRuns}\\s+\\S+\\s+1`));
+      expect(text.stdout).toContain('sonar stats · last 30 days');
+      expect(text.stdout).toMatch(new RegExp(`Secrets +${expectedRuns} scans? +→`));
     },
     { timeout: 30000 },
   );
