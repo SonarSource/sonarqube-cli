@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { CLI_COMMAND_NAME, VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { SCA_ANALYZER, UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
 import type {
   StatsAnalyzerTotal,
@@ -48,11 +48,15 @@ import {
 } from './view-model.ts';
 
 export interface StatsTextOptions {
-  /** Rule rows shown in the top-rules table. */
+  /** Show the full view: the extra top-rules rows and no hint for the full view. */
+  full?: boolean;
+  /** Rule rows shown in the top-rules table; defaults from the view. */
   topRulesRows?: number;
 }
 
 export const SHORT_VIEW_TOP_RULES_ROWS = 3;
+// Must not exceed the ranking cap (TOP_RULES_LIMIT) in the stats aggregation.
+export const FULL_VIEW_TOP_RULES_ROWS = 5;
 
 const ROW_INDENT = '    ';
 
@@ -66,13 +70,19 @@ export function renderTextSummary(
     return;
   }
 
+  const full = options.full === true;
   const { analyzers, stopped, agents, callerCommands, topRules, triggers } = viewModel;
   printSummaryBox(viewModel, console);
-  if (analyzers) {
-    printAnalyzerBreakdownSection(analyzers, console);
-  }
   if (stopped) {
     printStoppedSection(stopped, console);
+  }
+  if (topRules) {
+    const rows =
+      options.topRulesRows ?? (full ? FULL_VIEW_TOP_RULES_ROWS : SHORT_VIEW_TOP_RULES_ROWS);
+    printTopRulesSection(topRules, rows, console);
+  }
+  if (analyzers) {
+    printAnalyzerBreakdownSection(analyzers, console);
   }
   if (agents) {
     printAgentBreakdownSection(agents, console);
@@ -80,11 +90,40 @@ export function renderTextSummary(
   if (callerCommands) {
     printCallerCommandSection(callerCommands, console);
   }
-  if (topRules) {
-    printTopRulesSection(topRules, options.topRulesRows ?? SHORT_VIEW_TOP_RULES_ROWS, console);
-  }
   if (triggers) {
     printTriggerLine(triggers, console);
+  }
+  printNextStepHints(console, full);
+}
+
+const LIST_ISSUES_COMMAND = `${CLI_COMMAND_NAME} list issues`;
+const FULL_VIEW_COMMAND = `${CLI_COMMAND_NAME} stats --full`;
+
+interface HintStyle {
+  label: (text: string) => string;
+  command: (text: string) => string;
+}
+
+const DEFAULT_HINT_STYLE: HintStyle = { label: dim, command: softBlue };
+
+// Style is injectable because colors are disabled off a TTY, so tests could not otherwise see the highlight.
+export function formatNextStepHints(
+  full: boolean,
+  style: HintStyle = DEFAULT_HINT_STYLE,
+): string[] {
+  const hint = (label: string, command: string): string =>
+    `  ${style.label(label)} ${style.command(command)}`;
+  const hints = [hint('→ See open issues in this project:', LIST_ISSUES_COMMAND)];
+  if (!full) {
+    hints.push(hint('→ More detail:', FULL_VIEW_COMMAND));
+  }
+  return hints;
+}
+
+function printNextStepHints(console: Console, full: boolean): void {
+  console.blank();
+  for (const line of formatNextStepHints(full)) {
+    console.print(line);
   }
 }
 

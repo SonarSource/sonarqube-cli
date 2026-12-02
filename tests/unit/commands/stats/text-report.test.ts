@@ -21,11 +21,16 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
-import { renderTextSummary, type StatsTextOptions } from '@/commands/stats/text-report.ts';
+import {
+  formatNextStepHints,
+  renderTextSummary,
+  type StatsTextOptions,
+} from '@/commands/stats/text-report.ts';
 import { buildPopulatedStatsViewModel } from '@/commands/stats/view-model.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { HOOKS_TRIGGER } from '@/core/stats/stats-constants.ts';
 import type { StatsAnalyzerTotal, StatsSummary, StatsTopRule } from '@/core/stats/stats-queries.ts';
+import { dim, softBlue } from '@/core/ui/colors.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
 
@@ -267,7 +272,9 @@ describe('stats secrets blocked section', () => {
     const printed = console.calls.filter((call) => call.method === 'print');
     const lines = printed.map((call) => Bun.stripANSI(call.args[0] as string));
     const start = lines.findIndex((line) => line.startsWith('Secrets blocked'));
-    return start === -1 ? [] : lines.slice(start);
+    if (start === -1) return [];
+    const next = lines.findIndex((line, i) => i > start && !line.startsWith('    '));
+    return next === -1 ? lines.slice(start) : lines.slice(start, next);
   }
 
   it('shows the block total with the note and one bar row per stop point, highest first', () => {
@@ -527,4 +534,104 @@ describe('stats top rules table', () => {
       ]);
     });
   });
+});
+
+describe('stats next-step hints', () => {
+  function printedCalls(options?: { full?: boolean }): string[] {
+    const console = new FakeConsole();
+    const summary = summaryWith([{ analyzer: 'sqaa', runs: 2, findings: 1 }]);
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, options);
+    return console.calls
+      .filter((call) => call.method === 'print')
+      .map((call) => call.args[0] as string);
+  }
+
+  it('ends the short view with the list-issues hint and the full-view hint, in that order', () => {
+    expect(
+      printedCalls()
+        .slice(-2)
+        .map((line) => Bun.stripANSI(line)),
+    ).toEqual([
+      '  → See open issues in this project: sonar list issues',
+      '  → More detail: sonar stats --full',
+    ]);
+  });
+
+  it('ends the full view with the list-issues hint only', () => {
+    const lines = printedCalls({ full: true }).map((line) => Bun.stripANSI(line));
+    expect(lines.at(-1)).toBe('  → See open issues in this project: sonar list issues');
+    expect(lines.join('\n')).not.toContain('More detail');
+  });
+
+  it('prints no hints in the empty state', () => {
+    const console = new FakeConsole();
+    renderTextSummary({ hasHistory: false }, console, { full: true });
+    const text = console.calls.map((call) => Bun.stripANSI(String(call.args[0]))).join('\n');
+    expect(text).not.toContain('sonar list issues');
+    expect(text).not.toContain('sonar stats --full');
+  });
+
+  it('styles the hint label and the command separately', () => {
+    const style = {
+      label: (t: string) => `<dim>${t}</dim>`,
+      command: (t: string) => `<hl>${t}</hl>`,
+    };
+    expect(formatNextStepHints(false, style)).toEqual([
+      '  <dim>→ See open issues in this project:</dim> <hl>sonar list issues</hl>',
+      '  <dim>→ More detail:</dim> <hl>sonar stats --full</hl>',
+    ]);
+    expect(formatNextStepHints(true, style)).toEqual([
+      '  <dim>→ See open issues in this project:</dim> <hl>sonar list issues</hl>',
+    ]);
+  });
+
+  it('renders the hints through the default dim and highlight helpers', () => {
+    const [first] = printedCalls().slice(-2);
+    expect(first).toBe(
+      `  ${dim('→ See open issues in this project:')} ${softBlue('sonar list issues')}`,
+    );
+  });
+});
+
+describe('stats section order', () => {
+  const SECTION_MARKERS = [
+    '◆ sonar stats',
+    'Secrets blocked',
+    'You keep hitting these issues',
+    'Analyses run by scanner',
+    'Issues by agent',
+    'Runs by command',
+    'ran from hooks',
+    'See open issues in this project',
+  ];
+
+  function sectionOrder(full: boolean): string[] {
+    const summary: StatsSummary = {
+      ...summaryWith([{ analyzer: 'sqaa', runs: 20, findings: 12 }]),
+      stopped: [{ point: 'commit', count: 2 }],
+      topRules: [{ ruleKey: 'js:S1', count: 12, message: 'Remove this unused import' }],
+      agentBreakdown: [{ agent: 'claude', runs: 20, findings: 12 }],
+      callerCommandBreakdown: [{ command: 'analyze', runs: 20 }],
+      triggers: [
+        { trigger: 'hook', runs: 15 },
+        { trigger: 'manual', runs: 5 },
+      ],
+    };
+    const console = new FakeConsole();
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, { full });
+    const text = console.calls.flatMap((call) =>
+      ([] as unknown[]).concat(call.args[0]).map((line) => Bun.stripANSI(String(line))),
+    );
+    return SECTION_MARKERS.filter((marker) => text.some((line) => line.includes(marker))).sort(
+      (a, b) =>
+        text.findIndex((line) => line.includes(a)) - text.findIndex((line) => line.includes(b)),
+    );
+  }
+
+  it.each([false, true])(
+    'renders every section in the ticket order, then the unlisted ones, then hints (full: %p)',
+    (full) => {
+      expect(sectionOrder(full)).toEqual(SECTION_MARKERS);
+    },
+  );
 });
