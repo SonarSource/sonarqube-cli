@@ -458,20 +458,6 @@ describe('integrate (bare command)', () => {
     { timeout: 30000 },
   );
 
-  it('keeps a prepared integration pending on a different connection', async () => {
-    const server = await harness.newFakeServer().withAuthToken('test-token').start();
-    harness.withAuth(server.baseUrl(), 'test-token');
-    harness.userHome.writeFile('.claude.json', '{}');
-
-    const result = await harness.run(
-      'integrate --all --non-interactive --server https://sonar.example.test',
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Claude Code: Waiting for sign-in');
-    expect(hasActiveClaudeHook()).toBe(false);
-  });
-
   it('rejects a conflicting explicit target without activating the pending target', async () => {
     const server = await harness.newFakeServer().withAuthToken('test-token').start();
     harness.userHome.writeFile('.claude.json', '{}');

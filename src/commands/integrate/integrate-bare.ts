@@ -237,7 +237,12 @@ export async function dispatchIntegration(
   options: IntegrateBareOptions,
 ): Promise<void> {
   if (options.resume) {
-    if (options.all || options.dismissAgent !== undefined || options.server !== undefined || options.org !== undefined) {
+    if (
+      options.all ||
+      options.dismissAgent !== undefined ||
+      options.server !== undefined ||
+      options.org !== undefined
+    ) {
       throw new InvalidOptionError('--resume cannot be combined with bulk setup options.');
     }
     return resumePreparedAgents(ctx);

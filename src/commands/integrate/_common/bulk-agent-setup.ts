@@ -55,7 +55,10 @@ import {
 } from '../integration-handlers.ts';
 import { withAgentInstallLock } from './agent-install-lock.ts';
 import { resolveIntegrateInstallTarget } from './agent-integrate-prelude.ts';
-import { AGENT_ONBOARDING_FEATURE_ID } from './features/agent-onboarding.ts';
+import {
+  AGENT_ONBOARDING_FEATURE_ID,
+  hasUnmanagedSignInSkill,
+} from './features/agent-onboarding.ts';
 import { MCP_CONFIG_RESOURCE_ID } from './features/mcp-server-feature.ts';
 import {
   pendingAgentSetups,
@@ -147,17 +150,12 @@ export async function agentSetupStatus(
   const id = AGENT_INTEGRATION_IDS[agent];
   const onboarding = state.integrations.onboarding?.[id];
   if (onboarding?.status === 'skipped') return 'Skipped';
-  const features = state.integrations.installed.find(
-    (integration) => integration.integrationId === id,
-  )?.features;
-  if (state.integrations.agentsWithFeatureOptOuts?.includes(id)) {
-    return features?.length ? 'Already configured' : 'Skipped';
-  }
-}
-
   const features = state.integrations.installed
     .find((integration) => integration.integrationId === id)
     ?.features.filter((feature) => feature.featureId !== AGENT_ONBOARDING_FEATURE_ID);
+  if (state.integrations.agentsWithFeatureOptOuts?.includes(id)) {
+    return features?.length ? 'Already configured' : 'Skipped';
+  }
   if (features?.length) {
     // An interrupted install may have recorded hooks but not the MCP configuration.
     const recordedMcp = features.some((feature) =>
@@ -250,14 +248,18 @@ async function configureAgent(
     target.server !== undefined ||
     pending?.server !== undefined;
   if (!auth || !setupMatches(auth, requested) || (usesSavedLogin && auth.comesFromEnv())) {
+    if (
+      pending?.status !== 'retry_setup' &&
+      !(await configureSignInGuidance(ctx, agent, id, true))
+    ) {
+      return 'Needs review';
+    }
     if (!pending || pending.server !== requested.server || pending.org !== requested.org) {
       saveAgentOnboarding(id, {
         ...requested,
         status: pending?.status ?? 'waiting_for_sign_in',
-        invitationShown: pending?.invitationShown,
       });
     }
-    if (pending?.status !== 'retry_setup') await configureSignInGuidance(ctx, agent, id, true);
     return 'Waiting for sign-in';
   }
 
@@ -286,11 +288,12 @@ async function configureSignInGuidance(
   agent: DetectedAgentId,
   integrationId: string,
   prepareOnboarding: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const integration = supportedIntegrations.get(integrationId);
   if (!integration) throw new CommandFailedError('Agent integration is unavailable.');
   const target =
     agent === 'antigravity' ? resolveAntigravityInstallTarget() : resolveIntegrateInstallTarget();
+  if (prepareOnboarding && (await hasUnmanagedSignInSkill(agent, target.installRoot))) return false;
   const completion = { saved: false };
   await installIntegration<IntegrateAgentOptions>({
     registry: supportedIntegrations,
@@ -308,6 +311,7 @@ async function configureSignInGuidance(
     },
   });
   if (!completion.saved) throw new CommandFailedError('Could not save agent sign-in guidance.');
+  return true;
 }
 
 function combineSetupTargets(pending: SetupTarget | undefined, target: SetupTarget): SetupTarget {
@@ -324,7 +328,12 @@ function combineSetupTargets(pending: SetupTarget | undefined, target: SetupTarg
 function saveAgentOnboarding(id: string, pending: AgentOnboardingState): void {
   updateState((state) => {
     state.integrations.onboarding ??= {};
-    state.integrations.onboarding[id] = pending;
+    const invitationShown =
+      pending.status === 'waiting_for_sign_in' &&
+      state.integrations.onboarding[id]?.invitationShown;
+    state.integrations.onboarding[id] = invitationShown
+      ? { ...pending, invitationShown: true }
+      : pending;
   });
 }
 
