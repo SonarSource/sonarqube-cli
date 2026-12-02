@@ -72,6 +72,7 @@ import { piIntegration } from './pi/declaration.ts';
 export interface IntegrateBareOptions extends SetupTarget {
   nonInteractive?: boolean;
   all?: boolean;
+  resume?: boolean;
   /** Marks handlers as invoked via the bare router; forwarded to telemetry only. */
   isFromRouter?: boolean;
 }
@@ -251,6 +252,12 @@ export async function dispatchIntegration(
   ctx: CommandInvocationContext,
   options: IntegrateBareOptions,
 ): Promise<void> {
+  if (options.resume) {
+    if (options.all || options.server !== undefined || options.org !== undefined) {
+      throw new InvalidOptionError('--resume cannot be combined with bulk setup options.');
+    }
+    return resumePreparedAgents(ctx);
+  }
   const auth = await ctx.resolveAuth();
   if (auth.isErr()) throw auth.error;
 
@@ -275,5 +282,22 @@ export async function dispatchIntegration(
   } finally {
     ctx.recordTelemetry(...child.telemetryFacts());
     for (const fact of child.statsFacts()) ctx.recordStats(() => fact);
+  }
+}
+
+async function resumePreparedAgents(ctx: CommandInvocationContext): Promise<void> {
+  if (!pendingAgentSetups(loadState()).length) {
+    ctx.console.info('No pending agent setup.');
+    return;
+  }
+  const auth = await ctx.resolveAuth();
+  if (auth.isErr()) throw auth.error;
+  if (!auth.value || auth.value.comesFromEnv()) {
+    throw new CommandFailedError('Resuming agent setup requires a saved SonarQube login.', {
+      remediationHint: "Run 'sonar auth login' in a terminal without environment credentials.",
+    });
+  }
+  if (!(await resumePendingAgentSetups(ctx, auth.value))) {
+    ctx.console.info('No pending agent setup for this connection.');
   }
 }

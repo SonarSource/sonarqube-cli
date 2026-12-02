@@ -576,8 +576,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       label: 'integrate [target]',
       targets: true,
     })
-    .showUpdateNotification((opts) => !opts.nonInteractive)
+    .showUpdateNotification((opts) => !opts.nonInteractive && !opts.resume)
     .option('--all', 'Set up all detected coding agents')
+    .option('--resume', 'Finish prepared agent setup for the saved login without prompting')
     .option('--server <url>', 'Company SonarQube server for bulk setup')
     .option('--org <key>', 'SonarQube Cloud organization for bulk setup')
     .option(
@@ -590,6 +591,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     // parsed onto this command, not the subcommand it dispatches to; forward it explicitly so
     // placement doesn't silently fall back to interactive mode.
     .hook('preSubcommand', (thisCommand, subCommand) => {
+      if (thisCommand.opts().resume) {
+        throw new InvalidOptionError('--resume cannot be combined with an explicit tool.');
+      }
       if (thisCommand.opts().all || thisCommand.opts().server || thisCommand.opts().org) {
         throw new InvalidOptionError(
           'Bulk setup options cannot be combined with an explicit tool.',

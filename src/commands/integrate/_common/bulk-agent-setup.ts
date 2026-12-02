@@ -51,7 +51,12 @@ import {
 } from '../integration-handlers.ts';
 import { withAgentInstallLock } from './agent-install-lock.ts';
 import { MCP_CONFIG_RESOURCE_ID } from './features/mcp-server-feature.ts';
-import { pendingAgentSetups, setupMatches, type SetupTarget } from './pending-agent-setup.ts';
+import {
+  pendingAgentSetups,
+  RESUME_SETUP_COMMAND,
+  setupMatches,
+  type SetupTarget,
+} from './pending-agent-setup.ts';
 import type { SetupSource } from './types.ts';
 
 type AgentSetupStatus = 'Ready to configure' | 'Already configured' | 'Skipped' | 'Needs review';
@@ -139,6 +144,9 @@ export async function agentSetupStatus(
   const features = state.integrations.installed.find(
     (integration) => integration.integrationId === id,
   )?.features;
+  if (state.integrations.agentsWithFeatureOptOuts?.includes(id)) {
+    return features?.length ? 'Already configured' : 'Skipped';
+  }
   if (features?.length) {
     // An interrupted install may have recorded hooks but not the MCP configuration.
     const recordedMcp = features.some((feature) =>
@@ -197,11 +205,11 @@ export async function integrateAllAgents(
         configureAgent(ctx, agent, auth, target, source),
       );
       ctx.console.print(setupMessage(agent, outcome));
-      return earlierFailed;
+      return earlierFailed || (source === 'deferred' && outcome === 'Needs review');
     } catch (error) {
       const guidance = (await hasExistingConfig(agent))
         ? setupMessage(agent, 'Needs review')
-        : `${agentDisplayName(agent)}: Retry setup with 'sonar integrate --all --non-interactive'.`;
+        : `${agentDisplayName(agent)}: Retry setup with '${source === 'deferred' ? RESUME_SETUP_COMMAND : 'sonar integrate --all --non-interactive'}'.`;
       ctx.console.warn(`${guidance} ${(error as Error).message}`);
       return true;
     }
@@ -284,12 +292,18 @@ export async function resumePendingAgentSetups(
     .filter((pending) => setupMatches(auth, pending))
     .map((pending) => pending.agent);
   if (!agents.length) return false;
-  try {
-    await integrateAllAgents(ctx, auth, agents, {}, 'deferred');
-  } catch {
-    ctx.console.warn(
-      "Sign-in succeeded. Retry pending setup with 'sonar integrate --all --non-interactive'.",
-    );
-  }
+  await integrateAllAgents(ctx, auth, agents, {}, 'deferred');
   return true;
+}
+
+export async function resumePendingAfterSignIn(
+  ctx: CommandInvocationContext,
+  auth: ResolvedAuth,
+): Promise<boolean> {
+  try {
+    return await resumePendingAgentSetups(ctx, auth);
+  } catch {
+    ctx.console.warn(`Sign-in succeeded. Retry pending setup with '${RESUME_SETUP_COMMAND}'.`);
+    return true;
+  }
 }
