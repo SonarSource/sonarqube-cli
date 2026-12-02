@@ -18,6 +18,10 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { RepoFiles } from './repo-files.ts';
+
+const SONAR_PROJECT_PROPERTIES = 'sonar-project.properties';
+
 const SONAR_CI_MARKERS = [
   'sonar-scanner',
   'sonarscanner',
@@ -40,4 +44,9 @@ export function hasSonarAnalysis(content: string): boolean {
       return gradle !== null && /[ \t]sonar\b/.test(command.slice(gradle.index + gradle[0].length));
     })
   );
+}
+
+/** The properties file means the repository is analyzed, whatever its CI files hold. */
+export async function hasSonarProjectProperties(files: RepoFiles): Promise<boolean> {
+  return (await files.readFile(SONAR_PROJECT_PROPERTIES)) !== null;
 }

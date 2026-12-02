@@ -19,11 +19,12 @@
  */
 
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import type { GitLabClient, GitLabRepo, GitLabTreeEntry } from '@/core/gitlab/client.ts';
+import type { GitLabClient, GitLabRepo } from '@/core/gitlab/client.ts';
 import { GitLabApiError } from '@/core/gitlab/client.ts';
 import { HTTP_STATUS_BAD_REQUEST } from '@/core/server/http-constants.ts';
 
 import { deleteBranchUnlessRequestOpen } from '../branch-guard.ts';
+import type { RepoFiles } from '../repo-files.ts';
 import { hasExistingProjectAnalysis } from '../shared.ts';
 import type { OnboardCiSqsClient } from '../sqs-api.ts';
 import { classifyCiFiles, DEFAULT_CI_FILE } from './assessment.ts';
@@ -72,6 +73,18 @@ function isBranchAlreadyExistsError(err: unknown): boolean {
   );
 }
 
+function defaultBranchFiles(gitlab: GitLabClient, repo: RepoWithBranch): RepoFiles {
+  return {
+    listDirectory: async (dir) =>
+      (await gitlab.listRepoTree(repo.id, repo.default_branch, dir)).map((entry) => ({
+        name: entry.name,
+        path: entry.path,
+        type: entry.type === 'tree' ? 'dir' : 'file',
+      })),
+    readFile: (path) => gitlab.getFileContent(repo.id, path, repo.default_branch),
+  };
+}
+
 export async function assessRepo(
   ctx: ProcessRepoContext,
   repo: RepoWithBranch,
@@ -112,13 +125,10 @@ export async function assessRepo(
   const rawCi = await ctx.gitlab.getFileContent(repo.id, ciFilePath, repo.default_branch);
   const existingCi = rawCi === '' ? null : rawCi;
 
-  const treeEntries = await ctx.gitlab.listRepoTree(repo.id, repo.default_branch);
-  const skip = classifyCiFiles(
-    existingCi,
-    ciFilePath,
-    new Set(treeEntries.map((f: GitLabTreeEntry) => f.name)),
-    { stage: ctx.options.stage, fromTemplate: Boolean(ctx.jobTemplateContent) },
-  );
+  const skip = await classifyCiFiles(defaultBranchFiles(ctx.gitlab, repo), existingCi, ciFilePath, {
+    stage: ctx.options.stage,
+    fromTemplate: Boolean(ctx.jobTemplateContent),
+  });
   if (skip) {
     return { outcome: 'skip', ...skip };
   }

@@ -204,8 +204,9 @@ async function resolveDefaultBranch(gitRoot: string): Promise<string | undefined
 
 async function planGitlabJob(gitRoot: string, files: RepoFiles): Promise<CiPlan> {
   const existing = (await files.readFile(DEFAULT_CI_FILE)) || null;
-  const rootFiles = new Set((await files.listDirectory('')).map(({ name }) => name));
-  const filesSkip = classifyCiFiles(existing, DEFAULT_CI_FILE, rootFiles, { fromTemplate: false });
+  const filesSkip = await classifyCiFiles(files, existing, DEFAULT_CI_FILE, {
+    fromTemplate: false,
+  });
   if (filesSkip) {
     return skip(SKIP_REASONS[filesSkip.reason] ?? filesSkip.reason);
   }

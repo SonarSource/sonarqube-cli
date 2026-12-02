@@ -199,11 +199,13 @@ export class GitLabClient {
     );
   }
 
-  async listRepoTree(projectId: number, ref: string): Promise<GitLabTreeEntry[]> {
+  /** Entries directly under `path`, the repository root by default. */
+  async listRepoTree(projectId: number, ref: string, path = ''): Promise<GitLabTreeEntry[]> {
+    const pathParam = path ? `&path=${encodeURIComponent(path)}` : '';
     return this.fetchAllPages(
       (page) =>
         this.url(
-          `/projects/${projectId}/repository/tree?ref=${encodeURIComponent(ref)}&per_page=${GITLAB_PAGE_SIZE}&page=${page}`,
+          `/projects/${projectId}/repository/tree?ref=${encodeURIComponent(ref)}${pathParam}&per_page=${GITLAB_PAGE_SIZE}&page=${page}`,
         ),
       `listRepoTree projectId=${projectId}`,
     );

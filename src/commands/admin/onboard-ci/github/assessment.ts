@@ -20,7 +20,7 @@
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 
-import { hasSonarAnalysis } from '../ci-detection.ts';
+import { hasSonarAnalysis, hasSonarProjectProperties } from '../ci-detection.ts';
 import type { RepoFiles } from '../repo-files.ts';
 import { WORKFLOW_PATH } from './templates.ts';
 
@@ -33,7 +33,7 @@ export type WorkflowFilesSkipReason =
 export async function assessWorkflowFiles(
   files: RepoFiles,
 ): Promise<WorkflowFilesSkipReason | undefined> {
-  if ((await files.readFile('sonar-project.properties')) !== null) {
+  if (await hasSonarProjectProperties(files)) {
     return 'ALREADY_CONFIGURED';
   }
   const workflows = await files.listDirectory(WORKFLOWS_DIR);

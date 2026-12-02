@@ -20,11 +20,11 @@
 
 import * as yaml from 'js-yaml';
 
-import { hasSonarAnalysis } from '../ci-detection.ts';
+import { hasSonarAnalysis, hasSonarProjectProperties } from '../ci-detection.ts';
+import type { RepoFiles } from '../repo-files.ts';
 import { GITLAB_DEFAULT_STAGES, GITLAB_IMPLICIT_STAGES, SkipReason } from './types.ts';
 
 export const DEFAULT_CI_FILE = '.gitlab-ci.yml';
-const SONAR_PROJECT_PROPERTIES = 'sonar-project.properties';
 
 enum OtherCiMarker {
   Jenkinsfile = 'Jenkinsfile',
@@ -58,23 +58,27 @@ function stageConflicts(existingCiContent: string, requestedStage: string): bool
 }
 
 /**
- * Why the repository's files rule out adding the job, if they do. `existingCi` is the CI file's
- * content, or null when there is none; `rootFiles` are the names at the repository root.
+ * Why the repository's files rule out adding the job, if they do. `existingCi` is the content of
+ * the CI file at `ciFilePath`, or null when there is none.
  */
-export function classifyCiFiles(
+export async function classifyCiFiles(
+  files: RepoFiles,
   existingCi: string | null,
   ciFilePath: string,
-  rootFiles: ReadonlySet<string>,
   job: CiJobShape,
-): CiFileSkip | null {
-  if (existingCi === null) {
-    return classifyRootFiles(rootFiles);
+): Promise<CiFileSkip | null> {
+  if (existingCi === null && (await usesOtherCi(files))) {
+    return { reason: SkipReason.OtherCiDetected };
   }
-  // As on GitHub, the properties file means the repository is analyzed whatever its CI file holds.
-  if (rootFiles.has(SONAR_PROJECT_PROPERTIES)) {
+  if (await hasSonarProjectProperties(files)) {
     return { reason: SkipReason.AlreadyConfigured };
   }
-  return classifyExistingCiFile(existingCi, ciFilePath, job);
+  return existingCi === null ? null : classifyExistingCiFile(existingCi, ciFilePath, job);
+}
+
+async function usesOtherCi(files: RepoFiles): Promise<boolean> {
+  const rootFiles = new Set((await files.listDirectory('')).map(({ name }) => name));
+  return Object.values(OtherCiMarker).some((marker) => rootFiles.has(marker));
 }
 
 function classifyExistingCiFile(
@@ -102,15 +106,5 @@ function classifyExistingCiFile(
     };
   }
 
-  return null;
-}
-
-function classifyRootFiles(rootFiles: ReadonlySet<string>): CiFileSkip | null {
-  if (Object.values(OtherCiMarker).some((f) => rootFiles.has(f))) {
-    return { reason: SkipReason.OtherCiDetected };
-  }
-  if (rootFiles.has(SONAR_PROJECT_PROPERTIES)) {
-    return { reason: SkipReason.AlreadyConfigured };
-  }
   return null;
 }
