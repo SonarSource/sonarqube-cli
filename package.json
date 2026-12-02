@@ -25,6 +25,11 @@
     "sentry:upload-sourcemaps": "sentry-cli sourcemaps upload --release=\"${PROJECT_VERSION}\" dist/*.map",
     "prepare": "bun ./node_modules/husky/bin.js"
   },
+  "agentPlugins": {
+    "version": "",
+    "binaryPath": "Distribution/sonarqube-agent-plugins",
+    "artifactId": "sonarqube-agent-plugins"
+  },
   "externalBinaries": {
     "sonar-secrets": {
       "version": "2.55.0.13968",
