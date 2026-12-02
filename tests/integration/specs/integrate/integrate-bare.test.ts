@@ -622,7 +622,11 @@ describe('integrate (bare command)', () => {
     );
 
     expect(login.exitCode).toBe(0);
-    const result = JSON.parse(login.stdout) as { nextCommand: string };
+    const result = JSON.parse(login.stdout) as {
+      status: string;
+      server: string;
+      nextCommand: string;
+    };
     expect(result).toEqual({
       status: 'connected',
       server: server.baseUrl(),
