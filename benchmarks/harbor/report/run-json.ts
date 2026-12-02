@@ -280,9 +280,10 @@ function writeRun(outDir: string, runDir: string, run: RunInfo): void {
   const ids = trials.map((trial) => trial.summary.id);
   if (new Set(ids).size !== ids.length) throw new Error(`Duplicate trial ids in '${runDir}'`);
   const plugins = new Set(trials.map((trial) => trial.summary.plugin));
+  const runPlugin = plugins.size === 1 ? [...plugins][0] : null;
   const summary: RunSummary = {
     schemaVersion: SCHEMA_VERSION,
-    run: { ...run, plugin: plugins.size === 1 ? [...plugins][0] : null },
+    run: { ...run, plugin: runPlugin === 'without' ? null : runPlugin },
     trials: trials.map((trial) => trial.summary),
   };
   mkdirSync(join(outDir, 'trials'), { recursive: true });

@@ -230,7 +230,7 @@ async function taskPage(app, t, index) {
     .map(r => ({ r, ts: (r.trials || []).filter(x => x.task === t.id) })).filter(x => x.ts.length).sort((a, b) => new Date(b.r.run.date) - new Date(a.r.run.date));
   if (!runs.length) { sec.append(el('p', { class: 'lede', text: 'No run on the site includes this task yet.' })); }
   else sec.append(el('ul', { class: 'results' }, runs.map(({ r, ts }) => { const p = ts.filter(x => x.status === 'PASS').length;
-    return el('li', {}, el('a', { href: runHref(r.run.runId) }, el('span', {}, el('span', { class: 'v', text: 'CLI ' + r.run.cliVersion }), el('span', { class: 'dt', text: date(r.run.date) }), r.run.runId === index.reference ? el('span', { class: 'ref', text: 'REFERENCE' }) : null),
+    return el('li', {}, el('a', { href: runHref(r.run.runId) }, el('span', {}, el('span', { class: 'v', text: 'CLI ' + r.run.cliVersion + (r.run.plugin ? ' · plugin ' + r.run.plugin : '') }), el('span', { class: 'dt', text: date(r.run.date) }), r.run.runId === index.reference ? el('span', { class: 'ref', text: 'REFERENCE' }) : null),
       el('span', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: 'width:' + (p / ts.length * 100) + '%' })), el('span', { class: 'n', text: p + ' of ' + ts.length + ' passed' }))); })));
   app.append(el('footer', {}, el('a', { href: 'task.html', text: 'All tasks' }), ' · ', el('a', { href: 'evolution.html', text: 'How this task did across versions' })));
 }
