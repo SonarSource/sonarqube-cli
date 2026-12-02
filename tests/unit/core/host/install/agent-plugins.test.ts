@@ -149,6 +149,7 @@ describe('ensureAgentPluginsBundle', () => {
 
     expect(result).toEqual({
       version: VERSION,
+      releaseVersion: '2.8.0',
       marketplaceRoot: root,
       pluginDir: join(root, 'sonarqube'),
       freshlyInstalled: true,

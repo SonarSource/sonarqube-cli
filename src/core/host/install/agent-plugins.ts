@@ -85,6 +85,8 @@ export interface AgentPluginsBundleOptions {
 
 export interface AgentPluginsBundle {
   version: string;
+  /** The plugin manifest's MAJOR.MINOR.PATCH, as agents report it. */
+  releaseVersion: string;
   /** Folder to register as a local marketplace. */
   marketplaceRoot: string;
   /** Folder holding the plugin itself, for agents that install a plugin directory. */
@@ -129,6 +131,7 @@ export async function ensureAgentPluginsBundle(
   const root = options.root ?? AGENT_PLUGINS_DIR;
   const result = (freshlyInstalled: boolean): AgentPluginsBundle => ({
     version: pinned.version,
+    releaseVersion: RELEASE_VERSION.exec(pinned.version)?.[1] ?? pinned.version,
     marketplaceRoot: root,
     pluginDir: join(root, AGENT_PLUGIN_NAME),
     freshlyInstalled,
