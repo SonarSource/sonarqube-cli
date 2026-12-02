@@ -20,68 +20,10 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import {
-  bar,
-  computeAlignedTotalsLayout,
-  printSummaryCard,
-  sparkline,
-} from '@/commands/stats/text-report-helpers.ts';
-import {
-  buildPopulatedStatsViewModel,
-  type PopulatedStatsViewModel,
-} from '@/commands/stats/view-model.ts';
-import type { StatsSummary } from '@/core/stats/stats-queries.ts';
+import { bar, computeAlignedTotalsLayout } from '@/commands/stats/text-report-helpers.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 
-import { FakeConsole } from '../../../_common/fake-console.ts';
-
-const summary: StatsSummary = {
-  sinceMs: 0,
-  firstSeenMs: Date.UTC(2026, 0, 1),
-  totalRuns: 3,
-  totalFindings: 6,
-  allTime: {
-    totalRuns: 1234,
-    totalFindings: 5678,
-    secretsBlockedTotal: 9,
-    dependencyRisksTotal: 10,
-  },
-  analyzers: [{ analyzer: 'sca-scanner-cli', runs: 1, findings: 2 }],
-  stopped: [{ point: 'commit', count: 1 }],
-  topSecretTypes: [],
-  agentHitRate: null,
-  agentBreakdown: [],
-  callerCommandBreakdown: [],
-  triggers: [],
-  topRules: [],
-  daily: [
-    { dayEpoch: 20454, runs: 1, findings: 2 },
-    { dayEpoch: 20455, runs: 2, findings: 4 },
-  ],
-  dailySecretsBlocked: [
-    { dayEpoch: 20454, count: 0 },
-    { dayEpoch: 20455, count: 1 },
-  ],
-  dailyDependencyRisks: [
-    { dayEpoch: 20454, count: 0 },
-    { dayEpoch: 20455, count: 2 },
-  ],
-};
-
-const ENTITLED = { vortex: 'enabled', sca: 'enabled' } as const;
-
-function renderCard(model: PopulatedStatsViewModel): FakeConsole {
-  const console = new FakeConsole();
-  printSummaryCard(model, console);
-  return console;
-}
-
 describe('stats rendering helpers', () => {
-  it('keeps sparkline levels, color and empty behavior', () => {
-    expect(sparkline([])).toBe('');
-    expect(sparkline([0, 0])).toBe(softBlue('▁▁'));
-    expect(sparkline([0, 1, 2, 4])).toBe(softBlue('▁▃▄▇'));
-  });
   it.each([-100, 0, 50, 100, 200])('clamps and rounds bar percent %s', (percent) => {
     const expected = percent <= 0 ? [0, 18] : percent >= 100 ? [18, 0] : [9, 9];
     expect(bar(percent)).toBe(softBlue('▓'.repeat(expected[0])) + dim('░'.repeat(expected[1])));
@@ -95,22 +37,5 @@ describe('stats rendering helpers', () => {
       headingLine: `${bold('Analyses run by scanner')}  1 total`,
       rowGap: ' '.repeat(21),
     });
-  });
-  it('preserves the 30d summary card', () => {
-    const console = renderCard(buildPopulatedStatsViewModel(summary, ENTITLED));
-    expect(console.calls).toMatchSnapshot();
-  });
-  it('omits the since date from the title when the first-seen date is unknown', () => {
-    const model = { ...buildPopulatedStatsViewModel(summary, ENTITLED), firstSeenMs: null };
-
-    const [lines] = renderCard(model).calls[0].args as [string[]];
-
-    expect(lines[0]).toBe('◆ sonar stats');
-  });
-  it('keeps unavailable-service placeholders and the learn-more line', () => {
-    const console = renderCard(
-      buildPopulatedStatsViewModel(summary, { vortex: 'not_entitled', sca: 'not_enabled' }),
-    );
-    expect(console.calls).toMatchSnapshot();
   });
 });

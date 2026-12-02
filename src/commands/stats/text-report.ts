@@ -18,12 +18,14 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
+import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { SCA_ANALYZER, UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
 import type {
   StatsAnalyzerTotal,
   StatsStopPoint,
   StatsTopRule,
 } from '@/core/stats/stats-queries.ts';
+import type { StatsAnalyzer } from '@/core/stats/store.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
@@ -33,9 +35,9 @@ import {
   BAR_WIDTH,
   BASE_COLUMN_GAP_WIDTH,
   computeAlignedTotalsLayout,
-  printSummaryCard,
 } from './text-report-helpers.ts';
 import {
+  type PopulatedStatsViewModel,
   type StatsAgentsViewModel,
   type StatsAnalyzersViewModel,
   type StatsCallerCommandsViewModel,
@@ -51,7 +53,7 @@ export function renderTextSummary(viewModel: StatsViewModel, console: Console): 
   }
 
   const { analyzers, stopped, agents, callerCommands, topRules, triggers } = viewModel;
-  printSummaryCard(viewModel, console);
+  printSummaryBox(viewModel, console);
   if (analyzers) {
     printAnalyzerBreakdownSection(analyzers, console);
   }
@@ -70,6 +72,96 @@ export function renderTextSummary(viewModel: StatsViewModel, console: Console): 
   if (triggers) {
     printTriggerLine(triggers, console);
   }
+}
+
+type Plural = readonly [singular: string, plural: string];
+
+interface SummaryAnalyzer {
+  analyzer: StatsAnalyzer;
+  label: string;
+  runs: Plural;
+  outcome: Plural;
+}
+
+// Fixed order keeps rows stable when an analyzer has no runs in the window.
+const SUMMARY_ANALYZERS: readonly SummaryAnalyzer[] = [
+  {
+    analyzer: 'sonar-secrets',
+    label: 'Secrets',
+    runs: ['scan', 'scans'],
+    outcome: ['unique secret detected', 'unique secrets detected'],
+  },
+  {
+    analyzer: 'sqaa',
+    label: 'Vortex',
+    runs: ['analysis', 'analyses'],
+    outcome: ['issue found', 'issues found'],
+  },
+  {
+    analyzer: SCA_ANALYZER,
+    label: 'Dependencies',
+    runs: ['scan', 'scans'],
+    outcome: ['newly introduced risk', 'newly introduced risks'],
+  },
+];
+
+const SUMMARY_COLUMN_GAP = '   ';
+const NO_ACTIVITY = { runs: 0, findings: 0 };
+
+type SummaryCounts = Pick<StatsAnalyzerTotal, 'runs' | 'findings'>;
+
+function unavailableMessage(
+  entry: SummaryAnalyzer,
+  entitlement: PopulatedStatsViewModel['entitlement'],
+): string | null {
+  if (entry.analyzer === 'sqaa' && entitlement.vortex === 'not_entitled') {
+    return 'not available on this plan';
+  }
+  if (entry.analyzer === SCA_ANALYZER && entitlement.sca === 'not_enabled') {
+    return 'not enabled for this organization';
+  }
+  return null;
+}
+
+function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void {
+  const { window, entitlement, analyzers } = model;
+  const countsOf = (entry: SummaryAnalyzer): SummaryCounts =>
+    analyzers?.rows.find((row) => row.analyzer === entry.analyzer) ?? NO_ACTIVITY;
+  const available = SUMMARY_ANALYZERS.filter((entry) => !unavailableMessage(entry, entitlement));
+  const [labelWidth] = columnFormatting([SUMMARY_ANALYZERS.map((entry) => entry.label)]);
+  const [runsWidth] = columnFormatting([
+    available.map((entry) => formatCount(countsOf(entry).runs)),
+  ]);
+  const [findingsWidth] = columnFormatting([
+    available.map((entry) => formatCount(countsOf(entry).findings)),
+  ]);
+  const [unitWidth] = columnFormatting([
+    available.map((entry) => pluralize(countsOf(entry).runs, entry.runs)),
+  ]);
+
+  const lines = SUMMARY_ANALYZERS.map((entry) => {
+    const label = entry.label.padEnd(labelWidth) + SUMMARY_COLUMN_GAP;
+    const unavailable = unavailableMessage(entry, entitlement);
+    if (unavailable) {
+      return label + dim(unavailable);
+    }
+    const { runs, findings } = countsOf(entry);
+    const unit = pluralize(runs, entry.runs).padEnd(unitWidth);
+    return `${label}${formatCount(runs).padStart(runsWidth)} ${unit} → ${formatCount(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
+  });
+  if (entitlement.vortex === 'not_entitled') {
+    lines.push('', `${dim('→ Learn more:')} ${softBlue(VORTEX_PRODUCT_URL)}`);
+  }
+
+  console.note([bold(`◆ sonar stats · last ${window.days} days`), '', ...lines]);
+}
+
+function formatCount(count: number): string {
+  return count.toLocaleString('en-US');
+}
+
+function pluralize(count: number, [singular, plural]: Plural): string {
+  return count === 1 ? singular : plural;
 }
 
 function printEmptyState(console: Console): void {
