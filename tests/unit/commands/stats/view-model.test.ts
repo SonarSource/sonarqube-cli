@@ -20,11 +20,7 @@
 
 import { describe, expect, it, mock } from 'bun:test';
 
-import {
-  buildPopulatedStatsViewModel,
-  buildStatsViewModel,
-  type PopulatedStatsViewModel,
-} from '@/commands/stats/view-model.ts';
+import { buildPopulatedStatsViewModel, buildStatsViewModel } from '@/commands/stats/view-model.ts';
 import type { StatsSummary } from '@/core/stats/stats-queries.ts';
 
 const ENTITLED = { vortex: 'enabled', sca: 'enabled' } as const;
@@ -89,13 +85,9 @@ const NO_OPTIONAL_SECTIONS: Partial<StatsSummary> = {
   triggers: [],
 };
 
-function runsMetric(model: PopulatedStatsViewModel) {
-  return model.metrics.find((row) => row.metric === 'runs');
-}
-
 describe('buildStatsViewModel', () => {
   it('derives sections, totals and percentages', () => {
-    const model = buildPopulatedStatsViewModel(summary, '7d', ENTITLED);
+    const model = buildPopulatedStatsViewModel(summary, ENTITLED);
 
     expect(model.analyzers).toEqual({
       totalRuns: 4,
@@ -134,10 +126,10 @@ describe('buildStatsViewModel', () => {
     expect(model.topRules).toEqual(summary.topRules);
   });
 
-  it('builds the selected-window metrics with dated daily values', () => {
-    const model = buildPopulatedStatsViewModel(summary, '7d', ENTITLED);
+  it('builds the 30-day metrics with dated daily values', () => {
+    const model = buildPopulatedStatsViewModel(summary, ENTITLED);
 
-    expect(model.window).toEqual({ since: '7d', days: 7 });
+    expect(model.window).toEqual({ since: '30d', days: 30 });
     expect(model.firstSeenMs).toBe(Date.UTC(2026, 0, 1));
     expect(model.metrics).toEqual([
       {
@@ -180,47 +172,33 @@ describe('buildStatsViewModel', () => {
   });
 
   it('keeps the first-seen date null instead of inventing one', () => {
-    const model = buildPopulatedStatsViewModel({ ...summary, firstSeenMs: null }, '7d', ENTITLED);
+    const model = buildPopulatedStatsViewModel({ ...summary, firstSeenMs: null }, ENTITLED);
 
     expect(model.firstSeenMs).toBeNull();
   });
 
-  it('keeps long daily series un-bucketed', () => {
-    const dayEpochs = Array.from({ length: 62 }, (_, index) => 20454 + index);
-    const longSummary: StatsSummary = {
-      ...summary,
-      daily: dayEpochs.map((dayEpoch) => ({ dayEpoch, runs: 1, findings: 0 })),
-      dailySecretsBlocked: dayEpochs.map((dayEpoch) => ({ dayEpoch, count: 0 })),
-      dailyDependencyRisks: dayEpochs.map((dayEpoch) => ({ dayEpoch, count: 0 })),
-    };
-
-    const model = buildPopulatedStatsViewModel(longSummary, 'all', ENTITLED);
-
-    expect(model.metrics.map((row) => row.daily.length)).toEqual([62, 62, 62, 62]);
-    expect(runsMetric(model)?.daily).toEqual(dayEpochs.map((dayEpoch) => ({ dayEpoch, value: 1 })));
-  });
-
-  it('uses the all-time blocked total and keeps every metric regardless of entitlement', () => {
-    const model = buildPopulatedStatsViewModel(summary, 'all', {
+  it('keeps every metric regardless of entitlement', () => {
+    const model = buildPopulatedStatsViewModel(summary, {
       vortex: 'not_entitled',
       sca: 'not_enabled',
     });
 
-    expect(model.window).toEqual({ since: 'all' });
     expect(model.metrics.map((row) => row.metric)).toEqual([
       'runs',
       'findings',
       'secrets-blocked',
       'dependency-risks',
     ]);
-    expect(model.metrics.find((row) => row.metric === 'secrets-blocked')?.windowValue).toBe(9);
   });
 
   it('marks absent sections as null', () => {
-    const model = buildPopulatedStatsViewModel({ ...summary, ...NO_OPTIONAL_SECTIONS }, '30d', {
-      vortex: 'check_failed',
-      sca: 'check_failed',
-    });
+    const model = buildPopulatedStatsViewModel(
+      { ...summary, ...NO_OPTIONAL_SECTIONS },
+      {
+        vortex: 'check_failed',
+        sca: 'check_failed',
+      },
+    );
 
     expect([
       model.analyzers,
@@ -239,7 +217,6 @@ describe('buildStatsViewModel', () => {
         agentBreakdown: [{ agent: 'codex', findings: 0, runs: 0 }],
         agentHitRate: { totalRuns: 0, runsWithFindings: 0 },
       },
-      '30d',
       ENTITLED,
     );
 
@@ -254,16 +231,16 @@ describe('buildStatsViewModel', () => {
     const resolveEntitlement = mock(() => Promise.resolve(ENTITLED));
     const nothingRecorded = { ...summary, allTime: { ...summary.allTime, totalRuns: 0 } };
 
-    const model = await buildStatsViewModel(nothingRecorded, '30d', resolveEntitlement);
+    const model = await buildStatsViewModel(nothingRecorded, resolveEntitlement);
 
     expect(model).toEqual({ hasHistory: false });
     expect(resolveEntitlement).not.toHaveBeenCalled();
   });
 
-  it('still reports history when only the selected window has no runs', async () => {
+  it('still reports history when only the 30-day window has no runs', async () => {
     const emptyWindow = { ...summary, totalRuns: 0, totalFindings: 0 };
 
-    const model = await buildStatsViewModel(emptyWindow, '7d', () => Promise.resolve(ENTITLED));
+    const model = await buildStatsViewModel(emptyWindow, () => Promise.resolve(ENTITLED));
 
     expect(model.hasHistory).toBe(true);
   });

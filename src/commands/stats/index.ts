@@ -24,9 +24,7 @@ import { isDoNotTrackRequested } from '@/core/telemetry/enabled.ts';
 
 import { resolveStatsEntitlement } from './entitlement.ts';
 import { renderTextSummary } from './text-report.ts';
-import { buildStatsViewModel } from './view-model.ts';
-
-const STATS_WINDOW = '30d';
+import { buildStatsViewModel, STATS_WINDOW } from './view-model.ts';
 
 export interface StatsOptions {
   json?: boolean;
@@ -36,13 +34,11 @@ const DO_NOT_TRACK_DISCLAIMER =
   'DO_NOT_TRACK is set, sonar stats is unaffected: this data never leaves your machine.';
 
 export async function stats(options: StatsOptions, ctx: CommandInvocationContext): Promise<void> {
-  const summary = queryStatsSummary(STATS_WINDOW);
+  const summary = queryStatsSummary(STATS_WINDOW.since);
   if (isDoNotTrackRequested()) {
     ctx.console.info(DO_NOT_TRACK_DISCLAIMER, options.json ? 'stderr' : undefined);
   }
-  const viewModel = await buildStatsViewModel(summary, STATS_WINDOW, () =>
-    resolveStatsEntitlement(ctx),
-  );
+  const viewModel = await buildStatsViewModel(summary, () => resolveStatsEntitlement(ctx));
 
   if (options.json) {
     ctx.console.print(JSON.stringify(viewModel, null, 2));

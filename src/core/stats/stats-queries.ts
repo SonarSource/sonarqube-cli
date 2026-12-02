@@ -127,7 +127,7 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
     const topRules = attachRuleMessages(rankedRules, messages);
     const topSecretTypes = buildSecretTypeBreakdown(secretRuleCounts, messages);
 
-    // No per-stop-point aggregate exists (CLI-1115), so at --since all this only reflects
+    // No per-stop-point aggregate exists (CLI-1115), so in an all-time query this only reflects
     // surviving raw rows and can under-count allTime.secretsBlockedTotal after a purge.
     const stopped = windowStopped(rows);
 

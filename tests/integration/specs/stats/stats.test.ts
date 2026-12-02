@@ -214,7 +214,6 @@ describe('sonar stats', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('last 30 days');
       expect(result.stdout).toMatch(/Analyses run\s+1\s+\S+\s+2/);
-      expect(result.stdout).not.toContain('one column per 2 days');
     },
     { timeout: 30000 },
   );

@@ -18,14 +18,13 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { resolveSinceDays, sumBy } from '@/core/stats/stats-aggregation.ts';
+import { sumBy } from '@/core/stats/stats-aggregation.ts';
 import { HOOKS_TRIGGER, MANUAL_TRIGGER, SCA_ANALYZER } from '@/core/stats/stats-constants.ts';
 import type {
   StatsAgentHitRate,
   StatsAnalyzerTotal,
   StatsCallerCommandRuns,
   StatsSecretTypeBreakdown,
-  StatsSinceChoice,
   StatsStoppedBreakdown,
   StatsSummary,
   StatsTopRule,
@@ -34,8 +33,7 @@ import type {
 
 import type { StatsEntitlement } from './entitlement.ts';
 
-export type StatsWindow =
-  { since: 'all' } | { since: Exclude<StatsSinceChoice, 'all'>; days: number };
+export const STATS_WINDOW = { since: '30d', days: 30 } as const;
 
 export type StatsMetric = 'runs' | 'findings' | 'secrets-blocked' | 'dependency-risks';
 
@@ -96,7 +94,7 @@ export interface StatsTriggersViewModel {
 
 export interface PopulatedStatsViewModel {
   hasHistory: true;
-  window: StatsWindow;
+  window: typeof STATS_WINDOW;
   entitlement: StatsEntitlement;
   firstSeenMs: number | null;
   metrics: StatsMetricRow[];
@@ -120,26 +118,24 @@ const PERCENT_MULTIPLIER = 100;
 
 export async function buildStatsViewModel(
   summary: StatsSummary,
-  since: StatsSinceChoice,
   resolveEntitlement: () => Promise<StatsEntitlement>,
 ): Promise<StatsViewModel> {
   if (summary.allTime.totalRuns === 0) {
     return EMPTY_STATS_VIEW_MODEL;
   }
-  return buildPopulatedStatsViewModel(summary, since, await resolveEntitlement());
+  return buildPopulatedStatsViewModel(summary, await resolveEntitlement());
 }
 
 export function buildPopulatedStatsViewModel(
   summary: StatsSummary,
-  since: StatsSinceChoice,
   entitlement: StatsEntitlement,
 ): PopulatedStatsViewModel {
   return {
     hasHistory: true,
-    window: since === 'all' ? { since } : { since, days: resolveSinceDays(since) },
+    window: STATS_WINDOW,
     entitlement,
     firstSeenMs: summary.firstSeenMs,
-    metrics: buildMetrics(summary, since),
+    metrics: buildMetrics(summary),
     analyzers: buildAnalyzers(summary.analyzers),
     stopped: buildStopped(summary),
     agents: buildAgents(summary),
@@ -149,7 +145,7 @@ export function buildPopulatedStatsViewModel(
   };
 }
 
-function buildMetrics(summary: StatsSummary, since: StatsSinceChoice): StatsMetricRow[] {
+function buildMetrics(summary: StatsSummary): StatsMetricRow[] {
   return [
     {
       metric: 'runs',
@@ -165,10 +161,7 @@ function buildMetrics(summary: StatsSummary, since: StatsSinceChoice): StatsMetr
     },
     {
       metric: 'secrets-blocked',
-      windowValue:
-        since === 'all'
-          ? summary.allTime.secretsBlockedTotal
-          : sumBy(summary.stopped, (entry) => entry.count),
+      windowValue: sumBy(summary.stopped, (entry) => entry.count),
       allTimeValue: summary.allTime.secretsBlockedTotal,
       daily: toDailyValues(summary.dailySecretsBlocked, (day) => day.count),
     },
