@@ -46,6 +46,11 @@ export async function openBrowser(url: string): Promise<void> {
     args = [url];
   }
 
+  return launchDetached(command, args);
+}
+
+/** Starts `command` without waiting for it to finish: resolves once it runs, rejects when it cannot start. */
+export function launchDetached(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {
       stdio: 'ignore',
@@ -62,8 +67,8 @@ export async function openBrowser(url: string): Promise<void> {
       }
     });
 
-    proc.on('exit', () => {
-      // Exit code 0 or null means success, ignore non-zero exit codes
+    // Awaiting the exit of an unref'd child stalls Bun's event loop on Windows when nothing else keeps it alive.
+    proc.on('spawn', () => {
       resolve();
     });
 
