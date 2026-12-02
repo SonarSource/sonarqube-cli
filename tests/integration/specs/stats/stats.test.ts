@@ -95,7 +95,7 @@ describe('sonar stats', () => {
   );
 
   it(
-    'reports a manual analyze secrets run in the default 30d window and the all-time column',
+    'shows a manual analyze secrets run in the summary box and the scanner section',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -196,7 +196,7 @@ describe('sonar stats', () => {
   );
 
   it(
-    'keeps the text card at 30 days when history spans more than 30 days',
+    'keeps the summary box at 30 days when history spans more than 30 days',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
