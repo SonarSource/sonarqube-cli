@@ -32,6 +32,7 @@ import {
   VORTEX_FEATURE_ID,
   VORTEX_PROMOTION_MESSAGE,
 } from '@/commands/integrate/_common/vortex.js';
+import { antigravityIntegration } from '@/commands/integrate/antigravity/declaration.js';
 import { CLAUDE_INTEGRATION_ID } from '@/commands/integrate/claude/declaration.js';
 import { CODEX_INTEGRATION_ID, codexIntegration } from '@/commands/integrate/codex/declaration.js';
 import { COPILOT_INTEGRATION_ID } from '@/commands/integrate/copilot/declaration.js';
@@ -223,6 +224,25 @@ describe('shared legacy Context Augmentation skill', () => {
 
     expect(result.exitCode).toBe(0);
     expect(harness.userHome.file(relativePath).exists()).toBe(false);
+  });
+
+  it('preserves an unrecorded skill when a reset removes a project Antigravity install', async () => {
+    const state = harness
+      .state()
+      .withInstalledIntegrationFeature(
+        antigravityIntegration,
+        VORTEX_FEATURE_ID,
+        'project',
+        harness.cwd.path,
+      )
+      .build();
+    harness.state().withRawState(JSON.stringify(state));
+    harness.cwd.writeFile(relativePath, legacyContent);
+
+    const result = await harness.run('system reset --force');
+
+    expect(result.exitCode).toBe(0);
+    expect(harness.cwd.file(relativePath).asText()).toBe(legacyContent);
   });
 });
 
