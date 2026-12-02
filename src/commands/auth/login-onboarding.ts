@@ -26,19 +26,22 @@ import { detectCallerAgent } from '@/core/host/environment/agent-detector.ts';
 import { detectInstalledAgents } from '@/core/host/environment/installed-agent-detector.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
 import type { CliState } from '@/core/state/state.ts';
-import { loadState } from '@/core/state/state-repository.ts';
+import { loadState, updateState } from '@/core/state/state-repository.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
 import { resolveVortexEntitlement } from '@/core/vortex/entitlement.ts';
 
 import {
   agentSetupStatus,
   integrateAllAgents,
-  resumePendingAgentSetups,
+  resumePendingAfterSignIn,
 } from '../integrate/_common/bulk-agent-setup.ts';
-import { pendingAgentSetups, setupMatches } from '../integrate/_common/pending-agent-setup.ts';
+import {
+  pendingAgentSetups,
+  RESUME_SETUP_COMMAND,
+  setupMatches,
+} from '../integrate/_common/pending-agent-setup.ts';
 import { authLogin, type AuthLoginOptions, type LoginTarget } from './login.ts';
 
-const RESUME_SETUP = 'sonar integrate --all --non-interactive';
 const POST_LOGIN_BUDGET_MS = 450;
 
 export async function resolveCompletedLogin(target: LoginTarget): Promise<ResolvedAuth | null> {
@@ -111,9 +114,11 @@ async function continueInteractiveSetup(target: LoginTarget, ctx: CommandInvocat
   const state = loadState();
   if (pendingAgentSetups(state).some((pending) => matchesLogin(target, pending))) {
     const auth = await resolveCompletedLogin(target);
-    if (auth && (await resumePendingAgentSetups(ctx, auth))) return;
+    if (auth && (await resumePendingAfterSignIn(ctx, auth))) return;
   }
-  await offerPostLoginSetup(ctx, target, state);
+  if (ctx.console.canPrompt() && !state.integrations.postLoginSetupOffered) {
+    await offerPostLoginSetup(ctx, target, state);
+  }
 }
 
 function matchesLogin(target: LoginTarget, pending: { server?: string; org?: string }): boolean {
@@ -129,7 +134,7 @@ async function unconfiguredAgents(state: CliState) {
 
 async function findSetupCommand(target: LoginTarget, state: CliState) {
   if (pendingAgentSetups(state).some((pending) => matchesLogin(target, pending)))
-    return RESUME_SETUP;
+    return RESUME_SETUP_COMMAND;
   const agent = (await unconfiguredAgents(state)).at(0);
   return agent ? 'sonar integrate ' + agent + ' --non-interactive' : undefined;
 }
@@ -165,6 +170,12 @@ async function offerPostLoginSetup(
     return;
   }
   if (!offer || (offer.status !== 'enabled' && offer.status !== 'over_consumption')) return;
+  const showOffer = updateState(({ integrations }) => {
+    if (integrations.postLoginSetupOffered) return false;
+    integrations.postLoginSetupOffered = true;
+    return true;
+  });
+  if (!showOffer) return;
   const { auth, agents } = offer;
 
   ctx.recordTelemetry(new TelemetryFact('CliPostLoginSetupOffered', { agents }, { auth }));

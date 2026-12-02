@@ -37,6 +37,7 @@ import { resolveCompletedLogin } from '../auth/login-onboarding.ts';
 import {
   integrateAllAgents,
   previewBulkSetup,
+  resumePendingAfterSignIn,
   resumePendingAgentSetups,
 } from './_common/bulk-agent-setup.ts';
 import { findInstalledIntegrationIds } from './_common/installed-integrations.ts';
@@ -224,7 +225,7 @@ async function prepareWithSignInChoice(
 
   const loginTarget = await authLogin({ server: pending.server, org: pending.org }, ctx);
   const completed = await resolveCompletedLogin(loginTarget);
-  if (completed) await resumePendingAgentSetups(ctx, completed);
+  if (completed) await resumePendingAfterSignIn(ctx, completed);
 }
 
 async function prepareSignedOutIntegration(
