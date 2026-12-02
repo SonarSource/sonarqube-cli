@@ -37,6 +37,8 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     operations: [
       {
         id: 'install-agent-plugin',
+        // Post-update reconciliation must not spawn agent CLIs or reinstall a plugin the user removed.
+        shouldApply: (context) => context.executionMode !== 'update',
         apply: async (context) => {
           const result = await ensureAgentPlugin(
             integrationId,

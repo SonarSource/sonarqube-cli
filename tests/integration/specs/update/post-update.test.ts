@@ -21,7 +21,7 @@
 // Integration tests for post-update migration (runPostUpdateActions)
 
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -52,6 +52,7 @@ import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.j
 import { hookScriptName, IS_WINDOWS, TestHarness } from '../../harness';
 import { expectVortexHookInstalled, readCagInvocations } from '../../harness/cag-helpers';
 import type { Dir } from '../../harness/dir';
+import { installRecordingStub } from '../../harness/recording-stub.ts';
 
 const CAG_HOOK_ALLOWED_ORG_KEY = 'denis-troller-sonar';
 
@@ -444,6 +445,61 @@ describe('post-update migration', () => {
         serverUrl: 'https://sonarcloud.io',
         scaEnabled: false,
       });
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'keeps a recorded SonarQube plugin without running the agent CLI after an update',
+    async () => {
+      const now = new Date().toISOString();
+      const binDir = harness.userHome.dir('bin').path;
+      const invocations = join(binDir, 'claude-invocations.jsonl');
+      installRecordingStub(join(binDir, IS_WINDOWS ? 'claude.exe' : 'claude'), {
+        invocationsFile: invocations,
+      });
+      harness.withExtraEnv({ PATH: [binDir, process.env.PATH].join(delimiter) });
+      const plugin = {
+        featureId: 'agent-plugin',
+        scope: 'global',
+        targetRoot: harness.userHome.path,
+        installedByCliVersion: '0.5.0',
+        installedAt: now,
+        updatedByCliVersion: '0.5.0',
+        updatedAt: now,
+        dependencies: [],
+        resources: [],
+        operations: [{ id: 'install-agent-plugin' }],
+      };
+      harness.state().withRawState(
+        JSON.stringify({
+          ...getDefaultState('0.5.0'),
+          integrations: {
+            installed: [
+              {
+                id: randomUUID(),
+                integrationId: 'claude-code',
+                installedByCliVersion: '0.5.0',
+                installedAt: now,
+                updatedByCliVersion: '0.5.0',
+                updatedAt: now,
+                features: [plugin],
+              },
+            ],
+          },
+        }),
+      );
+
+      const result = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+
+      expect(result.exitCode).toBe(0);
+      expect(harness.userHome.exists('bin', 'claude-invocations.jsonl')).toBe(false);
+      const state = harness.stateJsonFile.asJson() as CliState;
+      expect(state.config.cliVersion).toBe(CURRENT_VERSION);
+      const claude = state.integrations.installed.find(
+        (integration) => integration.integrationId === 'claude-code',
+      );
+      expect(claude?.features.map((feature) => feature.featureId)).toEqual(['agent-plugin']);
     },
     { timeout: 30000 },
   );
