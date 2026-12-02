@@ -28,6 +28,7 @@ import type {
 } from '@/core/framework/features';
 import { jsonPatch, wholeFileRemover } from '@/core/framework/features';
 
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import {
   createCompletionAnalysisHookSubfeature,
   STOP_SCRIPT_REL,
@@ -126,6 +127,7 @@ export const cursorIntegration: IntegrationDeclaration<CursorIntegrationOptions>
     createMcpServerFeature<CursorIntegrationOptions>({
       resolveConfigPath: resolveCursorMcpConfigPath,
     }),
+    createAgentPluginFeature<CursorIntegrationOptions>(CURSOR_INTEGRATION_ID),
   ],
 };
 

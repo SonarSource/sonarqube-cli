@@ -39,6 +39,7 @@ describe('agent integration closing section', () => {
   it.each(['claude', 'antigravity', 'codex', 'copilot', 'cursor', 'devin', 'opencode', 'pi'])(
     '%s prints the common closing section',
     async (agent) => {
+      if (agent === 'cursor') harness.withCursorMarketplacePlugin();
       const result = await harness.run(`integrate ${agent} --non-interactive`);
 
       expect(result.exitCode).toBe(0);

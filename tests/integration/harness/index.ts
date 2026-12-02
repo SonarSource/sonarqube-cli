@@ -53,6 +53,8 @@ export { hookScriptName, hookScriptPath, IS_WINDOWS, normalizePath } from './pla
 export type { CliResult, RecordedRequest, RunInteractiveOptions } from './types.js';
 
 const RM_BUDGET_MS = 2_000;
+/** Relative to the user home. */
+export const DEFAULT_CURSOR_MARKETPLACE_PLUGIN = '.cursor/plugins/cache/cursor-public/sonarqube';
 let agentCliStubDir: string | undefined;
 
 function getAgentCliStubDir(): string {
@@ -155,6 +157,18 @@ export class TestHarness {
    */
   withExtraEnv(env: Record<string, string>): this {
     Object.assign(this.systemEnvVars, env);
+    return this;
+  }
+
+  /**
+   * Gives Cursor a Marketplace copy of the SonarQube plugin, which the CLI leaves alone, so Cursor
+   * specs that are not about the plugin do not depend on a pinned bundle.
+   */
+  withCursorMarketplacePlugin(): this {
+    this.userHome.writeFile(
+      `${DEFAULT_CURSOR_MARKETPLACE_PLUGIN}/.cursor-plugin/plugin.json`,
+      '{"name":"sonarqube"}',
+    );
     return this;
   }
 

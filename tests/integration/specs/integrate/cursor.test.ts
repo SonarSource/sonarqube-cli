@@ -68,6 +68,7 @@ describe('integrate cursor', () => {
 
   beforeEach(async () => {
     harness = await TestHarness.create();
+    harness.withCursorMarketplacePlugin();
     harness.state().withSecretsBinaryInstalled();
     const server = await harness.newFakeServer().withAuthToken('tok').start();
     harness.withAuth(server.baseUrl(), 'tok');

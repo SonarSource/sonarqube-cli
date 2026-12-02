@@ -943,10 +943,4 @@ describe('agent plugin installation', () => {
     },
     30000,
   );
-
-  it('prints Cursor installation instructions', async () => {
-    const result = await harness.run('integrate cursor --non-interactive');
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('/add-plugin sonarqube');
-  }, 30000);
 });

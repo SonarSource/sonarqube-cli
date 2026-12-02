@@ -326,8 +326,11 @@ function isIntact(root: string, version: string): boolean {
   }
 }
 
-/** Digest over every regular file; undefined when the tree is missing or holds anything else. */
-export function treeDigest(root: string): string | undefined {
+/**
+ * Digest over every regular file, except an optional top-level file such as an ownership marker;
+ * undefined when the tree is missing or holds anything else.
+ */
+export function treeDigest(root: string, excludeTopLevel?: string): string | undefined {
   if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return undefined;
   const files: string[] = [];
   const walk = (relative: string): boolean => {
@@ -337,7 +340,7 @@ export function treeDigest(root: string): string | undefined {
       if (stat.isDirectory()) {
         if (!walk(child)) return false;
       } else if (stat.isFile()) {
-        files.push(child);
+        if (child !== excludeTopLevel) files.push(child);
       } else {
         return false;
       }
