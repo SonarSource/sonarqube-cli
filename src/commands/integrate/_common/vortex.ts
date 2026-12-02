@@ -76,7 +76,7 @@ export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
   legacyCagSkill?: {
     integrationId: string;
     path: (context: IntegrationContext) => string;
-    requiresRecordedOwner?: boolean;
+    requiresRecordedOwner?: boolean | ((context: IntegrationContext) => boolean);
   },
 ): FeatureContainer<TOptions> {
   const subfeatureIds = subfeatures.map((subfeature) => subfeature.id);
@@ -104,7 +104,7 @@ export function createVortexFeature<TOptions extends IntegrateAgentOptions>(
 function removeLegacyCagSkill(
   integrationId: string,
   path: (context: IntegrationContext) => string,
-  requiresRecordedOwner = false,
+  requiresRecordedOwner: boolean | ((context: IntegrationContext) => boolean) = false,
 ) {
   const remover = wholeFileRemover({
     id: CONTEXT_AUGMENTATION_SKILL_RESOURCE_ID,
@@ -114,7 +114,10 @@ function removeLegacyCagSkill(
     ...remover,
     async remove(context: IntegrationContext): Promise<void> {
       const target = pathComparisonKey(path(context));
-      let canRemove = !requiresRecordedOwner;
+      let canRemove =
+        typeof requiresRecordedOwner === 'function'
+          ? !requiresRecordedOwner(context)
+          : !requiresRecordedOwner;
       for (const integration of context.state.integrations.installed) {
         const isCurrentIntegration = integration.integrationId === integrationId;
         if (isCurrentIntegration && canRemove) continue;
