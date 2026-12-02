@@ -274,7 +274,7 @@ describe('queryStatsSummary', () => {
     ]);
   });
 
-  it('uses the most recently reported message of a merged rule as its example', () => {
+  it('uses the most recently reported message of a merged rule as its title', () => {
     const db = openStatsDb();
     const insert = db.prepare(
       'INSERT INTO rule_descriptions (rule_key, message, last_seen_ms) VALUES (?, ?, ?)',

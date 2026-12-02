@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
 import { renderTextSummary, type StatsTextOptions } from '@/commands/stats/text-report.ts';
@@ -499,5 +499,51 @@ describe('stats top rules table', () => {
 
   it('omits the section when there are no rules', () => {
     expect(topRulesLines([])).toEqual([]);
+  });
+
+  describe('without an explicit width', () => {
+    const originalColumns = process.env.COLUMNS;
+
+    afterEach(() => {
+      if (originalColumns === undefined) delete process.env.COLUMNS;
+      else process.env.COLUMNS = originalColumns;
+    });
+
+    function renderedWithDefaultWidth(): string[] {
+      const console = new FakeConsole();
+      const topRules = [
+        {
+          ruleKey: 'S4325',
+          count: 61,
+          message: 'Redundant casts and non-null assertions should be avoided',
+        },
+      ];
+      const model = buildPopulatedStatsViewModel({ ...summaryWith([]), topRules }, ENTITLED);
+      renderTextSummary(model, console);
+      const printed = console.calls
+        .filter((call) => call.method === 'print')
+        .map((call) => Bun.stripANSI(String(call.args[0])));
+      return printed.slice(printed.indexOf('Rules you keep hitting · found by Vortex'));
+    }
+
+    it('wraps the title to the terminal width reported by COLUMNS', () => {
+      process.env.COLUMNS = '50';
+
+      const lines = renderedWithDefaultWidth();
+
+      expect(lines.slice(2)).toEqual([
+        '       61   S4325   Redundant casts and non-null',
+        '                    assertions should be avoided',
+      ]);
+      expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(50);
+    });
+
+    it('keeps the title on one line when COLUMNS is wide enough', () => {
+      process.env.COLUMNS = '120';
+
+      expect(renderedWithDefaultWidth().slice(2)).toEqual([
+        '       61   S4325   Redundant casts and non-null assertions should be avoided',
+      ]);
+    });
   });
 });

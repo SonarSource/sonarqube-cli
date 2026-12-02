@@ -306,7 +306,7 @@ export function rankTopRules(groups: ReadonlyMap<string, RuleGroup>): RankedRule
     .map(([ruleKey, group]) => ({ ruleKey, count: group.count, ruleKeys: group.ruleKeys }));
 }
 
-/** The example is the message most recently reported by any key of the rule. */
+/** The title is the message most recently reported by any key of the rule. */
 export function attachRuleMessages(
   ranked: readonly RankedRule[],
   messages: ReadonlyMap<string, RuleMessage>,
