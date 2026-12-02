@@ -26,6 +26,10 @@ import { TestHarness } from '../../harness';
 import { IS_WINDOWS } from '../../harness/platform.ts';
 import { installRecordingStub, type StubResponse } from '../../harness/recording-stub.ts';
 import { chooseCustomize } from './integrate-test-helpers.ts';
+import { findInstalledFeature } from './state-helpers.ts';
+
+const INTEGRATION_IDS: Record<string, string> = { claude: 'claude-code', copilot: 'copilot-cli' };
+const integrationId = (agent: string): string => INTEGRATION_IDS[agent] ?? agent;
 
 const AGENTS = [
   {
@@ -148,7 +152,9 @@ describe('agent plugin installation', () => {
       expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).toContain(
         'SonarQube plugin',
       );
-      expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
+      expect(
+        findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
+      ).toBeDefined();
       expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
       expect(invocations().at(-1)).toEqual(invocations()[0]);
       const mcp = harness.userHome.file(agent === 'codex' ? '.codex/config.toml' : '.unused');
@@ -209,6 +215,9 @@ describe('agent plugin installation', () => {
       expect(result.stdout).toContain('     SonarQube plugin already installed');
       expect(result.stdout).not.toMatch(/ℹ\s+SonarQube plugin/);
       expect(invocations()).toHaveLength(1);
+      expect(
+        findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
+      ).toBeDefined();
     }, 30000);
   }
 

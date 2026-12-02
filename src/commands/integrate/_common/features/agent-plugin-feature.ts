@@ -34,7 +34,6 @@ export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>
     id: AGENT_PLUGIN_FEATURE_ID,
     displayName: 'SonarQube plugin',
     previewDescription: 'Adds SonarQube skills to your agent.',
-    recordInstallation: false,
     operations: [
       {
         id: 'install-agent-plugin',

@@ -142,7 +142,7 @@ describe('integrate copilot', () => {
           copilotIntegration?.features
             .map((feature: { featureId: string }) => feature.featureId)
             .sort(),
-        ).toEqual(['mcp-server', 'secrets-detection']);
+        ).toEqual(['agent-plugin', 'mcp-server', 'secrets-detection']);
         expect(findCopilotFeature(harness, 'secrets-detection')?.scope).toBe('global');
       },
       { timeout: 30000 },
@@ -445,7 +445,7 @@ describe('integrate copilot', () => {
         await session.decline('secrets detection (currently installed)  Keep?');
         await session.accept('Proceed with removal?');
         await session.accept('MCP server (currently installed)  Keep?');
-        await session.decline('Install SonarQube plugin?');
+        await session.accept('SonarQube plugin (currently installed)  Keep?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);

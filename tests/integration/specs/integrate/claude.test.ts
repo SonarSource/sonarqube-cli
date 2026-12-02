@@ -151,7 +151,7 @@ describe('integrate claude', () => {
         claudeIntegration.features
           .map((feature: { featureId: string }) => feature.featureId)
           .sort(),
-      ).toEqual(['mcp-server', 'secrets-detection']);
+      ).toEqual(['agent-plugin', 'mcp-server', 'secrets-detection']);
 
       const secretsHooksFeature = claudeIntegration.features.find(
         (feature: { featureId: string }) => feature.featureId === 'secrets-detection',
@@ -1971,7 +1971,7 @@ ${result.stderr}`).not.toContain('Keep?');
       await session.decline('Vortex (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
-      await session.decline('Install SonarQube plugin?');
+      await session.accept('SonarQube plugin (currently installed)  Keep?');
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
