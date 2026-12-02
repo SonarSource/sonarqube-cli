@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { afterEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 
 import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
 import { renderTextSummary, type StatsTextOptions } from '@/commands/stats/text-report.ts';
@@ -407,9 +407,10 @@ const TOP_RULE_WIDTH = 70;
 
 function topRulesLines(
   topRules: StatsTopRule[],
-  options: StatsTextOptions = { width: TOP_RULE_WIDTH },
+  { width = TOP_RULE_WIDTH, ...options }: StatsTextOptions & { width?: number } = {},
 ): string[] {
   const console = new FakeConsole();
+  console.setWidth(width);
   const model = buildPopulatedStatsViewModel({ ...summaryWith([]), topRules }, ENTITLED);
   renderTextSummary(model, console, options);
   const printed = console.calls
@@ -480,8 +481,8 @@ describe('stats top rules table', () => {
       message: `Message ${n}`,
     }));
 
-    expect(topRulesLines(rules, { width: TOP_RULE_WIDTH })).toHaveLength(2 + 3);
-    expect(topRulesLines(rules, { width: TOP_RULE_WIDTH, topRulesRows: 5 })).toHaveLength(2 + 5);
+    expect(topRulesLines(rules)).toHaveLength(2 + 3);
+    expect(topRulesLines(rules, { topRulesRows: 5 })).toHaveLength(2 + 5);
   });
 
   it('prints an empty title for a rule without a recorded message', () => {
@@ -493,43 +494,25 @@ describe('stats top rules table', () => {
   it('omits the section when the configured row count is zero or negative', () => {
     const rules = [{ ruleKey: 'S1', count: 10, message: 'First' }];
 
-    expect(topRulesLines(rules, { width: TOP_RULE_WIDTH, topRulesRows: 0 })).toEqual([]);
-    expect(topRulesLines(rules, { width: TOP_RULE_WIDTH, topRulesRows: -1 })).toEqual([]);
+    expect(topRulesLines(rules, { topRulesRows: 0 })).toEqual([]);
+    expect(topRulesLines(rules, { topRulesRows: -1 })).toEqual([]);
   });
 
   it('omits the section when there are no rules', () => {
     expect(topRulesLines([])).toEqual([]);
   });
 
-  describe('without an explicit width', () => {
-    const originalColumns = process.env.COLUMNS;
+  describe('console width', () => {
+    const longRule = [
+      {
+        ruleKey: 'S4325',
+        count: 61,
+        message: 'Redundant casts and non-null assertions should be avoided',
+      },
+    ];
 
-    afterEach(() => {
-      if (originalColumns === undefined) delete process.env.COLUMNS;
-      else process.env.COLUMNS = originalColumns;
-    });
-
-    function renderedWithDefaultWidth(): string[] {
-      const console = new FakeConsole();
-      const topRules = [
-        {
-          ruleKey: 'S4325',
-          count: 61,
-          message: 'Redundant casts and non-null assertions should be avoided',
-        },
-      ];
-      const model = buildPopulatedStatsViewModel({ ...summaryWith([]), topRules }, ENTITLED);
-      renderTextSummary(model, console);
-      const printed = console.calls
-        .filter((call) => call.method === 'print')
-        .map((call) => Bun.stripANSI(String(call.args[0])));
-      return printed.slice(printed.indexOf('Rules you keep hitting · found by Vortex'));
-    }
-
-    it('wraps the title to the terminal width reported by COLUMNS', () => {
-      process.env.COLUMNS = '50';
-
-      const lines = renderedWithDefaultWidth();
+    it('wraps the title to the width the console reports', () => {
+      const lines = topRulesLines(longRule, { width: 50 });
 
       expect(lines.slice(2)).toEqual([
         '       61   S4325   Redundant casts and non-null',
@@ -538,10 +521,8 @@ describe('stats top rules table', () => {
       expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(50);
     });
 
-    it('keeps the title on one line when COLUMNS is wide enough', () => {
-      process.env.COLUMNS = '120';
-
-      expect(renderedWithDefaultWidth().slice(2)).toEqual([
+    it('keeps the title on one line when the console is wide enough', () => {
+      expect(topRulesLines(longRule, { width: 120 }).slice(2)).toEqual([
         '       61   S4325   Redundant casts and non-null assertions should be avoided',
       ]);
     });

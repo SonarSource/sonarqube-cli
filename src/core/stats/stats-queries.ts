@@ -44,6 +44,7 @@ import {
 } from './stats-aggregation.ts';
 import { SCA_ANALYZER, SECRETS_ANALYZER, VORTEX_ANALYZER } from './stats-constants.ts';
 import type { StatsAllTimeTotals, StatsSinceChoice, StatsSummary } from './stats-summary-types.ts';
+import type { StatsAnalyzer } from './store.ts';
 
 export type {
   StatsAgentHitRate,
@@ -114,7 +115,7 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
     const agentHitRate = isAllTime ? allTimeAgentHitRate(globalAgg) : windowAgentHitRate(rows);
     const firstSeenMs = globalAgg?.first_seen_ms ?? null;
 
-    const ruleCountsOf = (analyzer: string): Map<string, number> =>
+    const ruleCountsOf = (analyzer: StatsAnalyzer): Map<string, number> =>
       isAllTime ? allTimeRuleCounts(aggregates, analyzer) : windowRuleCounts(rows, analyzer);
     const secretRuleCounts = ruleCountsOf(SECRETS_ANALYZER);
     const rankedRules = rankTopRules(groupRulesByShortKey(ruleCountsOf(VORTEX_ANALYZER)));

@@ -106,8 +106,14 @@ describe('groupRulesByShortKey', () => {
     ]);
   });
 
-  it('cuts at the first colon only', () => {
-    expect(shortRuleKey('a/b:c:d')).toBe('c:d');
+  it.each([
+    ['', ''],
+    ['S1', 'S1'],
+    ['java:S1', 'S1'],
+    ['a/b:c:d', 'c:d'],
+    ['java:', ''],
+  ])('derives the short key of %j as %j, cutting at the first colon only', (key, expected) => {
+    expect(shortRuleKey(key)).toBe(expected);
   });
 });
 

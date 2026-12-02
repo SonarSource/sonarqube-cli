@@ -38,6 +38,7 @@ import type {
   StatsTopRule,
   StatsTriggerShare,
 } from './stats-summary-types.ts';
+import type { StatsAnalyzer } from './store.ts';
 
 export const DAY_MS = 86_400_000;
 
@@ -242,7 +243,7 @@ export function allTimeAgentHitRate(globalAgg: AggregateRow | undefined): StatsA
 /** Per-rule occurrence counts for one analyzer; rule keys are only comparable within an analyzer. */
 export function windowRuleCounts(
   rows: readonly ParsedRow[],
-  analyzer: string,
+  analyzer: StatsAnalyzer,
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const row of rows) {
@@ -256,7 +257,7 @@ export function windowRuleCounts(
 
 export function allTimeRuleCounts(
   aggregates: readonly AggregateRow[],
-  analyzer: string,
+  analyzer: StatsAnalyzer,
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const a of aggregates) {
@@ -281,7 +282,7 @@ export interface RuleMessage {
 
 /** Drops the repository prefix of a ledger key ("typescript:S2259" -> "S2259"). */
 export function shortRuleKey(ruleKey: string): string {
-  return ruleKey.slice(ruleKey.indexOf(':') + 1);
+  return splitRuleAggregateKey(ruleKey).ruleKey;
 }
 
 /** Merges the same rule reported under several language repositories, so ranking sees its total. */

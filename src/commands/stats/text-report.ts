@@ -36,7 +36,6 @@ import {
   BASE_COLUMN_GAP_WIDTH,
   computeAlignedTotalsLayout,
   renderBarList,
-  terminalWidth,
 } from './text-report-helpers.ts';
 import {
   type PopulatedStatsViewModel,
@@ -51,8 +50,6 @@ import {
 export interface StatsTextOptions {
   /** Rule rows shown in the top-rules table. */
   topRulesRows?: number;
-  /** Terminal width the wrapped title column must fit in. */
-  width?: number;
 }
 
 export const SHORT_VIEW_TOP_RULES_ROWS = 3;
@@ -84,14 +81,7 @@ export function renderTextSummary(
     printCallerCommandSection(callerCommands, console);
   }
   if (topRules) {
-    printTopRulesSection(
-      topRules,
-      {
-        topRulesRows: options.topRulesRows ?? SHORT_VIEW_TOP_RULES_ROWS,
-        width: options.width ?? terminalWidth(),
-      },
-      console,
-    );
+    printTopRulesSection(topRules, options.topRulesRows ?? SHORT_VIEW_TOP_RULES_ROWS, console);
   }
   if (triggers) {
     printTriggerLine(triggers, console);
@@ -357,7 +347,7 @@ const MIN_TITLE_WIDTH = 20;
 
 function printTopRulesSection(
   topRules: StatsTopRule[],
-  { topRulesRows, width }: Required<StatsTextOptions>,
+  topRulesRows: number,
   console: Console,
 ): void {
   const shown = topRulesRows > 0 ? topRules.slice(0, topRulesRows) : [];
@@ -370,7 +360,7 @@ function printTopRulesSection(
   ]);
   const prefixWidth =
     ROW_INDENT.length + foundWidth + BASE_COLUMN_GAP_WIDTH + ruleWidth + BASE_COLUMN_GAP_WIDTH;
-  const titleWidth = Math.max(MIN_TITLE_WIDTH, width - prefixWidth);
+  const titleWidth = Math.max(MIN_TITLE_WIDTH, console.width() - prefixWidth);
   const continuationIndent = ' '.repeat(prefixWidth);
   const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
 
