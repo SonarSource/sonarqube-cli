@@ -130,6 +130,9 @@ export async function agentSetupStatus(
   const features = state.integrations.installed.find(
     (integration) => integration.integrationId === id,
   )?.features;
+  if (state.integrations.agentsWithFeatureOptOuts?.includes(id)) {
+    return features?.length ? 'Already configured' : 'Skipped';
+  }
   if (features?.length) {
     // An interrupted install may have recorded hooks but not the MCP configuration.
     const recordedMcp = features.some((feature) =>

@@ -135,6 +135,7 @@ export async function systemReset(
       updateState((latest) => {
         applyCleanedState(latest, mergeCleanedFields(results.map((r) => r.cleaned)));
         clearLegacyState(latest);
+        delete latest.integrations.agentsWithFeatureOptOuts;
         // Not tied to any step above — would otherwise survive reset indefinitely.
         latest.knownServerProjectMappings = [];
       });

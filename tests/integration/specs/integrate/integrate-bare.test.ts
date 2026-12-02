@@ -130,6 +130,45 @@ describe('integrate (bare command)', () => {
     { timeout: 30000 },
   );
 
+  it.each([true, false])(
+    'honors explicit Claude feature removals across repeated bulk setup (keep secrets: %s)',
+    async (keepSecrets) => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      expect((await harness.run('integrate claude --non-interactive')).exitCode).toBe(0);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+
+      const removal = harness.runInteractive('integrate claude');
+      await chooseCustomize(removal);
+      const secretsPrompt = 'secrets detection (currently installed)  Keep?';
+      if (keepSecrets) {
+        await removal.accept(secretsPrompt);
+      } else {
+        await removal.decline(secretsPrompt);
+        await removal.accept('Proceed with removal?');
+      }
+      await removal.decline('MCP server (currently installed)  Keep?');
+      await removal.accept('Proceed with removal?');
+      expect((await removal.waitFinish()).exitCode).toBe(0);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      harness.userHome.writeFile('.claude/marker', '');
+
+      const settings = harness.userHome.file('.claude', 'settings.json');
+      const originalHooks = keepSecrets ? settings.asText() : undefined;
+      for (let run = 0; run < 2; run++) {
+        const bulk = await harness.run('integrate --all --non-interactive');
+        expect(bulk.exitCode).toBe(0);
+        expect(bulk.stdout).toContain(
+          keepSecrets ? 'Claude Code: Already configured' : 'Claude Code: Skipped',
+        );
+        expect(harness.userHome.exists('.claude.json')).toBe(false);
+        expect(harness.userHome.exists('.claude', 'settings.json')).toBe(keepSecrets);
+        if (keepSecrets) expect(settings.asText()).toBe(originalHooks!);
+      }
+    },
+    { timeout: 30000 },
+  );
+
   it(
     'preserves an unrecorded shared skill during bulk setup with Vortex entitlement',
     async () => {

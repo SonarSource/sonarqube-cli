@@ -95,6 +95,12 @@ async function installAgent<TOptions extends IntegrateAgentOptions>(
     attrs,
     onSuccess: (facts) => {
       completion.saved = true;
+      if (facts.hasFeatureOptOuts) {
+        updateState(({ integrations }) => {
+          const optedOut = (integrations.agentsWithFeatureOptOuts ??= []);
+          if (!optedOut.includes(params.integrationId)) optedOut.push(params.integrationId);
+        });
+      }
       if (loadState().integrations.onboarding?.[params.integrationId]) {
         updateState((state) => {
           delete state.integrations.onboarding?.[params.integrationId];

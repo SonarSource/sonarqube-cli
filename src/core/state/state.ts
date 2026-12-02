@@ -422,6 +422,8 @@ export interface InstalledIntegration {
 export interface IntegrationsState {
   /** Installed declarative integrations */
   installed: InstalledIntegration[];
+  /** Agents whose successful setup included an explicit feature opt-out. */
+  agentsWithFeatureOptOuts?: string[];
   /** Agent setups skipped during onboarding. */
   onboarding?: Record<string, { status: 'skipped' }>;
 }
