@@ -21,7 +21,12 @@
 // Binary version refresh for already-installed SonarSource tools, consumed by
 // the post-update mechanism that runs automatically after CLI upgrades.
 
-import { SCA_SCANNER_BINARY_NAME, SECRETS_BINARY_NAME } from '@/core/host/install/install-types.ts';
+import { installContextAugmentationBinary } from '@/core/host/install/context-augmentation.ts';
+import {
+  CONTEXT_AUGMENTATION_BINARY_NAME,
+  SCA_SCANNER_BINARY_NAME,
+  SECRETS_BINARY_NAME,
+} from '@/core/host/install/install-types.ts';
 import { installScaScannerBinary } from '@/core/host/install/sca-scanner.ts';
 import { installSecretsBinary } from '@/core/host/install/secrets.ts';
 import type { Console } from '@/core/ui/console.ts';
@@ -58,6 +63,22 @@ export async function updateScaScannerBinaryIfNeeded(console: Console): Promise<
   }
 
   await installScaScannerBinary(console);
+}
+
+/**
+ * Update the sonar-context-augmentation binary if it is already installed but targets a different
+ * version than the one bundled with this CLI release. Running daemons of an older version restart
+ * themselves on version mismatch, so they don't need to be stopped here.
+ */
+export async function updateContextAugmentationBinaryIfNeeded(console: Console): Promise<void> {
+  const state = loadState();
+
+  if (!hasBinaryInState(state, CONTEXT_AUGMENTATION_BINARY_NAME)) {
+    logger.debug('sonar-context-augmentation not installed, skipping binary update');
+    return;
+  }
+
+  await installContextAugmentationBinary(console);
 }
 
 function hasBinaryInState(state: CliState, binaryName: string): boolean {
