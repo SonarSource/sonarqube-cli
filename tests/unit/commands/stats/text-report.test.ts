@@ -216,3 +216,109 @@ describe('stats summary box', () => {
     expect(console.calls.some((call) => call.method === 'note')).toBe(false);
   });
 });
+
+describe('stats secrets blocked section', () => {
+  function stoppedLines(stopped: StatsSummary['stopped']): string[] {
+    const console = new FakeConsole();
+    const summary = { ...summaryWith([]), stopped };
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console);
+    const printed = console.calls.filter((call) => call.method === 'print');
+    const lines = printed.map((call) => Bun.stripANSI(call.args[0] as string));
+    const start = lines.findIndex((line) => line.startsWith('Secrets blocked'));
+    return start === -1 ? [] : lines.slice(start);
+  }
+
+  it('shows the block total with the note and one bar row per stop point, highest first', () => {
+    const lines = stoppedLines([
+      { point: 'commit', count: 7 },
+      { point: 'prompt', count: 3 },
+      { point: 'file-read', count: 3 },
+      { point: 'push', count: 1 },
+    ]);
+    expect(lines).toEqual([
+      'Secrets blocked      14   a block can stop more than one secret',
+      `    at commit         7   ${'▓'.repeat(9)}${'░'.repeat(9)}`,
+      `    at a prompt       3   ${'▓'.repeat(4)}${'░'.repeat(14)}`,
+      `    at a file read    3   ${'▓'.repeat(4)}${'░'.repeat(14)}`,
+      `    at push           1   ${'▓'.repeat(1)}${'░'.repeat(17)}`,
+    ]);
+  });
+
+  it.each([
+    { name: 'a three-digit total over single-digit rows', counts: [90, 7, 3] },
+    { name: 'single-digit rows with a two-digit total', counts: [7, 3, 3, 1] },
+    { name: 'four-digit row counts', counts: [1200, 35] },
+    { name: 'a comma-formatted total over comma-formatted rows', counts: [1200, 34] },
+    { name: 'a seven-digit total', counts: [1_234_567, 1200, 3] },
+  ])(
+    'aligns the title total with the row counts and the note with the bars for $name',
+    ({ counts }) => {
+      const points = ['commit', 'file-read', 'prompt', 'push'] as const;
+      const stopped = counts.map((count, i) => ({ point: points[i], count }));
+      const total = counts.reduce((sum, count) => sum + count, 0);
+      const [title, ...rows] = stoppedLines(stopped);
+      const countEnd = (line: string, count: number): number => {
+        const formatted = count.toLocaleString('en-US');
+        const token = new RegExp(`(?<=\\s)${formatted}(?=\\s)`).exec(line);
+        return (token?.index ?? -1) + formatted.length;
+      };
+      const barStart = (line: string): number => line.search(/[▓░]/);
+
+      const titleEnd = countEnd(title, total);
+      expect(titleEnd).toBeGreaterThan(0);
+      rows.forEach((row, i) => {
+        expect(countEnd(row, counts[i])).toBe(titleEnd);
+        expect(barStart(row)).toBe(title.indexOf('a block can stop'));
+      });
+    },
+  );
+
+  it('formats the total and row counts with thousands separators', () => {
+    const lines = stoppedLines([
+      { point: 'commit', count: 1200 },
+      { point: 'push', count: 34 },
+    ]);
+    expect(lines[0]).toBe('Secrets blocked  1,234   a block can stop more than one secret');
+    expect(lines[1].startsWith('    at commit    1,200   ')).toBe(true);
+    expect(lines[2].startsWith('    at push         34   ')).toBe(true);
+  });
+
+  it('orders rows by count even when a later stop point has more blocks', () => {
+    const lines = stoppedLines([
+      { point: 'commit', count: 1 },
+      { point: 'push', count: 4 },
+    ]);
+    expect(lines.slice(1).map((line) => line.trim().split(/\s{2,}/)[0])).toEqual([
+      'at push',
+      'at commit',
+    ]);
+  });
+
+  it('lists rows in the order of the view-model entries, by count then model order for ties', () => {
+    const stopped: StatsSummary['stopped'] = [
+      { point: 'push', count: 1 },
+      { point: 'file-read', count: 3 },
+      { point: 'prompt', count: 3 },
+      { point: 'commit', count: 7 },
+    ];
+    const labels = {
+      commit: 'at commit',
+      prompt: 'at a prompt',
+      'file-read': 'at a file read',
+      push: 'at push',
+    };
+    const model = buildPopulatedStatsViewModel({ ...summaryWith([]), stopped }, ENTITLED);
+    const expected = [...(model.stopped?.entries ?? [])]
+      .sort((a, b) => b.count - a.count)
+      .map((entry) => labels[entry.point]);
+
+    const lines = stoppedLines(stopped);
+
+    expect(lines.slice(1).map((line) => line.trim().split(/\s{2,}/)[0])).toEqual(expected);
+    expect(expected).toEqual(['at commit', 'at a file read', 'at a prompt', 'at push']);
+  });
+
+  it('omits the section when nothing was blocked', () => {
+    expect(stoppedLines([])).toEqual([]);
+  });
+});
