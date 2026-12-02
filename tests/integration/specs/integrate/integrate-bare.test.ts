@@ -168,6 +168,45 @@ describe('integrate (bare command)', () => {
     { timeout: 30000 },
   );
 
+  it.each([true, false])(
+    'honors explicit Claude feature removals across repeated bulk setup (keep secrets: %s)',
+    async (keepSecrets) => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      expect((await harness.run('integrate claude --non-interactive')).exitCode).toBe(0);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+
+      const removal = harness.runInteractive('integrate claude');
+      await chooseCustomize(removal);
+      const secretsPrompt = 'secrets detection (currently installed)  Keep?';
+      if (keepSecrets) {
+        await removal.accept(secretsPrompt);
+      } else {
+        await removal.decline(secretsPrompt);
+        await removal.accept('Proceed with removal?');
+      }
+      await removal.decline('MCP server (currently installed)  Keep?');
+      await removal.accept('Proceed with removal?');
+      expect((await removal.waitFinish()).exitCode).toBe(0);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      harness.userHome.writeFile('.claude/marker', '');
+
+      const settings = harness.userHome.file('.claude', 'settings.json');
+      const originalHooks = keepSecrets ? settings.asText() : undefined;
+      for (let run = 0; run < 2; run++) {
+        const bulk = await harness.run('integrate --all --non-interactive');
+        expect(bulk.exitCode).toBe(0);
+        expect(bulk.stdout).toContain(
+          keepSecrets ? 'Claude Code: Already configured' : 'Claude Code: Skipped',
+        );
+        expect(harness.userHome.exists('.claude.json')).toBe(false);
+        expect(harness.userHome.exists('.claude', 'settings.json')).toBe(keepSecrets);
+        if (keepSecrets) expect(settings.asText()).toBe(originalHooks!);
+      }
+    },
+    { timeout: 30000 },
+  );
+
   it(
     'preserves an unrecorded shared skill during bulk setup with Vortex entitlement',
     async () => {
@@ -309,11 +348,12 @@ describe('integrate (bare command)', () => {
     { timeout: 30000 },
   );
 
-  it(
-    'prepares signed-out agents and leaves token login non-interactive',
-    async () => {
+  it.each([false, true])(
+    'resumes only prepared agents after a non-interactive token login (with Codex: %s)',
+    async (withCodex) => {
       const server = await harness.newFakeServer().withAuthToken('test-token').start();
       harness.userHome.writeFile('.claude.json', '{}');
+      if (withCodex) harness.userHome.writeFile('.codex/config.toml', '');
       const bulk = 'integrate --all --non-interactive';
 
       const prepared = await harness.run(bulk + ' --server ' + server.baseUrl());
@@ -326,9 +366,11 @@ describe('integrate (bare command)', () => {
       harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
 
       const status = await harness.run('system status --format json');
-      expect(JSON.parse(status.stdout).pendingIntegrations).toEqual([
-        { agent: 'claude', status: 'waiting_for_sign_in', server: server.baseUrl() },
-      ]);
+      expect(JSON.parse(status.stdout).pendingIntegrations).toContainEqual({
+        agent: 'claude',
+        status: 'waiting_for_sign_in',
+        server: server.baseUrl(),
+      });
       const textStatus = await harness.run('system status');
       expect(textStatus.stdout).toContain('claude: Waiting for sign-in');
 
@@ -337,17 +379,24 @@ describe('integrate (bare command)', () => {
         'test-token\n',
       );
       expect(login.exitCode).toBe(0);
-      expect(login.stderr).toContain(bulk);
+      expect(login.stderr).toContain('sonar integrate --resume');
       expect(hasActiveClaudeHook()).toBe(false);
       harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
 
-      const activated = await harness.run(bulk);
+      harness.userHome.writeFile('.cursor/marker', '');
+      const activated = await harness.run('integrate --resume');
       expect(activated.exitCode).toBe(0);
       expect(activated.stdout).toContain('Claude Code: Configured');
       expect(harness.userHome.file('.claude', 'settings.json').asText()).not.toContain(
         'sonar-agent-onboarding',
       );
       expect(harness.userHome.exists('.claude', 'settings.json')).toBe(true);
+      expect(harness.userHome.exists('.codex', 'hooks.json')).toBe(withCodex);
+      expect(harness.userHome.exists('.cursor', 'hooks.json')).toBe(false);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      const repeat = await harness.run('integrate --resume');
+      expect(repeat.exitCode).toBe(0);
+      expect(repeat.stdout).toContain('No pending agent setup.');
     },
     { timeout: 30000 },
   );
@@ -409,20 +458,6 @@ describe('integrate (bare command)', () => {
     { timeout: 30000 },
   );
 
-  it('keeps a prepared integration pending on a different connection', async () => {
-    const server = await harness.newFakeServer().withAuthToken('test-token').start();
-    harness.withAuth(server.baseUrl(), 'test-token');
-    harness.userHome.writeFile('.claude.json', '{}');
-
-    const result = await harness.run(
-      'integrate --all --non-interactive --server https://sonar.example.test',
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Claude Code: Waiting for sign-in');
-    expect(hasActiveClaudeHook()).toBe(false);
-  });
-
   it('rejects a conflicting explicit target without activating the pending target', async () => {
     const server = await harness.newFakeServer().withAuthToken('test-token').start();
     harness.userHome.writeFile('.claude.json', '{}');
@@ -439,6 +474,57 @@ describe('integrate (bare command)', () => {
     expect(conflicting.exitCode).toBe(1);
     expect(conflicting.stderr).toContain('Pending setup targets a different SonarQube connection.');
     expect(hasActiveClaudeHook()).toBe(false);
+  });
+
+  it('keeps a prepared integration pending on a different connection', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    harness.userHome.writeFile('.claude.json', '{}');
+
+    const result = await harness.run(
+      'integrate --all --non-interactive --server https://sonar.example.test',
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Claude Code: Waiting for sign-in');
+    harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+    const resume = await harness.run('integrate --resume');
+    expect(resume.exitCode).toBe(0);
+    expect(resume.stdout).toContain('No pending agent setup for this connection.');
+    expect(hasActiveClaudeHook()).toBe(false);
+  });
+
+  it('requires a saved login for scoped recovery and keeps failed activation retryable', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.userHome.writeFile('.claude.json', '{}');
+    expect((await harness.run('integrate --all --non-interactive')).exitCode).toBe(0);
+    harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+
+    const envOnly = await harness.run('integrate --resume', {
+      extraEnv: { SONARQUBE_CLI_SERVER: server.baseUrl(), SONARQUBE_CLI_TOKEN: 'test-token' },
+    });
+    expect(envOnly.exitCode).toBe(1);
+    expect(envOnly.stderr).toContain('requires a saved SonarQube login');
+    expect(hasActiveClaudeHook()).toBe(false);
+
+    harness.withAuth(server.baseUrl(), 'expired-token');
+    const login = await harness.runWithStdin(
+      'auth login --with-token --server ' + server.baseUrl(),
+      'test-token\n',
+    );
+    expect(login.exitCode).toBe(0);
+    harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+    const failed = await harness.run('integrate --resume');
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stderr).toContain('sonar integrate --resume');
+    const state = harness.stateJsonFile.asJson();
+    expect(state.integrations.onboarding['claude-code']).toMatchObject({ status: 'retry_setup' });
+    harness.state().withRawState(JSON.stringify(state));
+
+    harness.withAuth(server.baseUrl(), 'test-token');
+    const recovered = await harness.run('integrate --resume');
+    expect(recovered.exitCode).toBe(0);
+    expect(recovered.stdout).toContain('Claude Code: Configured');
   });
 
   it('can defer sign-in from the existing agent picker', async () => {
@@ -536,11 +622,22 @@ describe('integrate (bare command)', () => {
     );
 
     expect(login.exitCode).toBe(0);
-    expect(JSON.parse(login.stdout)).toEqual({
+    const result = JSON.parse(login.stdout) as {
+      status: string;
+      server: string;
+      nextCommand: string;
+    };
+    expect(result).toEqual({
       status: 'connected',
       server: server.baseUrl(),
-      nextCommand: 'sonar integrate --all --non-interactive',
+      nextCommand: 'sonar integrate --resume',
     });
+    harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+    harness.userHome.writeFile('.cursor/marker', '');
+    const resume = await harness.run(result.nextCommand.replace('sonar ', ''));
+    expect(resume.exitCode).toBe(0);
+    expect(resume.stdout).toContain('Claude Code: Configured');
+    expect(harness.userHome.exists('.cursor', 'hooks.json')).toBe(false);
   });
 
   it.each(['', '--format json'])(
@@ -598,9 +695,43 @@ describe('integrate (bare command)', () => {
         acceptSetup ? 'Claude Code: Configured' : 'You can set up your coding agents later',
       );
       expect(hasActiveClaudeHook()).toBe(acceptSetup);
+      if (!acceptSetup) {
+        harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+        const repeat = harness.runInteractive('auth login --server ' + server.baseUrl(), {
+          extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+        });
+        await repeat.waitText('Connect to:');
+        repeat.write('y');
+        const secondLogin = await repeat.waitFinish();
+        expect(secondLogin.exitCode).toBe(0);
+        expect(secondLogin.stdout).not.toContain(
+          'Set up SonarQube for your detected coding agents',
+        );
+        expect(hasActiveClaudeHook()).toBe(false);
+      }
     },
     { timeout: 30000 },
   );
+
+  it('keeps the setup offer available when the post-login entitlement lookup fails', async () => {
+    const server = await harness
+      .newFakeServer()
+      .withAuthToken('test-token')
+      .withVortexEntitlement('server', '00000000-0000-0000-0000-000000000000')
+      .withSqaaEntitlementStatusCode(503)
+      .start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    harness.userHome.writeFile('.claude.json', '{}');
+    const login = harness.runInteractive('auth login --server ' + server.baseUrl(), {
+      extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+    });
+    await login.waitText('Connect to:');
+    login.write('y');
+    const result = await login.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Continue agent setup with 'sonar integrate'.");
+    expect(harness.stateJsonFile.asJson().integrations.postLoginSetupOffered).toBeUndefined();
+  });
 
   it(
     'honors --non-interactive placed before the agent name',

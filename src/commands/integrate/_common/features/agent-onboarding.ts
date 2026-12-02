@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionStartAgent } from '@/commands/hook/agent-session-start/types.ts';
@@ -61,8 +62,28 @@ name: sonar-sign-in
 description: Help the user sign in and complete pending SonarQube setup when they ask for a Sonar check.
 ---
 
-If the user asks for a Sonar check, run \`sonar system status --format json\`. When this agent has a pending integration, tell the user that signing in activates SonarQube for this agent. Ask the user to run \`sonar auth login\` in their terminal. Include the server and organization from the pending entry if supplied. Do not open a browser on the user's behalf or ask for a token. After sign-in, recheck status and continue the original request. If pending setup remains with the intended account, use \`sonar integrate --all --non-interactive\`. Explain any required session restart or project linking before the check can run.
+If the user asks for a Sonar check, run \`sonar system status --format json\`. When this agent has a pending integration, tell the user that signing in activates SonarQube for this agent. Ask the user to run \`sonar auth login\` in their terminal. Include the server and organization from the pending entry if supplied. Do not open a browser on the user's behalf or ask for a token.
+
+After sign-in, recheck status and continue the original request. If setup remains pending with the intended account, ask the user to run \`sonar integrate --resume\` to finish the agents prepared for that login. Explain any required session restart or project linking before the check can run.
 `;
+
+function signInSkillPath(agent: 'opencode' | 'antigravity', root: string): string {
+  const skillRoot = agent === 'opencode' ? join(root, '.config', 'opencode') : root;
+  return join(skillRoot, 'skills', 'sonar-sign-in', 'SKILL.md');
+}
+
+export async function hasUnmanagedSignInSkill(
+  agent: DetectedAgentId,
+  root: string,
+): Promise<boolean> {
+  if (agent !== 'opencode' && agent !== 'antigravity') return false;
+  try {
+    const content = await readFile(signInSkillPath(agent, root), 'utf8');
+    return !content.includes(MARKER);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
 
 function sessionContext(agent: SessionStartAgent, context: IntegrationContext): IntegrationContext {
   return agent === 'devin'
@@ -174,14 +195,8 @@ function onboardingResources(agent: DetectedAgentId): ResourceDeclaration[] {
       wholeFile({
         id: 'agent-onboarding-skill',
         managedMarker: MARKER,
-        targetPath: (context) =>
-          join(
-            context.targetRoot,
-            ...(agent === 'opencode' ? ['.config', 'opencode'] : []),
-            'skills',
-            'sonar-sign-in',
-            'SKILL.md',
-          ),
+        requiresForce: true,
+        targetPath: ({ targetRoot }) => signInSkillPath(agent, targetRoot),
         content: ON_DEMAND_SKILL + '\n<!-- ' + MARKER + ' -->\n',
       }),
     ];
