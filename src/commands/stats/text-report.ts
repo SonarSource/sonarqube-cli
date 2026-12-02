@@ -124,11 +124,25 @@ function unavailableMessage(
   return null;
 }
 
+function placeholderMessage(
+  entry: SummaryAnalyzer,
+  model: PopulatedStatsViewModel,
+  counts: SummaryCounts,
+): string | null {
+  const unavailable = unavailableMessage(entry, model.entitlement);
+  if (unavailable) {
+    return unavailable;
+  }
+  return counts.runs === 0 ? `no data in the last ${model.window.days} days` : null;
+}
+
 function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void {
   const { window, entitlement, analyzers } = model;
   const countsOf = (entry: SummaryAnalyzer): SummaryCounts =>
     analyzers?.rows.find((row) => row.analyzer === entry.analyzer) ?? NO_ACTIVITY;
-  const available = SUMMARY_ANALYZERS.filter((entry) => !unavailableMessage(entry, entitlement));
+  const placeholderOf = (entry: SummaryAnalyzer): string | null =>
+    placeholderMessage(entry, model, countsOf(entry));
+  const available = SUMMARY_ANALYZERS.filter((entry) => !placeholderOf(entry));
   const [labelWidth] = columnFormatting([SUMMARY_ANALYZERS.map((entry) => entry.label)]);
   const [runsWidth] = columnFormatting([
     available.map((entry) => formatCount(countsOf(entry).runs)),
@@ -142,9 +156,9 @@ function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void
 
   const lines = SUMMARY_ANALYZERS.map((entry) => {
     const label = entry.label.padEnd(labelWidth) + SUMMARY_COLUMN_GAP;
-    const unavailable = unavailableMessage(entry, entitlement);
-    if (unavailable) {
-      return label + dim(unavailable);
+    const placeholder = placeholderOf(entry);
+    if (placeholder) {
+      return label + dim(placeholder);
     }
     const { runs, findings } = countsOf(entry);
     const unit = pluralize(runs, entry.runs).padEnd(unitWidth);

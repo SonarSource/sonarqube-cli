@@ -24,6 +24,7 @@ import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
 import { renderTextSummary } from '@/commands/stats/text-report.ts';
 import { buildPopulatedStatsViewModel } from '@/commands/stats/view-model.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { HOOKS_TRIGGER } from '@/core/stats/stats-constants.ts';
 import type { StatsAnalyzerTotal, StatsSummary } from '@/core/stats/stats-queries.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
@@ -78,16 +79,33 @@ describe('stats summary box', () => {
     ]);
   });
 
-  it('shows zero rows for analyzers without activity and singular units for one', () => {
+  it('shows a no-data placeholder for analyzers without runs in the window and singular units for one', () => {
     const lines = noteLines(
       summaryWith([{ analyzer: 'sonar-secrets', runs: 1, findings: 1 }]),
       ENTITLED,
     );
     expect(lines.slice(2)).toEqual([
-      'Secrets        1 scan     → 1 unique secret detected',
-      'Vortex         0 analyses → 0 issues found',
-      'Dependencies   0 scans    → 0 newly introduced risks',
+      'Secrets        1 scan → 1 unique secret detected',
+      'Vortex         no data in the last 30 days',
+      'Dependencies   no data in the last 30 days',
     ]);
+  });
+
+  it('shows the placeholder on every row when the window has no runs', () => {
+    const lines = noteLines(summaryWith([]), ENTITLED);
+    expect(lines.slice(2)).toEqual([
+      'Secrets        no data in the last 30 days',
+      'Vortex         no data in the last 30 days',
+      'Dependencies   no data in the last 30 days',
+    ]);
+  });
+
+  it('shows no placeholder for an analyzer whose runs found nothing', () => {
+    const lines = noteLines(
+      summaryWith([{ analyzer: 'sonar-secrets', runs: 4, findings: 0 }]),
+      ENTITLED,
+    );
+    expect(lines[2]).toBe('Secrets        4 scans → 0 unique secrets detected');
   });
 
   it('formats counts with thousands separators and keeps columns aligned', () => {
@@ -128,7 +146,7 @@ describe('stats summary box', () => {
   it('replaces unavailable analyzers with a placeholder and a Vortex link', () => {
     const lines = noteLines(summaryWith([]), { vortex: 'not_entitled', sca: 'not_enabled' });
     expect(lines.slice(2, 5)).toEqual([
-      'Secrets        0 scans → 0 unique secrets detected',
+      'Secrets        no data in the last 30 days',
       'Vortex         not available on this plan',
       'Dependencies   not enabled for this organization',
     ]);
@@ -155,47 +173,71 @@ describe('stats summary box', () => {
   });
 
   it('replaces only Vortex when it is not entitled and links to it', () => {
-    const lines = noteLines(summaryWith([{ analyzer: 'sonar-secrets', runs: 2, findings: 1 }]), {
-      vortex: 'not_entitled',
-      sca: 'enabled',
-    });
+    const lines = noteLines(
+      summaryWith([
+        { analyzer: 'sonar-secrets', runs: 2, findings: 1 },
+        { analyzer: 'sca-scanner-cli', runs: 3, findings: 2 },
+      ]),
+      { vortex: 'not_entitled', sca: 'enabled' },
+    );
     expect(lines.slice(2, 5)).toEqual([
       'Secrets        2 scans → 1 unique secret detected',
       'Vortex         not available on this plan',
-      'Dependencies   0 scans → 0 newly introduced risks',
+      'Dependencies   3 scans → 2 newly introduced risks',
     ]);
     expect(lines.some((line) => line.includes('Learn more:'))).toBe(true);
   });
 
   it('replaces only Dependencies when scanning is not enabled and prints no link', () => {
-    const lines = noteLines(summaryWith([{ analyzer: 'sonar-secrets', runs: 2, findings: 1 }]), {
-      vortex: 'enabled',
-      sca: 'not_enabled',
-    });
+    const lines = noteLines(
+      summaryWith([
+        { analyzer: 'sonar-secrets', runs: 2, findings: 1 },
+        { analyzer: 'sqaa', runs: 3, findings: 4 },
+      ]),
+      { vortex: 'enabled', sca: 'not_enabled' },
+    );
     expect(lines.slice(2)).toEqual([
       'Secrets        2 scans    → 1 unique secret detected',
-      'Vortex         0 analyses → 0 issues found',
+      'Vortex         3 analyses → 4 issues found',
       'Dependencies   not enabled for this organization',
     ]);
   });
 
-  it.each([
+  it.each<StatsEntitlement>([
     { vortex: 'not_applicable', sca: 'not_applicable' },
-    { vortex: 'unknown', sca: 'unknown' },
-  ] as StatsEntitlement[])(
-    'treats %o as available and shows real rows without a link',
-    (entitlement) => {
-      const lines = noteLines(
-        summaryWith([{ analyzer: 'sqaa', runs: 3, findings: 4 }]),
-        entitlement,
-      );
-      expect(lines.slice(2)).toEqual([
-        'Secrets        0 scans    → 0 unique secrets detected',
-        'Vortex         3 analyses → 4 issues found',
-        'Dependencies   0 scans    → 0 newly introduced risks',
-      ]);
-    },
-  );
+    { vortex: 'unsupported', sca: 'check_failed' },
+    { vortex: 'check_failed', sca: 'enabled' },
+    { vortex: 'over_consumption', sca: 'enabled' },
+    { vortex: 'organization_not_accessible', sca: 'enabled' },
+  ])('treats %o as available and shows real rows without a link', (entitlement) => {
+    const lines = noteLines(
+      summaryWith([
+        { analyzer: 'sonar-secrets', runs: 2, findings: 1 },
+        { analyzer: 'sqaa', runs: 3, findings: 4 },
+        { analyzer: 'sca-scanner-cli', runs: 5, findings: 6 },
+      ]),
+      entitlement,
+    );
+    expect(lines.slice(2)).toEqual([
+      'Secrets        2 scans    → 1 unique secret detected',
+      'Vortex         3 analyses → 4 issues found',
+      'Dependencies   5 scans    → 6 newly introduced risks',
+    ]);
+    expect(lines.some((line) => line.includes('Learn more:'))).toBe(false);
+  });
+
+  it('mixes numbers, no-data and unavailable rows, sizing columns from the numbers only', () => {
+    const lines = noteLines(summaryWith([{ analyzer: 'sonar-secrets', runs: 1234, findings: 5 }]), {
+      vortex: 'not_entitled',
+      sca: 'enabled',
+    });
+    expect(lines.slice(2, 5)).toEqual([
+      'Secrets        1,234 scans → 5 unique secrets detected',
+      'Vortex         not available on this plan',
+      'Dependencies   no data in the last 30 days',
+    ]);
+    expect(lines.some((line) => line.includes('Learn more:'))).toBe(true);
+  });
 
   it('hides recorded ledger counts for an unavailable analyzer', () => {
     const lines = noteLines(
@@ -320,5 +362,43 @@ describe('stats secrets blocked section', () => {
 
   it('omits the section when nothing was blocked', () => {
     expect(stoppedLines([])).toEqual([]);
+  });
+});
+
+describe('stats optional sections', () => {
+  function printedText(overrides: Partial<StatsSummary>): string {
+    const console = new FakeConsole();
+    const summary = { ...summaryWith([]), ...overrides };
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console);
+    return console.calls
+      .filter((call) => call.method === 'print')
+      .map((call) => Bun.stripANSI(String(call.args[0])))
+      .join('\n');
+  }
+
+  it.each<{ heading: string; withData: Partial<StatsSummary> }>([
+    {
+      heading: 'Analyses run by scanner',
+      withData: { analyzers: [{ analyzer: 'sonar-secrets', runs: 1, findings: 0 }] },
+    },
+    {
+      heading: 'Issues by agent',
+      withData: { agentBreakdown: [{ agent: 'claude', runs: 1, findings: 2 }] },
+    },
+    {
+      heading: 'Runs by command',
+      withData: { callerCommandBreakdown: [{ command: 'analyze secrets', runs: 1 }] },
+    },
+    {
+      heading: 'You keep hitting these issues',
+      withData: { topRules: [{ ruleKey: 'js:S1', count: 1, message: 'A message' }] },
+    },
+    {
+      heading: 'ran from hooks',
+      withData: { triggers: [{ trigger: HOOKS_TRIGGER, runs: 1 }] },
+    },
+  ])('prints the "$heading" section only when it has data', ({ heading, withData }) => {
+    expect(printedText({})).not.toContain(heading);
+    expect(printedText(withData)).toContain(heading);
   });
 });
