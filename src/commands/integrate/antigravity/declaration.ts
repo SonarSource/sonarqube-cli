@@ -87,7 +87,12 @@ const antigravityVortexFeature = createVortexFeature<AntigravityIntegrationOptio
       'global',
     ),
   ],
-  { integrationId: ANTIGRAVITY_INTEGRATION_ID, path: resolveAntigravitySkillPath },
+  {
+    integrationId: ANTIGRAVITY_INTEGRATION_ID,
+    path: resolveAntigravitySkillPath,
+    // Project installs share `.agents/skills` with Codex and Cursor.
+    requiresRecordedOwner: (context) => context.scope === 'project',
+  },
 );
 
 export const antigravityIntegration: IntegrationDeclaration<AntigravityIntegrationOptions> = {

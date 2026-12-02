@@ -69,7 +69,7 @@ export const CURSOR_HOOKS_CONFIG_RESOURCE_ID = 'cursor-hooks-config';
 
 const RULES_DIR = 'rules';
 const SQAA_RULE_FILE = 'sonar-agentic-analysis.mdc';
-// Older Cursor installs wrote the CAG skill to `.agents/skills`, like Codex.
+// Older Cursor installs wrote the CAG skill to `.agents/skills`, like Codex and project Antigravity.
 const AGENTS_SKILLS_DIR = join('.agents', 'skills');
 const CAG_SKILL_NAME = 'sonar-context-augmentation';
 
