@@ -22,6 +22,10 @@ import type { StatsAnalyzer, StatsTrigger } from './store.ts';
 
 export const UNIDENTIFIED_AGENT = 'unidentified';
 
+export const VORTEX_ANALYZER = 'sqaa' satisfies StatsAnalyzer;
+
+export const SECRETS_ANALYZER = 'sonar-secrets' satisfies StatsAnalyzer;
+
 export const SCA_ANALYZER = 'sca-scanner-cli' satisfies StatsAnalyzer;
 
 export const HOOKS_TRIGGER = 'hooks' satisfies StatsTrigger;

@@ -23,26 +23,26 @@ import {
   type AggregateRow,
   allTimeAgentHitRate,
   allTimeRuleCounts,
-  allTimeSecretRuleCounts,
   attachRuleMessages,
   buildAllTimeFields,
   buildSecretTypeBreakdown,
   buildWindowFields,
   DAY_MS,
   getAggregate,
+  groupRulesByShortKey,
   parseRow,
   rankTopRules,
   type RawRow,
   resolveSinceMs,
+  type RuleMessage,
   windowAgentHitRate,
   windowDaily,
   windowDailyDependencyRisks,
   windowDailySecretsBlocked,
   windowRuleCounts,
-  windowSecretRuleCounts,
   windowStopped,
 } from './stats-aggregation.ts';
-import { SCA_ANALYZER } from './stats-constants.ts';
+import { SCA_ANALYZER, SECRETS_ANALYZER, VORTEX_ANALYZER } from './stats-constants.ts';
 import type { StatsAllTimeTotals, StatsSinceChoice, StatsSummary } from './stats-summary-types.ts';
 
 export type {
@@ -65,15 +65,15 @@ export type {
 function queryRuleMessages(
   db: ReturnType<typeof openStatsDb>,
   ruleKeys: ReadonlySet<string>,
-): Map<string, string> {
+): Map<string, RuleMessage> {
   if (ruleKeys.size === 0) return new Map();
   const placeholders = [...ruleKeys].map(() => '?').join(',');
   const rows = db
-    .prepare<{ rule_key: string; message: string }, string[]>(
-      `SELECT rule_key, message FROM rule_descriptions WHERE rule_key IN (${placeholders})`,
+    .prepare<{ rule_key: string; message: string; last_seen_ms: number }, string[]>(
+      `SELECT rule_key, message, last_seen_ms FROM rule_descriptions WHERE rule_key IN (${placeholders})`,
     )
     .all(...ruleKeys);
-  return new Map(rows.map((r) => [r.rule_key, r.message]));
+  return new Map(rows.map((r) => [r.rule_key, { message: r.message, lastSeenMs: r.last_seen_ms }]));
 }
 
 function computeAllTime(aggregates: readonly AggregateRow[]): StatsAllTimeTotals {
@@ -114,18 +114,20 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
     const agentHitRate = isAllTime ? allTimeAgentHitRate(globalAgg) : windowAgentHitRate(rows);
     const firstSeenMs = globalAgg?.first_seen_ms ?? null;
 
-    const ruleCounts = isAllTime ? allTimeRuleCounts(aggregates) : windowRuleCounts(rows);
-    const secretRuleCounts = isAllTime
-      ? allTimeSecretRuleCounts(aggregates)
-      : windowSecretRuleCounts(rows);
-    const rankedRules = rankTopRules(ruleCounts);
+    const ruleCountsOf = (analyzer: string): Map<string, number> =>
+      isAllTime ? allTimeRuleCounts(aggregates, analyzer) : windowRuleCounts(rows, analyzer);
+    const secretRuleCounts = ruleCountsOf(SECRETS_ANALYZER);
+    const rankedRules = rankTopRules(groupRulesByShortKey(ruleCountsOf(VORTEX_ANALYZER)));
     const neededRuleKeys = new Set([
-      ...rankedRules.map((r) => r.ruleKey),
+      ...rankedRules.flatMap((r) => r.ruleKeys),
       ...secretRuleCounts.keys(),
     ]);
     const messages = queryRuleMessages(db, neededRuleKeys);
     const topRules = attachRuleMessages(rankedRules, messages);
-    const topSecretTypes = buildSecretTypeBreakdown(secretRuleCounts, messages);
+    const topSecretTypes = buildSecretTypeBreakdown(
+      secretRuleCounts,
+      new Map([...messages].map(([key, entry]) => [key, entry.message])),
+    );
 
     // No per-stop-point aggregate exists (CLI-1115), so in an all-time query this only reflects
     // surviving raw rows and can under-count allTime.secretsBlockedTotal after a purge.

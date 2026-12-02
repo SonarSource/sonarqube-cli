@@ -18,12 +18,13 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import {
   bar,
   computeAlignedTotalsLayout,
   renderBarList,
+  terminalWidth,
 } from '@/commands/stats/text-report-helpers.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 
@@ -115,5 +116,54 @@ describe('stats rendering helpers', () => {
     it('returns no lines for no rows', () => {
       expect(renderBarList([], 0)).toEqual([]);
     });
+  });
+});
+
+describe('terminalWidth', () => {
+  const originalColumns = process.env.COLUMNS;
+  const originalStdoutColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+
+  function setStdoutColumns(value: number | undefined): void {
+    Object.defineProperty(process.stdout, 'columns', { value, configurable: true });
+  }
+
+  beforeEach(() => {
+    delete process.env.COLUMNS;
+    setStdoutColumns(undefined);
+  });
+
+  afterEach(() => {
+    if (originalColumns === undefined) delete process.env.COLUMNS;
+    else process.env.COLUMNS = originalColumns;
+    if (originalStdoutColumns)
+      Object.defineProperty(process.stdout, 'columns', originalStdoutColumns);
+    else delete (process.stdout as { columns?: number }).columns;
+  });
+
+  it('falls back to 80 when COLUMNS is unset and stdout reports no width', () => {
+    expect(terminalWidth()).toBe(80);
+  });
+
+  it('uses the stdout width when COLUMNS is exported but empty', () => {
+    process.env.COLUMNS = '';
+    setStdoutColumns(120);
+    expect(terminalWidth()).toBe(120);
+  });
+
+  it.each(['abc', '0'])('ignores COLUMNS=%s and uses the stdout width', (value) => {
+    process.env.COLUMNS = value;
+    setStdoutColumns(100);
+    expect(terminalWidth()).toBe(100);
+  });
+
+  it('falls back to 80 when COLUMNS is invalid and stdout reports no width', () => {
+    process.env.COLUMNS = 'abc';
+    expect(terminalWidth()).toBe(80);
+  });
+
+  it('prefers a valid COLUMNS over the stdout width', () => {
+    process.env.COLUMNS = '72';
+    setStdoutColumns(120);
+    expect(terminalWidth()).toBe(72);
   });
 });

@@ -116,3 +116,19 @@ export function renderBarList(
     ...lines,
   ];
 }
+
+const DEFAULT_TERMINAL_WIDTH = 80;
+
+function positiveInteger(value: unknown): number | null {
+  const columns = Math.floor(Number(value));
+  return Number.isFinite(columns) && columns > 0 ? columns : null;
+}
+
+/** Columns of the attached terminal, falling back to 80 when no source reports a usable width. */
+export function terminalWidth(): number {
+  return (
+    positiveInteger(process.env.COLUMNS || undefined) ??
+    positiveInteger(process.stdout.columns) ??
+    DEFAULT_TERMINAL_WIDTH
+  );
+}

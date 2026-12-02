@@ -200,19 +200,108 @@ describe('queryStatsSummary', () => {
     ]);
   });
 
-  it('an all-time query sums a shared rule key across analyzers instead of one overwriting the other', () => {
+  it('an all-time query ranks Vortex rules only, ignoring the same key under other analyzers', () => {
     const db = openStatsDb();
     insertRuleMessage(db, 'shared:S6290', 'Shared rule message');
-    // Neither row alone reaches TOP_RULES_MIN_COUNT (10); only their sum does.
-    insertAggregate(db, 'rule', 'sonar-secrets:shared:S6290', { findings: 6 });
-    insertAggregate(db, 'rule', 'sqaa:shared:S6290', { findings: 6 });
+    insertAggregate(db, 'rule', 'sonar-secrets:shared:S6290', { findings: 40 });
+    insertAggregate(db, 'rule', 'sca-scanner-cli:VULNERABILITY:HIGH', { findings: 50 });
+    insertAggregate(db, 'rule', 'sqaa:shared:S6290', { findings: 12 });
     db.close();
 
     const summary = queryStatsSummary('all');
 
     expect(summary.topRules).toEqual([
-      { ruleKey: 'shared:S6290', count: 12, message: 'Shared rule message' },
+      { ruleKey: 'S6290', count: 12, message: 'Shared rule message' },
     ]);
+  });
+
+  it('a windowed query ranks Vortex rules only, ignoring secrets and dependency rules', () => {
+    const db = openStatsDb();
+    insertEvent(
+      db,
+      baseEvent({
+        analyzer: 'sonar-secrets',
+        findingsCount: 30,
+        ruleCounts: { 'secrets:S6290': 30 },
+      }),
+    );
+    insertEvent(
+      db,
+      baseEvent({
+        analyzer: 'sca-scanner-cli',
+        findingsCount: 30,
+        ruleCounts: { 'VULNERABILITY:HIGH': 30 },
+      }),
+    );
+    insertEvent(
+      db,
+      baseEvent({ analyzer: 'sqaa', findingsCount: 11, ruleCounts: { 'typescript:S2259': 11 } }),
+    );
+    db.close();
+
+    const summary = queryStatsSummary('30d');
+
+    expect(summary.topRules).toEqual([{ ruleKey: 'S2259', count: 11, message: null }]);
+  });
+
+  it('an all-time query merges the same rule across languages before applying the minimum', () => {
+    const db = openStatsDb();
+    insertAggregate(db, 'rule', 'sqaa:typescript:S2259', { findings: 6 });
+    insertAggregate(db, 'rule', 'sqaa:java:S2259', { findings: 6 });
+    insertAggregate(db, 'rule', 'sqaa:java:S1', { findings: 9 });
+    db.close();
+
+    expect(queryStatsSummary('all').topRules).toEqual([
+      { ruleKey: 'S2259', count: 12, message: null },
+    ]);
+  });
+
+  it('a windowed query merges the same rule across languages before applying the minimum', () => {
+    const db = openStatsDb();
+    insertEvent(
+      db,
+      baseEvent({
+        analyzer: 'sqaa',
+        findingsCount: 12,
+        ruleCounts: { 'typescript:S2259': 6, 'java:S2259': 6, 'java:S1': 9, plain: 10 },
+      }),
+    );
+    db.close();
+
+    expect(queryStatsSummary('30d').topRules).toEqual([
+      { ruleKey: 'S2259', count: 12, message: null },
+      { ruleKey: 'plain', count: 10, message: null },
+    ]);
+  });
+
+  it('uses the most recently reported message of a merged rule as its example', () => {
+    const db = openStatsDb();
+    const insert = db.prepare(
+      'INSERT INTO rule_descriptions (rule_key, message, last_seen_ms) VALUES (?, ?, ?)',
+    );
+    insert.run('typescript:S2259', 'Older TypeScript message', 100);
+    insert.run('java:S2259', 'Newer Java message', 200);
+    insertAggregate(db, 'rule', 'sqaa:typescript:S2259', { findings: 67 });
+    insertAggregate(db, 'rule', 'sqaa:java:S2259', { findings: 65 });
+    db.close();
+
+    expect(queryStatsSummary('all').topRules).toEqual([
+      { ruleKey: 'S2259', count: 132, message: 'Newer Java message' },
+    ]);
+  });
+
+  it('breaks a last-seen tie between merged keys by full rule key', () => {
+    const db = openStatsDb();
+    const insert = db.prepare(
+      'INSERT INTO rule_descriptions (rule_key, message, last_seen_ms) VALUES (?, ?, ?)',
+    );
+    insert.run('typescript:S2259', 'TypeScript message', 100);
+    insert.run('java:S2259', 'Java message', 100);
+    insertAggregate(db, 'rule', 'sqaa:typescript:S2259', { findings: 10 });
+    insertAggregate(db, 'rule', 'sqaa:java:S2259', { findings: 10 });
+    db.close();
+
+    expect(queryStatsSummary('all').topRules[0].message).toBe('Java message');
   });
 
   it('known gap: in an all-time query, `stopped` reflects only surviving rows, unlike allTime.secretsBlockedTotal', () => {
