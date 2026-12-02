@@ -100,7 +100,7 @@ h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
 .only { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); }
 
 .runs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.run { position: relative; display: grid; gap: 10px; align-content: start; padding: 16px 18px; background: var(--card); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.run { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; align-content: start; padding: 16px 18px; background: var(--card); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
 .run.is-on { box-shadow: inset 0 0 0 2px var(--run); }
 .run.is-ref { box-shadow: inset 0 0 0 1px var(--line), inset 0 4px 0 var(--ref); }
 .run-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -109,6 +109,7 @@ h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
 .run-v a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
 .run:hover .run-v a { text-decoration: underline; }
 .run-date { font: 12px var(--mono); color: var(--muted); }
+.run-from { margin: 0; justify-self: start; max-width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 4px; background: var(--paper-2); font: 12px var(--mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-score { font: 400 22px/1 var(--serif); white-space: nowrap; }
 .run-score small { font: 12px var(--mono); color: var(--muted); margin-left: 4px; }
 .meter { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fail) 30%, var(--paper-2)); overflow: hidden; }
@@ -286,6 +287,7 @@ const MEASURES = [
 const TASKS = {};
 const question = id => (TASKS[id] && TASKS[id].question) || id;
 const runLabel = r => 'CLI ' + r.version + (r.plugin ? ' · plugin ' + r.plugin : '');
+const refLabel = (ref, commit) => /^[0-9a-f]{40}$/.test(ref) ? 'commit ' + ref.slice(0, 7) : ref + (commit ? ' @ ' + commit.slice(0, 7) : '');
 
 const failsOf = {};
 async function loadFails(id) {
@@ -405,7 +407,7 @@ function comparison() {
     ms.append(b);
   }
   sec.append(el('div', { class: 'cmp-bar' }, ms, el('div', { class: 'legend' },
-    el('span', { class: 'key', style: '--c: var(--run)' }, el('i', { class: 'bar' }), 'This run: ' + runLabel(run)),
+    el('span', { class: 'key', style: '--c: var(--run)' }, el('i', { class: 'bar' }), 'This run: ' + runLabel(run) + (run.cliRef ? ' · from ' + refLabel(run.cliRef, run.cliCommit) : '')),
     el('span', { class: 'key', style: '--c: var(--ref)' }, el('i', { class: 'bar' }), 'Reference ' + ref.version),
     el('span', { text: m.hint }))));
   const list = el('ul', { class: 'cmp' });
@@ -421,9 +423,10 @@ function runCard(run, isRef) {
   const [p, t] = totals(run);
   const card = el('article', { class: 'run' + (isRef ? ' is-ref' : '') + (!isRef && run.runId === selected ? ' is-on' : '') });
   card.append(el('div', { class: 'run-top' },
-    el('div', {}, el('h3', { class: 'run-v' }, el('a', { href: runHref(run.runId), text: runLabel(run) })),
+    el('div', {}, el('h3', { class: 'run-v' }, el('a', { href: runHref(run.runId), text: runLabel(run), title: run.cliRef ? 'Built from ' + run.cliRef : null })),
       el('span', { class: 'run-date', text: date(run.date, true) + (isRef ? '' : ', ' + ago(run.date)) + ' · run ' + run.runId })),
     el('span', { class: 'run-score' }, String(p), el('small', { text: 'of ' + t + ' passed' }))));
+  if (run.cliRef) card.append(el('p', { class: 'run-from', text: 'from ' + refLabel(run.cliRef, run.cliCommit) }));
   card.append(el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: 'width:' + (t ? p / t * 100 : 0) + '%' })));
   if (!isRef && ref) {
     const c = compare(run), line = el('p', { class: 'run-vs' });

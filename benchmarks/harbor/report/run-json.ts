@@ -55,6 +55,8 @@ type Status = 'PASS' | 'FAIL' | 'ERROR';
 
 interface RunInfo {
   cliVersion: string;
+  cliRef: string | null;
+  cliCommit: string | null;
   runId: string;
   date: string;
   attempts: number;
@@ -309,6 +311,8 @@ function parseRun(values: Record<string, string | boolean | undefined>): RunInfo
     throw new Error(`--attempts is not a positive integer: '${values.attempts}'`);
   return {
     cliVersion: values['cli-version'] as string,
+    cliRef: (values['cli-ref'] as string | undefined) || null,
+    cliCommit: (values['cli-commit'] as string | undefined) || null,
     runId: values['run-id'] as string,
     date,
     attempts,
@@ -323,6 +327,8 @@ function main(): void {
     allowPositionals: true,
     options: {
       'cli-version': { type: 'string' },
+      'cli-ref': { type: 'string' },
+      'cli-commit': { type: 'string' },
       'run-id': { type: 'string' },
       date: { type: 'string' },
       attempts: { type: 'string' },

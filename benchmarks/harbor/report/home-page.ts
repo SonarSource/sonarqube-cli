@@ -5,7 +5,14 @@ import { fileURLToPath } from 'node:url';
 const DATA_PLACEHOLDER = '__HOME_DATA__';
 
 export interface HomeRunFile {
-  run: { runId: string; cliVersion: string; date: string; plugin?: string | null };
+  run: {
+    runId: string;
+    cliVersion: string;
+    cliRef?: string | null;
+    cliCommit?: string | null;
+    date: string;
+    plugin?: string | null;
+  };
   trials: {
     task: string;
     status: string;
@@ -34,6 +41,8 @@ interface HomeRun {
   runId: string;
   version: string;
   plugin: string | null;
+  cliRef: string | null;
+  cliCommit: string | null;
   date: string;
   tasks: HomeTask[];
 }
@@ -53,6 +62,8 @@ function summarize(file: HomeRunFile): HomeRun {
     runId: file.run.runId,
     version: file.run.cliVersion,
     plugin: file.run.plugin ?? null,
+    cliRef: file.run.cliRef ?? null,
+    cliCommit: file.run.cliCommit ?? null,
     date: file.run.date,
     tasks: [...byTask].map(([id, trials]) => ({
       id,

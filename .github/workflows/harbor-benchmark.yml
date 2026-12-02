@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       cli_ref:
-        description: "CLI under test: a branch, tag or full 40-character commit SHA to build instead of the stable CLI (empty = stable)"
+        description: "CLI under test: a branch, tag or commit whose Build workflow has passed, used instead of the stable CLI (empty = stable)"
         type: string
         default: ""
 
@@ -80,50 +80,73 @@ jobs:
           INPUT_SELECTION: ${{ toJSON(inputs) }}
         run: python3 -I benchmarks/harbor/ci/plan-matrix.py
 
-  build-cli:
-    name: Build the CLI under test
+  get-cli-build:
+    name: Get the CLI built by the Build workflow
     runs-on: sonar-m
     needs: plan
     if: ${{ inputs.cli_ref != '' }}
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      cli-commit: ${{ steps.build.outputs.cli-commit }}
+      cli-version: ${{ steps.binary.outputs.cli-version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.cli_ref }}
-          persist-credentials: false
-
-      - name: Vault Secrets
-        id: secrets
-        uses: SonarSource/vault-action-wrapper@a7fa5fd4a4e4e0f2593f6137c0812cac196cf4ce # 3.7.0
-        with:
-          secrets: |
-            development/artifactory/token/{REPO_OWNER_NAME_DASH}-private-reader username | ARTIFACTORY_USER;
-            development/artifactory/token/{REPO_OWNER_NAME_DASH}-private-reader access_token | ARTIFACTORY_ACCESS_TOKEN;
-
-      - uses: ./.github/actions/setup-bun
-        with:
-          artifactory-username: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_USER }}
-          artifactory-password: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
-
-      - name: Build the binary
+      - name: Find the successful Build run of the ref
+        id: build
         env:
-          ARTIFACTORY_PRIVATE_READER_PASSWORD: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
-          BUN_CONFIG_REGISTRY: https://repox.jfrog.io/artifactory/api/npm/npm/
-        run: bun run build:binary
+          GH_TOKEN: ${{ github.token }}
+          CLI_REF: ${{ inputs.cli_ref }}
+        run: |
+          commit="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${CLI_REF}" --jq .sha)" || {
+            echo "::error::Cannot resolve '${CLI_REF}' to a commit of ${GITHUB_REPOSITORY}."
+            exit 1
+          }
+          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${commit}&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          if [ -z "${run_id}" ]; then
+            echo "::error::No successful Build run for '${CLI_REF}' (${commit}). Open a draft PR for the branch, wait for the Build workflow to pass, then run the benchmark again."
+            exit 1
+          fi
+          echo "cli-commit=${commit}" >> "$GITHUB_OUTPUT"
+          echo "run-id=${run_id}" >> "$GITHUB_OUTPUT"
 
-      - name: Check the binary runs
-        run: dist/sonarqube-cli --version
+      - name: Download the Linux binary of that run
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: binary-linux-x86-64
+          run-id: ${{ steps.build.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/build-binary
+
+      - name: Pick the binary
+        id: binary
+        run: |
+          shopt -s nullglob
+          files=("${RUNNER_TEMP}"/build-binary/*-linux-x86-64.bin)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::Expected one *-linux-x86-64.bin in the artifact of Build run ${{ steps.build.outputs.run-id }}, found ${#files[@]}."
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/cli-under-test"
+          install -m 755 "${files[0]}" "${RUNNER_TEMP}/cli-under-test/sonarqube-cli"
+          version="$("${RUNNER_TEMP}/cli-under-test/sonarqube-cli" --version)"
+          if [ -z "${version}" ]; then
+            echo "::error::The binary of Build run ${{ steps.build.outputs.run-id }} printed no version."
+            exit 1
+          fi
+          echo "cli-version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the CLI under test
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cli-under-test
-          path: dist/sonarqube-cli
+          path: ${{ runner.temp }}/cli-under-test/sonarqube-cli
 
   benchmark:
     name: Benchmark - ${{ matrix.os }} - ${{ matrix.task }} - ${{ matrix.agent.name }} - ${{ matrix.agent.model }} - plugin ${{ matrix.plugin }} - ${{ matrix.attempt }}
     runs-on: sonar-m
-    needs: [plan, build-cli]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped') }}
+    needs: [plan, get-cli-build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.get-cli-build.result) }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -215,7 +238,7 @@ jobs:
   report:
     name: Report
     runs-on: sonar-xs
-    needs: [plan, build-cli, benchmark]
+    needs: [plan, get-cli-build, benchmark]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     outputs:
       release-report: ${{ steps.release-report-upload.outcome == 'success' }}
@@ -243,14 +266,8 @@ jobs:
           path: harbor-jobs
           merge-multiple: true
 
-      - name: Download the CLI under test
-        if: ${{ inputs.cli_ref != '' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: cli-under-test
-          path: ${{ runner.temp }}/cli-under-test
-
       - name: Install the SonarQube CLI to read its version
+        if: ${{ inputs.cli_ref == '' }}
         shell: bash
         run: |
           curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/SonarSource/sonarqube-cli/master/user-scripts/install.sh | bash
@@ -281,22 +298,23 @@ jobs:
         env:
           ATTEMPTS: ${{ inputs.attempts }}
           REFERENCE: ${{ inputs.reference }}
-          CLI_BINARY: ${{ inputs.cli_ref != '' && format('{0}/cli-under-test/sonarqube-cli', runner.temp) || '' }}
           CLI_REF: ${{ inputs.cli_ref }}
+          CLI_VERSION: ${{ needs.get-cli-build.outputs.cli-version }}
+          CLI_COMMIT: ${{ needs.get-cli-build.outputs.cli-commit }}
         run: |
           reference=()
           if [ "${REFERENCE}" = "true" ]; then reference=(--reference); fi
-          cli=sonar
-          label=""
-          if [ -n "${CLI_BINARY}" ]; then
-            chmod +x "${CLI_BINARY}"
-            cli="${CLI_BINARY}"
-            label=" (${CLI_REF})"
-            echo "CLI under test: \`${CLI_REF}\`" >> "$GITHUB_STEP_SUMMARY"
+          cli_ref=()
+          if [ -n "${CLI_REF}" ]; then
+            version="${CLI_VERSION}"
+            cli_ref=(--cli-ref "${CLI_REF}" --cli-commit "${CLI_COMMIT}")
+            echo "CLI under test: \`${CLI_REF}\` at \`${CLI_COMMIT}\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            version="$(sonar --version)"
           fi
           bun benchmarks/harbor/report/run-json.ts \
-            --cli-version "$("${cli}" --version)${label}" --run-id "${GITHUB_RUN_ID}" \
-            --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --attempts "${ATTEMPTS}" "${reference[@]}" \
+            --cli-version "${version}" --run-id "${GITHUB_RUN_ID}" \
+            --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --attempts "${ATTEMPTS}" "${reference[@]}" "${cli_ref[@]}" \
             --out release-report harbor-jobs
 
       - name: Upload the release report

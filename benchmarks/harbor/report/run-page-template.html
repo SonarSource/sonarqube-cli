@@ -225,6 +225,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 const ID = /^[\w.-]+$/;
 const runId = new URLSearchParams(location.search).get('run');
 
+const refLabel = (ref, commit) => /^[0-9a-f]{40}$/.test(ref) ? 'commit ' + ref.slice(0, 7) : ref + (commit ? ' @ ' + commit.slice(0, 7) : '');
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -328,7 +329,7 @@ function render(app, ctx) {
   const info = run.run, isRef = !isFormer && (info.isReference || (ref && ref.run.runId === info.runId));
   const compareTo = !isRef && ref ? ref : null;
   const q = id => (tasks[id] && tasks[id].question) || id;
-  document.title = (isRef ? 'Reference' : 'Run') + ' CLI ' + info.cliVersion + ' · Agent benchmark';
+  document.title = (isRef ? 'Reference' : 'Run') + ' CLI ' + info.cliVersion + (info.cliRef ? ' · from ' + refLabel(info.cliRef, info.cliCommit) : '') + ' · Agent benchmark';
   const byTask = list => { const m = new Map(); for (const t of list) m.set(t.task, [...(m.get(t.task) || []), t]); return m; };
   const mine = byTask(run.trials || []), theirs = compareTo ? byTask(compareTo.trials || []) : new Map();
   const shared = [...mine.keys()].filter(k => theirs.has(k));
@@ -336,7 +337,7 @@ function render(app, ctx) {
 
   app.append(el('ol', { class: 'crumbs', 'aria-label': 'You are here' }, el('li', {}, el('a', { href: './', text: 'Home' })),
     el('li', { 'aria-current': 'page', text: isRef ? 'Reference' : isFormer ? 'Former reference' : 'Run' })));
-  app.append(el('p', { class: 'kicker', text: (isRef ? 'Reference run' : isFormer ? 'Former reference' : 'Run') + ', CLI ' + info.cliVersion + (info.plugin ? ', plugin ' + info.plugin : '') + ', ' + date(info.date, true) }));
+  app.append(el('p', { class: 'kicker', text: (isRef ? 'Reference run' : isFormer ? 'Former reference' : 'Run') + ', CLI ' + info.cliVersion + (info.plugin ? ', plugin ' + info.plugin : '') + (info.cliRef ? ', from ' + refLabel(info.cliRef, info.cliCommit) : '') + ', ' + date(info.date, true) }));
   const all = run.trials || [], passed = all.filter(t => t.status === 'PASS').length;
   if (compareTo && shared.length) {
     const sum = (map) => shared.reduce((a, k) => [a[0] + map.get(k).filter(t => t.status === 'PASS').length, a[1] + map.get(k).length], [0, 0]);
