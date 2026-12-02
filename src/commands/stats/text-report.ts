@@ -129,9 +129,11 @@ function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void
     analyzers?.rows.find((row) => row.analyzer === entry.analyzer) ?? NO_ACTIVITY;
   const available = SUMMARY_ANALYZERS.filter((entry) => !unavailableMessage(entry, entitlement));
   const [labelWidth] = columnFormatting([SUMMARY_ANALYZERS.map((entry) => entry.label)]);
-  const [runsWidth] = columnFormatting([available.map((entry) => String(countsOf(entry).runs))]);
+  const [runsWidth] = columnFormatting([
+    available.map((entry) => formatCount(countsOf(entry).runs)),
+  ]);
   const [findingsWidth] = columnFormatting([
-    available.map((entry) => String(countsOf(entry).findings)),
+    available.map((entry) => formatCount(countsOf(entry).findings)),
   ]);
   const [unitWidth] = columnFormatting([
     available.map((entry) => pluralize(countsOf(entry).runs, entry.runs)),
@@ -145,13 +147,17 @@ function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void
     }
     const { runs, findings } = countsOf(entry);
     const unit = pluralize(runs, entry.runs).padEnd(unitWidth);
-    return `${label}${String(runs).padStart(runsWidth)} ${unit} → ${String(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
+    return `${label}${formatCount(runs).padStart(runsWidth)} ${unit} → ${formatCount(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
   });
   if (entitlement.vortex === 'not_entitled') {
     lines.push('', `${dim('→ Learn more:')} ${softBlue(VORTEX_PRODUCT_URL)}`);
   }
 
   console.note([bold(`◆ sonar stats · last ${window.days} days`), '', ...lines]);
+}
+
+function formatCount(count: number): string {
+  return count.toLocaleString('en-US');
 }
 
 function pluralize(count: number, [singular, plural]: Plural): string {

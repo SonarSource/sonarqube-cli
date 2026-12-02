@@ -90,6 +90,41 @@ describe('stats summary box', () => {
     ]);
   });
 
+  it('formats counts with thousands separators and keeps columns aligned', () => {
+    const lines = noteLines(
+      summaryWith([
+        { analyzer: 'sonar-secrets', runs: 1234, findings: 12 },
+        { analyzer: 'sqaa', runs: 12, findings: 1_234_567 },
+        { analyzer: 'sca-scanner-cli', runs: 1, findings: 1000 },
+      ]),
+      ENTITLED,
+    );
+    const rows = lines.slice(2);
+    expect(rows).toEqual([
+      'Secrets        1,234 scans    →        12 unique secrets detected',
+      'Vortex            12 analyses → 1,234,567 issues found',
+      'Dependencies       1 scan     →     1,000 newly introduced risks',
+    ]);
+    expect(new Set(rows.map((row) => row.indexOf('→'))).size).toBe(1);
+    const findingsEnds = rows.map((row) => /→ +[\d,]+/.exec(row)?.[0].length);
+    expect(new Set(findingsEnds).size).toBe(1);
+  });
+
+  it('pluralizes on the raw count, singular at 1 and plural at 1,000', () => {
+    const lines = noteLines(
+      summaryWith([{ analyzer: 'sonar-secrets', runs: 1, findings: 1000 }]),
+      ENTITLED,
+    );
+    expect(lines[2]).toContain('1 scan ');
+    expect(lines[2]).toContain('1,000 unique secrets detected');
+    const singular = noteLines(
+      summaryWith([{ analyzer: 'sonar-secrets', runs: 1000, findings: 1 }]),
+      ENTITLED,
+    );
+    expect(singular[2]).toContain('1,000 scans');
+    expect(singular[2]).toContain('1 unique secret detected');
+  });
+
   it('replaces unavailable analyzers with a placeholder and a Vortex link', () => {
     const lines = noteLines(summaryWith([]), { vortex: 'not_entitled', sca: 'not_enabled' });
     expect(lines.slice(2, 5)).toEqual([
@@ -103,7 +138,7 @@ describe('stats summary box', () => {
     expect(link?.length).toBeLessThanOrEqual(NOTE_MAX_LINE_AT_80_COLUMNS);
   });
 
-  it('keeps rows aligned and unformatted when counts grow to four and six digits', () => {
+  it('keeps rows aligned when counts grow to four and six digits', () => {
     const lines = noteLines(
       summaryWith([
         { analyzer: 'sonar-secrets', runs: 1234, findings: 7 },
@@ -113,9 +148,9 @@ describe('stats summary box', () => {
       ENTITLED,
     );
     expect(lines.slice(2)).toEqual([
-      'Secrets        1234 scans    →      7 unique secrets detected',
-      'Vortex           12 analyses → 123456 issues found',
-      'Dependencies      5 scans    →   1000 newly introduced risks',
+      'Secrets        1,234 scans    →       7 unique secrets detected',
+      'Vortex            12 analyses → 123,456 issues found',
+      'Dependencies       5 scans    →   1,000 newly introduced risks',
     ]);
   });
 
