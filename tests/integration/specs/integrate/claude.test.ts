@@ -1507,6 +1507,8 @@ ${result.stderr}`;
         [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=proj'].join('\n'),
       );
 
+      // Start without a SonarQube plugin so declining its install leaves nothing selected.
+      harness.userHome.writeFile('.fake-agent-plugin-claude-missing', '');
       const session = harness.runInteractive('integrate claude');
       await chooseCustomize(session);
       await session.decline('Install secrets detection?');

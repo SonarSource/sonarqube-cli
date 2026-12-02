@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { AgentPluginsBundle } from '@/core/host/install/agent-plugins.ts';
 import type { SpawnResult } from '@/core/process/process.ts';
 
 export const PLUGIN_REPOSITORY = 'SonarSource/sonarqube-agent-plugins';
@@ -25,7 +26,23 @@ export const CHECK_TIMEOUT_MS = 10_000;
 export type PluginStatus = 'installed' | 'missing' | 'unknown';
 export type RunAgentCommand = (args: string[], timeout: number) => Promise<SpawnResult>;
 
+/** Installation from the CLI's pinned, signed plugin bundle instead of a public source. */
+export interface BundleInstaller {
+  /**
+   * Release version (MAJOR.MINOR.PATCH) of the CLI's copy in the plugin list, or undefined when
+   * the listed SonarQube plugin came from another source.
+   */
+  ownedVersion: (output: string) => string | undefined;
+  install: (bundle: AgentPluginsBundle, run: RunAgentCommand) => Promise<string[][]>;
+  /** Commands that make the agent pick up a newer staged bundle; empty when it reads the folder in place. */
+  refresh: (bundle: AgentPluginsBundle) => string[][];
+  /** Commands run after uninstalling the CLI's copy, such as unregistering its marketplace. */
+  cleanupAfterRemoval: (output: string) => string[][];
+}
+
 export interface PluginInstaller {
+  /** Present for agents that install the CLI's pinned bundle. `install` stays the manual fallback. */
+  bundle?: BundleInstaller;
   command: string;
   list: string[];
   install: string[][];
@@ -79,4 +96,31 @@ export function singlePluginEntry(
     return typeof value === 'string' && value.split('@')[0] === 'sonarqube';
   });
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+const RELEASE_VERSION = /^\d+\.\d+\.\d+$/;
+
+/** Version of the JSON list entry whose `key` equals `value`, or undefined when absent. */
+export function ownedEntryVersion(
+  output: string,
+  key: string,
+  value: string,
+  nested = false,
+): string | undefined {
+  const parsed: unknown = JSON.parse(output);
+  const entries: unknown =
+    nested && parsed && typeof parsed === 'object' && 'installed' in parsed
+      ? parsed.installed
+      : parsed;
+  if (!Array.isArray(entries)) return undefined;
+  const entry: unknown = entries.find(
+    (candidate: unknown) =>
+      candidate &&
+      typeof candidate === 'object' &&
+      (candidate as Record<string, unknown>)[key] === value,
+  );
+  if (!entry || typeof entry !== 'object' || !('version' in entry)) return undefined;
+  return typeof entry.version === 'string' && RELEASE_VERSION.test(entry.version)
+    ? entry.version
+    : undefined;
 }

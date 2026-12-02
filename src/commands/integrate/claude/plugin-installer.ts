@@ -18,8 +18,19 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { jsonPluginStatus, type PluginInstaller } from '../_common/agent-plugin-types.ts';
+import {
+  AGENT_PLUGIN_NAME,
+  AGENT_PLUGINS_MARKETPLACE_NAME,
+} from '@/core/host/install/agent-plugins.ts';
+
+import {
+  jsonPluginStatus,
+  ownedEntryVersion,
+  type PluginInstaller,
+} from '../_common/agent-plugin-types.ts';
 import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
+
+const OWNED_PLUGIN_ID = `${AGENT_PLUGIN_NAME}@${AGENT_PLUGINS_MARKETPLACE_NAME}`;
 
 export const claudePluginInstaller: PluginInstaller = {
   removalArgs: (output) => {
@@ -36,4 +47,22 @@ export const claudePluginInstaller: PluginInstaller = {
   list: ['plugin', 'list', '--json'],
   install: [['plugin', 'install', 'sonarqube@claude-plugins-official', '--scope', 'user']],
   status: (output) => jsonPluginStatus(output, 'id', true),
+  bundle: {
+    ownedVersion: (output) => ownedEntryVersion(output, 'id', OWNED_PLUGIN_ID),
+    // Re-adding an already registered marketplace succeeds, so registration needs no check.
+    install: (bundle) =>
+      Promise.resolve([
+        ['plugin', 'marketplace', 'add', bundle.marketplaceRoot],
+        ['plugin', 'install', OWNED_PLUGIN_ID, '--scope', 'user'],
+      ]),
+    // Claude caches plugins per version; it re-reads the local marketplace before updating.
+    refresh: () => [
+      ['plugin', 'marketplace', 'update', AGENT_PLUGINS_MARKETPLACE_NAME],
+      ['plugin', 'update', OWNED_PLUGIN_ID, '--scope', 'user'],
+    ],
+    cleanupAfterRemoval: (output) =>
+      ownedEntryVersion(output, 'id', OWNED_PLUGIN_ID) === undefined
+        ? []
+        : [['plugin', 'marketplace', 'remove', AGENT_PLUGINS_MARKETPLACE_NAME]],
+  },
 };

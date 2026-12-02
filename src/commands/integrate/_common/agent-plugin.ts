@@ -20,7 +20,12 @@
 
 import { homedir } from 'node:os';
 
-import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { CliError, CommandFailedError } from '@/core/commands/command-error.ts';
+import {
+  type AgentPluginsBundle,
+  type AgentPluginsBundleOptions,
+  ensureAgentPluginsBundle,
+} from '@/core/host/install/agent-plugins.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
 import type { Console } from '@/core/ui/console.ts';
 
@@ -31,7 +36,12 @@ import { copilotPluginInstaller } from '../copilot/plugin-installer.ts';
 import { devinPluginInstaller } from '../devin/plugin-installer.ts';
 import { openCodePluginInstaller } from '../opencode/plugin-installer.ts';
 import { piPluginInstaller } from '../pi/plugin-installer.ts';
-import { CHECK_TIMEOUT_MS, type PluginInstaller } from './agent-plugin-types.ts';
+import {
+  type BundleInstaller,
+  CHECK_TIMEOUT_MS,
+  type PluginInstaller,
+  type RunAgentCommand,
+} from './agent-plugin-types.ts';
 
 const INSTALL_TIMEOUT_MS = 60_000;
 const OPENCODE_REMOVAL_CHECK_ATTEMPTS = 6;
@@ -57,7 +67,7 @@ export function agentPluginManualInstructions(integrationId: string): string[] {
     : [];
 }
 
-type RemovalTarget = { command: string; args: string[] };
+type RemovalTarget = { command: string; args: string[]; cleanup: string[][] };
 type RemovalInspection = RemovalTarget | null | string | undefined;
 
 function removalTarget(integrationId: string, output: string): RemovalInspection {
@@ -69,7 +79,13 @@ function removalTarget(integrationId: string, output: string): RemovalInspection
   const args = installer.removalArgs(output);
   if (!args)
     return 'SonarQube plugin is installed but could not be identified for removal; it has been left unchanged.';
-  return Array.isArray(args) ? { command: installer.command, args } : args.reason;
+  return Array.isArray(args)
+    ? {
+        command: installer.command,
+        args,
+        cleanup: installer.bundle?.cleanupAfterRemoval(output) ?? [],
+      }
+    : args.reason;
 }
 
 async function inspectRemoval(
@@ -147,6 +163,21 @@ export async function inspectAgentPlugin(
           { remediationHint: `Run \`${target.command} ${args}\` to see the agent's error.` },
         );
       }
+      for (const cleanupArgs of target.cleanup) {
+        const cleanup = await spawnProcessWithTimeout(
+          target.command,
+          cleanupArgs,
+          { cwd: homedir(), stdin: 'ignore', killProcessTree: true, env: { NO_COLOR: '1' } },
+          INSTALL_TIMEOUT_MS,
+          'Plugin removal timed out',
+        );
+        if (cleanup.exitCode !== 0) {
+          throw new CommandFailedError(
+            `Removed the SonarQube plugin, but ${target.command} could not unregister its marketplace.`,
+            { remediationHint: `Run \`${target.command} ${cleanupArgs.join(' ')}\`.` },
+          );
+        }
+      }
       const verified = await verifyRemoval(integrationId, targetRoot, target);
       if (verified !== null)
         throw new CommandFailedError(
@@ -182,11 +213,20 @@ async function verifyRemoval(
   return verified;
 }
 
-/** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */
+export interface EnsureAgentPluginDeps {
+  run?: RunAgentCommand;
+  ensureBundle?: (options: AgentPluginsBundleOptions) => Promise<AgentPluginsBundle>;
+}
+
+/**
+ * Install the SonarQube plugin, from the CLI's pinned bundle where the agent supports it. A copy
+ * the user installed from another source is left to the agent.
+ */
 export async function ensureAgentPlugin(
   integrationId: string,
   installRoot: string,
   console: Console,
+  deps: EnsureAgentPluginDeps = {},
 ): Promise<boolean | string> {
   if (integrationId === 'cursor') {
     console.note(agentPluginManualInstructions(integrationId), 'Plugin setup remaining');
@@ -194,7 +234,7 @@ export async function ensureAgentPlugin(
   }
   const installer = INSTALLERS[integrationId];
   if (!installer) return false;
-  const run = (args: string[], timeout: number) =>
+  const spawnAgent = (args: string[], timeout: number) =>
     spawnProcessWithTimeout(
       installer.command,
       args,
@@ -210,6 +250,7 @@ export async function ensureAgentPlugin(
       timeout,
       `"${installer.command} ${args.join(' ')}" timed out after ${timeout / 1000}s.`,
     );
+  const run = deps.run ?? spawnAgent;
   let failureReason = '';
   const warn = (reason: string): void => {
     failureReason = reason;
@@ -224,13 +265,25 @@ export async function ensureAgentPlugin(
       return failureReason;
     }
     const status = installer.status(listed.stdout);
-    if (status === 'installed') {
-      console.text('     SonarQube plugin already installed');
-      return true;
-    }
     if (status === 'unknown') {
       warn(`Could not recognize the plugin list from ${installer.command}.`);
       return failureReason;
+    }
+    if (installer.bundle) {
+      const outcome = await ensureFromBundle(
+        installer,
+        installer.bundle,
+        status === 'installed' ? listed.stdout : undefined,
+        run,
+        console,
+        deps.ensureBundle ?? ensureAgentPluginsBundle,
+      );
+      if (outcome !== true) warn(outcome);
+      return outcome === true ? true : failureReason;
+    }
+    if (status === 'installed') {
+      console.text('     SonarQube plugin already installed');
+      return true;
     }
     const commands = installer.resolveInstallCommands
       ? await installer.resolveInstallCommands(run)
@@ -260,6 +313,58 @@ export async function ensureAgentPlugin(
     reportPluginError(error, installer.command, warn);
     return failureReason;
   }
+}
+
+/** Returns true on success, otherwise the failure reason. */
+async function ensureFromBundle(
+  installer: PluginInstaller,
+  bundleInstaller: BundleInstaller,
+  installedList: string | undefined,
+  run: RunAgentCommand,
+  console: Console,
+  ensureBundle: (options: AgentPluginsBundleOptions) => Promise<AgentPluginsBundle>,
+): Promise<true | string> {
+  const owned =
+    installedList === undefined ? undefined : bundleInstaller.ownedVersion(installedList);
+  if (installedList !== undefined && owned === undefined) {
+    console.text(
+      `     SonarQube plugin already installed from another source; ${installer.command} keeps it updated`,
+    );
+    return true;
+  }
+  let bundle: AgentPluginsBundle;
+  try {
+    bundle = await ensureBundle({ console });
+  } catch (error) {
+    return error instanceof CliError ? error.message : 'Could not prepare the SonarQube plugin.';
+  }
+  if (owned === bundle.releaseVersion) {
+    console.text('     SonarQube plugin already installed');
+    return true;
+  }
+  const commands =
+    owned === undefined
+      ? await bundleInstaller.install(bundle, run)
+      : bundleInstaller.refresh(bundle);
+  for (const args of commands) {
+    const result = await run(args, INSTALL_TIMEOUT_MS);
+    if (result.exitCode !== 0) {
+      return `${installer.command} could not ${owned === undefined ? 'install' : 'update'} the plugin. Run \`${installer.command} ${args.join(' ')}\` to see the agent's error.`;
+    }
+  }
+  const verified = await (installer.listPlugins?.(run) ?? run(installer.list, CHECK_TIMEOUT_MS));
+  if (
+    verified.exitCode !== 0 ||
+    bundleInstaller.ownedVersion(verified.stdout) !== bundle.releaseVersion
+  ) {
+    return 'Installation could not be verified; the installer may require confirmation.';
+  }
+  console.text(
+    owned === undefined
+      ? '     SonarQube plugin installed. Restart your agent session to load its skills.'
+      : `     SonarQube plugin updated to ${bundle.releaseVersion}. Restart your agent session to load it.`,
+  );
+  return true;
 }
 
 function reportPluginError(error: unknown, command: string, warn: (reason: string) => void): void {

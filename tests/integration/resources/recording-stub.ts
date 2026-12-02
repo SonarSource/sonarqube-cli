@@ -42,7 +42,11 @@ if (config.agent) {
     process.env.HOME ?? process.env.USERPROFILE ?? '.',
     `.fake-agent-plugin-${config.agent}`,
   );
-  const installed = existsSync(marker);
+  // Agents that install the CLI's pinned bundle start with a marketplace copy, which the CLI leaves
+  // alone, so specs unrelated to plugins do not depend on a pinned bundle.
+  const startsInstalled =
+    ['claude', 'codex', 'copilot'].includes(config.agent) && !existsSync(`${marker}-missing`);
+  const installed = startsInstalled || existsSync(marker);
   if (config.agent === 'opencode' && args[0] === '--version') process.exit(1);
   if (config.agent === 'codex' && args.join(' ') === 'plugin marketplace list --json') {
     process.stdout.write('{"marketplaces":[]}');

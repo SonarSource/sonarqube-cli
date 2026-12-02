@@ -18,11 +18,16 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import {
+  AGENT_PLUGIN_NAME,
+  AGENT_PLUGINS_MARKETPLACE_NAME,
+} from '@/core/host/install/agent-plugins.ts';
 import type { SpawnResult } from '@/core/process/process.ts';
 
 import {
   CHECK_TIMEOUT_MS,
   jsonPluginStatus,
+  ownedEntryVersion,
   PLUGIN_REPOSITORY,
   type PluginInstaller,
   type PluginStatus,
@@ -32,6 +37,9 @@ import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
 
 // Codex can wait up to 60 seconds for its remote installed-plugin catalog.
 const CODEX_REMOTE_CHECK_TIMEOUT_MS = 75_000;
+const OWNED_PLUGIN_ID = `${AGENT_PLUGIN_NAME}@${AGENT_PLUGINS_MARKETPLACE_NAME}`;
+// The CLI's own marketplace is checked first; listing an unregistered one returns no plugins.
+const LOCAL_MARKETPLACES = [AGENT_PLUGINS_MARKETPLACE_NAME, 'sonar'];
 function codexStatus(output: string): PluginStatus {
   const parsed: unknown = JSON.parse(output);
   if (!parsed || typeof parsed !== 'object' || !('installed' in parsed)) return 'unknown';
@@ -41,8 +49,10 @@ async function listAgentPlugins(
   installer: PluginInstaller,
   run: RunAgentCommand,
 ): Promise<SpawnResult> {
-  const local = await run([...installer.list, '--marketplace', 'sonar'], CHECK_TIMEOUT_MS);
-  if (local.exitCode === 0 && installedPluginListed(installer, local.stdout)) return local;
+  for (const marketplace of LOCAL_MARKETPLACES) {
+    const local = await run([...installer.list, '--marketplace', marketplace], CHECK_TIMEOUT_MS);
+    if (local.exitCode === 0 && installedPluginListed(installer, local.stdout)) return local;
+  }
   const listed = await run(
     [...installer.list, '--marketplace', 'openai-curated-remote'],
     CODEX_REMOTE_CHECK_TIMEOUT_MS,
@@ -62,7 +72,7 @@ async function listPluginsForRemoval(
   interactive: boolean,
 ): Promise<SpawnResult> {
   const installed: unknown[] = [];
-  for (const marketplace of ['sonar', 'openai-curated-remote']) {
+  for (const marketplace of [...LOCAL_MARKETPLACES, 'openai-curated-remote']) {
     const result = await run(
       [...installer.list, '--marketplace', marketplace],
       interactive
@@ -110,26 +120,6 @@ function installedPluginListed(installer: PluginInstaller, output: string): bool
   }
 }
 
-async function resolveInstallCommands(
-  installer: PluginInstaller,
-  run: RunAgentCommand,
-): Promise<string[][] | undefined> {
-  const result = await run(['plugin', 'marketplace', 'list', '--json'], CHECK_TIMEOUT_MS);
-  const catalog: unknown = result.exitCode === 0 ? JSON.parse(result.stdout) : null;
-  if (
-    !catalog ||
-    typeof catalog !== 'object' ||
-    !('marketplaces' in catalog) ||
-    !Array.isArray(catalog.marketplaces)
-  )
-    return undefined;
-  const registered = catalog.marketplaces.some(
-    (entry: unknown) =>
-      entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
-  );
-  return registered ? installer.install.slice(1) : installer.install;
-}
-
 const installer: PluginInstaller = {
   removalArgs: (output) => {
     const entry = singlePluginEntry(output, 'pluginId', true);
@@ -157,6 +147,20 @@ const installer: PluginInstaller = {
   status: codexStatus,
   listPlugins: (run) => listAgentPlugins(installer, run),
   listPluginsForRemoval: (run, interactive) => listPluginsForRemoval(installer, run, interactive),
-  resolveInstallCommands: (run) => resolveInstallCommands(installer, run),
+  bundle: {
+    ownedVersion: (output) => ownedEntryVersion(output, 'pluginId', OWNED_PLUGIN_ID, true),
+    // Re-adding an already registered marketplace succeeds, so registration needs no check.
+    install: (bundle) =>
+      Promise.resolve([
+        ['plugin', 'marketplace', 'add', bundle.marketplaceRoot],
+        ['plugin', 'add', OWNED_PLUGIN_ID],
+      ]),
+    // Adding the plugin again copies the staged version into Codex's cache.
+    refresh: () => [['plugin', 'add', OWNED_PLUGIN_ID]],
+    cleanupAfterRemoval: (output) =>
+      ownedEntryVersion(output, 'pluginId', OWNED_PLUGIN_ID, true) === undefined
+        ? []
+        : [['plugin', 'marketplace', 'remove', AGENT_PLUGINS_MARKETPLACE_NAME]],
+  },
 };
 export const codexPluginInstaller = installer;
