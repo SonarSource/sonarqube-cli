@@ -23,6 +23,10 @@ import type { DevOpsPlatform } from '@/core/devops/token.ts';
 
 interface OnboardingTelemetryPayload {
   platform: DevOpsPlatform;
+  workflow_mode: 'generated' | 'template' | null;
+  trigger_mode: 'main' | 'pr' | 'mr' | 'both' | 'template' | null;
+  // Unknown until repository discovery and filtering complete.
+  selected_count: number | null;
   // Count only successful creation responses; recovered requests have uncertain attribution.
   created_count: number;
   // Repository failures; command-level failures remain in CliCommandExecuted.
@@ -33,9 +37,24 @@ export class OnboardingTelemetry extends TelemetryFact<OnboardingTelemetryPayloa
   constructor(platform: DevOpsPlatform) {
     super('CliCiOnboarding', {
       platform,
+      workflow_mode: null,
+      trigger_mode: null,
+      selected_count: null,
       created_count: 0,
       failed_count: 0,
     });
+  }
+
+  setWorkflowOptions(options: {
+    template: boolean;
+    triggerOn?: 'main' | 'pr' | 'mr' | 'both';
+  }): void {
+    this.payload.workflow_mode = options.template ? 'template' : 'generated';
+    this.payload.trigger_mode = options.template ? 'template' : (options.triggerOn ?? 'both');
+  }
+
+  setSelectedCount(count: number): void {
+    this.payload.selected_count = count;
   }
 
   addCreated(): void {

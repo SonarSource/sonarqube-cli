@@ -147,6 +147,10 @@ describe('GitHub bulk CI onboarding', () => {
         let telemetry: OnboardingTelemetry | null = null;
         if (!options.dryRun) {
           telemetry = new OnboardingTelemetry('GitHub');
+          telemetry.setWorkflowOptions({
+            template: options.workflowTemplate !== undefined,
+            triggerOn: options.triggerOn,
+          });
           telemetryEvents.push(telemetry);
         }
         return onboardCiGithub(connection, client, options, console, workflowTemplate, telemetry);
@@ -219,6 +223,9 @@ describe('GitHub bulk CI onboarding', () => {
     expect(error).toMatchObject({ message: '1 repositories failed to process.' });
     expect(telemetryEvents[0].payload).toEqual({
       platform: 'GitHub',
+      workflow_mode: 'generated',
+      trigger_mode: 'both',
+      selected_count: 3,
       created_count: 1,
       failed_count: 1,
     });
@@ -269,7 +276,11 @@ describe('GitHub bulk CI onboarding', () => {
   });
 
   it('selects repositories by short or full name, ignoring duplicates and comments', async () => {
-    const { run, github } = await setup([{ name: 'first' }, { name: 'second' }, { name: 'third' }]);
+    const { run, github, telemetryEvents } = await setup([
+      { name: 'first' },
+      { name: 'second' },
+      { name: 'third' },
+    ]);
     harness.cwd.writeFile(
       'repos.txt',
       `# Selected repositories\nfirst\n${ORG}/second\nfirst\nunknown\n`,
@@ -278,6 +289,7 @@ describe('GitHub bulk CI onboarding', () => {
 
     await run({ ...OPTIONS, reposFile: path });
 
+    expect(telemetryEvents[0].payload.selected_count).toBe(2);
     expect(
       github
         .getRecordedRequests()
@@ -297,11 +309,17 @@ describe('GitHub bulk CI onboarding', () => {
     expect(telemetryEvents.map(({ payload }) => payload)).toEqual([
       {
         platform: 'GitHub',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 1,
         failed_count: 0,
       },
       {
         platform: 'GitHub',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 0,
         failed_count: 0,
       },
@@ -338,6 +356,9 @@ describe('GitHub bulk CI onboarding', () => {
       await run();
       expect(telemetryEvents[0].payload).toEqual({
         platform: 'GitHub',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 0,
         failed_count: 0,
       });
@@ -356,7 +377,12 @@ describe('GitHub bulk CI onboarding', () => {
     harness.cwd.writeFile('workflow.yml', 'changed after validation');
 
     await run(options, workflowTemplate);
-    expect(telemetryEvents[0].payload.created_count).toBe(1);
+    expect(telemetryEvents[0].payload).toMatchObject({
+      workflow_mode: 'template',
+      trigger_mode: 'template',
+      selected_count: 1,
+      created_count: 1,
+    });
 
     expect(await client.getFileContent(`${ORG}/sample`, WORKFLOW_PATH, CI_BRANCH)).toBe(
       TEMPLATE.replaceAll('{{SONAR_PROJECT_KEY}}', 'sample-key'),
@@ -364,11 +390,12 @@ describe('GitHub bulk CI onboarding', () => {
   });
 
   it('writes an empty report when no repositories are selected', async () => {
-    const { run, github } = await setup();
+    const { run, github, telemetryEvents } = await setup();
     harness.cwd.writeFile('repos.txt', '# Nothing selected\n');
 
     await run({ ...OPTIONS, reposFile: harness.cwd.file('repos.txt').path });
 
+    expect(telemetryEvents[0].payload.selected_count).toBe(0);
     expect(harness.cwd.file('sonar-onboard-ci-report.json').asJson()).toEqual({
       opened: [],
       skipped: [],
@@ -392,37 +419,52 @@ describe('GitHub bulk CI onboarding', () => {
     ).toBe(true);
   });
 
-  it('requires Provision Projects before prompting for a GitHub token', async () => {
-    const server = await harness
-      .newFakeServer()
-      .withAuthToken('server-token')
-      .withProvisionProjectsPermission(false)
-      .start();
-    harness.withAuth(server.baseUrl(), 'server-token');
+  it.each([
+    ['', 'generated', 'both'],
+    ['--trigger-on main', 'generated', 'main'],
+    ['--trigger-on pr', 'generated', 'pr'],
+    ['--workflow-template workflow.yml', 'template', 'template'],
+  ])(
+    'requires Provision Projects before prompting for a GitHub token (%s)',
+    async (flags, workflowMode, triggerMode) => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken('server-token')
+        .withProvisionProjectsPermission(false)
+        .start();
+      harness.withAuth(server.baseUrl(), 'server-token');
+      harness.cwd.writeFile('workflow.yml', TEMPLATE);
 
-    harness.state().withTelemetryEnabled();
-    const result = await harness.run(`admin onboard-ci github --org ${ORG}`, {
-      extraEnv: { GITHUB_TOKEN: '', SONARQUBE_CLI_MOCK_TTY: '1' },
-    });
+      harness.state().withTelemetryEnabled();
+      const result = await harness.run(`admin onboard-ci github --org ${ORG} ${flags}`, {
+        extraEnv: { GITHUB_TOKEN: '', SONARQUBE_CLI_MOCK_TTY: '1' },
+      });
 
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('Provision Projects');
-    const events = readTelemetryEvents(harness.sonarUserHome.path, 'Analytics.Cli.CliCiOnboarding');
-    expect(events).toHaveLength(1);
-    expect(events[0].event_payload).toMatchObject({
-      platform: 'GitHub',
-      created_count: 0,
-      failed_count: 0,
-    });
-    await harness.run(`admin onboard-ci github --org ${ORG} --dry-run`);
-    expect(
-      readTelemetryEvents(harness.sonarUserHome.path, 'Analytics.Cli.CliCiOnboarding'),
-    ).toHaveLength(1);
-    expect(result.stdout).not.toContain('GitHub personal access token');
-    expect(
-      server.getRecordedRequests().some((request) => request.path.includes('dop-translation')),
-    ).toBe(false);
-  });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain('Provision Projects');
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].event_payload).toMatchObject({
+        platform: 'GitHub',
+        workflow_mode: workflowMode,
+        trigger_mode: triggerMode,
+        selected_count: null,
+        created_count: 0,
+        failed_count: 0,
+      });
+      await harness.run(`admin onboard-ci github --org ${ORG} ${flags} --dry-run`);
+      expect(
+        readTelemetryEvents(harness.sonarUserHome.path, 'Analytics.Cli.CliCiOnboarding'),
+      ).toHaveLength(1);
+      expect(result.stdout).not.toContain('GitHub personal access token');
+      expect(
+        server.getRecordedRequests().some((request) => request.path.includes('dop-translation')),
+      ).toBe(false);
+    },
+  );
 
   it('does not queue onboarding telemetry when telemetry is disabled', async () => {
     const { server } = await setup();
