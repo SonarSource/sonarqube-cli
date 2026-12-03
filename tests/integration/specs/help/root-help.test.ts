@@ -57,7 +57,7 @@ function getExpectedRootHelp(): string {
     '  GUIDE',
     '    context [action] [args...]   Give agents codebase context [Vortex]',
     "    architecture|arch <command>  Read and set a project's architecture",
-    '      current, intended, install-skill',
+    '      current, intended',
     '',
     '  VERIFY',
     '    analyze                      Run secrets scan and Vortex analysis',

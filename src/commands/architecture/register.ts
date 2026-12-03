@@ -18,11 +18,17 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 import { InvalidArgumentError } from 'commander';
 
 import { parseInteger } from '@/core/commands/params.ts';
 import { type SonarCommand, SonarOption, Stage } from '@/core/commands/sonar-command.ts';
+import { removeTextSnippet } from '@/core/framework/resources/text-snippet.ts';
+import { findGitRoot } from '@/core/host/git/discover.ts';
 
+import { sonarBeginMarker, sonarEndMarker } from '../integrate/_common/instructions-templates.ts';
 import { ECOSYSTEMS } from './_common/architecture-api.ts';
 import { type CurrentReadOptions, parseDependencyPageNumber } from './_common/dependency-query.ts';
 import {
@@ -41,9 +47,9 @@ import {
 } from './directives/get/index.ts';
 import { setProjectDirectives } from './directives/set/index.ts';
 import { type FindingsReadOptions, getFindings } from './findings/get/index.ts';
-import { installSkill, type InstallSkillOptions } from './install-skill.ts';
 import { getIntended } from './intended/get/index.ts';
 import { type SetFileOptions, setIntended } from './intended/set/index.ts';
+import { warnLegacyArchitectureSkills } from './legacy-skill.ts';
 
 function singleValue(option: SonarOption): SonarOption {
   const parseValue = option.parseArg;
@@ -188,9 +194,40 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
 
   architecture
     .command('install-skill')
-    .stage(Stage.Beta())
-    .description('Install the architecture skill for Claude Code and Cursor in this repository')
-    .option('--global', 'Install in the home directory instead of the repository')
-    .option('--force', 'Replace a SKILL.md that was not written by this command')
-    .authenticatedAction((ctx, options: InstallSkillOptions) => installSkill(options, ctx));
+    .rootHelp({ hidden: true })
+    .stage(Stage.Deprecated({ sinceVersion: '1.14.0', replacement: 'sonar integrate <agent>' }))
+    .description('Show how to get the architecture skill from the SonarQube plugin')
+    .addOption(new SonarOption('--global').hideHelp())
+    .addOption(new SonarOption('--force').hideHelp())
+    .anonymousAction(async (ctx, { global }: { global?: boolean }) => {
+      ctx.console.print(
+        'The sonar-architecture skill is now part of the SonarQube plugin. ' +
+          'Install or update the plugin in your agent. ' +
+          'Run sonar integrate <agent> to set up the integration. ' +
+          'See https://github.com/SonarSource/sonarqube-agent-plugins#readme.',
+      );
+      const legacySkillRoots = [homedir()];
+      if (!global) {
+        const cwd = process.cwd();
+        const { gitRoot, isGit } = findGitRoot(cwd);
+        const root = isGit ? gitRoot : cwd;
+        legacySkillRoots.push(root);
+        const marker = 'sonarqube-architecture-coding';
+        await Promise.all(
+          ['CLAUDE.md', 'AGENTS.md'].map((file) =>
+            removeTextSnippet(
+              join(root, file),
+              sonarBeginMarker(marker),
+              sonarEndMarker(marker),
+            ).catch((error: unknown) => {
+              const reason = error instanceof Error ? error.message : String(error);
+              ctx.console.warn(
+                `Could not clean up legacy architecture instructions in '${file}': ${reason}. Remove the '${marker}' block manually if present.`,
+              );
+            }),
+          ),
+        );
+      }
+      await warnLegacyArchitectureSkills(ctx.console, legacySkillRoots);
+    });
 }
