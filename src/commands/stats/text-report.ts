@@ -48,7 +48,7 @@ import {
 } from './view-model.ts';
 
 export interface StatsTextOptions {
-  /** Show the full view: every ranked rule and no hint for the full view. */
+  /** Show the full view: every ranked rule and the scanner, command and trigger sections, without the hint for the full view. */
   full?: boolean;
 }
 
@@ -78,13 +78,13 @@ export function renderTextSummary(
   if (full && agents) {
     printRunsBySourceSection(agents, console);
   }
-  if (analyzers) {
+  if (full && analyzers) {
     printAnalyzerBreakdownSection(analyzers, console);
   }
-  if (callerCommands) {
+  if (full && callerCommands) {
     printCallerCommandSection(callerCommands, console);
   }
-  if (triggers) {
+  if (full && triggers) {
     printTriggerLine(triggers, console);
   }
   printNextStepHints(console, full);
