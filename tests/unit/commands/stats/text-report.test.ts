@@ -420,6 +420,34 @@ describe('stats optional sections', () => {
       expect(printedText(withData)).toContain(heading);
     }
   });
+
+  it('groups digits and right-aligns the counts of the scanner and command rows', () => {
+    const text = printedText(
+      {
+        analyzers: [
+          { analyzer: 'sqaa', runs: 12_501, findings: 0 },
+          { analyzer: 'sonar-secrets', runs: 1234, findings: 0 },
+          { analyzer: 'sca-scanner-cli', runs: 2, findings: 0 },
+        ],
+        callerCommandBreakdown: [
+          { command: 'analyze', runs: 12_345 },
+          { command: 'hook', runs: 6 },
+        ],
+      },
+      true,
+    );
+
+    expect(text).toMatch(/^ {4}vortex analysis +12,501$/m);
+    expect(text).toMatch(/^ {4}secrets +1,234$/m);
+    expect(text).toMatch(/^ {4}dependency risks +2$/m);
+    expect(text).toMatch(/^ {4}analyze +12,345$/m);
+    expect(text).toMatch(/^ {4}hook +6$/m);
+    const countEnds = [
+      ...text.matchAll(/^ {4}(?:vortex analysis|secrets|dependency risks|analyze|hook) .*$/gm),
+    ];
+    expect(new Set(countEnds.slice(0, 3).map((m) => m[0].length)).size).toBe(1);
+    expect(new Set(countEnds.slice(3).map((m) => m[0].length)).size).toBe(1);
+  });
 });
 
 describe('stats runs by source section', () => {

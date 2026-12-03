@@ -306,7 +306,7 @@ function printRunsSection(
   console: Console,
 ): void {
   const [labelWidth] = columnFormatting([[...rows.map((row) => row.label)]]);
-  const [runsWidth] = columnFormatting([[...rows.map((row) => String(row.runs))]]);
+  const [runsWidth] = columnFormatting([[...rows.map((row) => formatCount(row.runs))]]);
   const naturalRowEndColumn = 4 + labelWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
   const { headingLine, rowGap } = computeAlignedTotalsLayout(
     heading,
@@ -318,7 +318,7 @@ function printRunsSection(
   console.print(headingLine);
   for (const row of rows) {
     console.print(
-      `    ${row.label.padEnd(labelWidth)}${rowGap}${String(row.runs).padStart(runsWidth)}`,
+      `    ${row.label.padEnd(labelWidth)}${rowGap}${formatCount(row.runs).padStart(runsWidth)}`,
     );
   }
 }
