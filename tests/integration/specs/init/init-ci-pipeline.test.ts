@@ -41,8 +41,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
   let harness: TestHarness;
 
   beforeEach(async () => {
-    // Local transports only: a test must never ask a real remote for its default branch.
-    harness = (await TestHarness.create()).withExtraEnv({ GIT_ALLOW_PROTOCOL: 'file' });
+    harness = await TestHarness.create();
     initGitRepo(harness.cwd.path);
     git(['symbolic-ref', 'HEAD', 'refs/heads/main'], harness.cwd.path);
   });

@@ -80,7 +80,8 @@ async function queryRemoteDefaultBranch(repoRoot: string): Promise<string | unde
     const result = await spawnProcessWithTimeout(
       'git',
       ['ls-remote', '--symref', 'origin', 'HEAD'],
-      { cwd: repoRoot, env: NON_INTERACTIVE_GIT_ENV },
+      // git hands the transfer to a helper process, which would otherwise outlive the timeout.
+      { cwd: repoRoot, env: NON_INTERACTIVE_GIT_ENV, killProcessTree: true },
       LS_REMOTE_TIMEOUT_MS,
       'git ls-remote timed out',
     );
