@@ -1,11 +1,16 @@
 import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { renderHomePage } from './home-page.ts';
 import { readJson } from './read-json.ts';
 import { renderRunPage, renderTrialPage } from './run-page.ts';
 
 const SCHEMA_VERSION = 2;
+const EVOLUTION_TEMPLATE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  'evolution-page-template.html',
+);
 const MAX_RECENT_RUNS = 10;
 const SAFE_ID = /^[\w.-]+$/;
 const REDACTED = '[redacted]';
@@ -175,6 +180,7 @@ function build(publishedDir: string, newRunDir: string, outDir: string): void {
   }
   writeFileSync(join(outDir, 'run.html'), renderRunPage());
   writeFileSync(join(outDir, 'trial.html'), renderTrialPage());
+  cpSync(EVOLUTION_TEMPLATE, join(outDir, 'evolution.html'));
   writeFileSync(join(outDir, 'index.json'), JSON.stringify(index));
   writeFileSync(join(outDir, 'index.html'), renderPage(outDir, index));
 }
