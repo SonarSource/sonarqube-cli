@@ -432,14 +432,14 @@ describe('global-integrations migration', () => {
   );
 
   it(
-    'does not migrate during sonar update --status',
+    'does not migrate during sonar update status',
     async () => {
-      // --status only reports a version; it must not rewrite integrations.
+      // The `update status` subcommand only reports a version; it must not rewrite integrations.
       await harness.newFakeBinariesServer().withStableVersion(CURRENT_CLI_VERSION).start();
       await authenticateAgainstFakeServer();
       seedProjectScopedInstall(claudeIntegration);
 
-      const result = await harness.run('update --status');
+      const result = await harness.run('update status');
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).not.toContain('Removing your project-level agent integrations');
@@ -449,14 +449,15 @@ describe('global-integrations migration', () => {
   );
 
   it(
-    'does not migrate during sonar update status',
+    'does not migrate during sonar self-update --status',
     async () => {
-      // The `update status` subcommand only reports a version; it must not rewrite integrations.
+      // The hidden `self-update` alias takes a --status flag instead of a subcommand, so it
+      // reaches the migration skip through a different branch than `update status`.
       await harness.newFakeBinariesServer().withStableVersion(CURRENT_CLI_VERSION).start();
       await authenticateAgainstFakeServer();
       seedProjectScopedInstall(claudeIntegration);
 
-      const result = await harness.run('update status');
+      const result = await harness.run('self-update --status');
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).not.toContain('Removing your project-level agent integrations');

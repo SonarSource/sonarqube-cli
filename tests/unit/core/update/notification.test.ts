@@ -116,9 +116,9 @@ describe('update notification suppression', () => {
     expect(updateNotifier.shouldSuppress(command)).toBe(false);
   });
 
-  it('suppresses system status when --json is set', () => {
+  it('suppresses system status when --format json is set', () => {
     const command = resolveCommand(['system', 'status']);
-    command.setOptionValue('json', true);
+    command.setOptionValue('format', 'json');
     expect(updateNotifier.shouldSuppress(command)).toBe(true);
   });
 });

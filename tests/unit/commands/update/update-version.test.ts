@@ -203,7 +203,7 @@ describe('checkForUpdate', () => {
   });
 });
 
-describe('updateVersion --status', () => {
+describe('updateStatus version display', () => {
   let fetchSpy: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
@@ -217,7 +217,7 @@ describe('updateVersion --status', () => {
   it('reports an available update without installing', async () => {
     fetchSpy.mockResolvedValue(stableVersionResponse('99.0.0.241'));
 
-    await updateVersion({ status: true }, updateCtx());
+    await updateStatus({}, updateCtx());
 
     const messages = fake.calls.map((c) => c.args.join(' '));
     // Build number must be stripped from displayed versions
@@ -228,7 +228,7 @@ describe('updateVersion --status', () => {
   it('reports already up to date', async () => {
     fetchSpy.mockResolvedValue(stableVersionResponse('0.0.1'));
 
-    await updateVersion({ status: true }, updateCtx());
+    await updateStatus({}, updateCtx());
 
     const messages = fake.calls.map((c) => c.args.join(' '));
     expect(messages.some((m) => /up to date/i.test(m))).toBe(true);
