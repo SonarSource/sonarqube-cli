@@ -28,6 +28,9 @@ import {
   type ParsedRow,
   rankTopRules,
   shortRuleKey,
+  windowDailyDependencyRisks,
+  windowDailySecretsDetected,
+  windowDailyVortexIssues,
   windowRuleCounts,
 } from '@/core/stats/stats-aggregation.ts';
 
@@ -169,5 +172,61 @@ describe('attachRuleMessages', () => {
 
     expect(attachRuleMessages(ranked, only)[0].message).toBe('Only');
     expect(attachRuleMessages(ranked, new Map())[0].message).toBeNull();
+  });
+});
+
+describe('per-analyzer daily findings', () => {
+  const DAY = 20_000;
+  const dayRow = (analyzer: string, dayEpoch: number, findingsCount: number): ParsedRow => ({
+    ...parsedRow(analyzer, {}),
+    dayEpoch,
+    findingsCount,
+  });
+  const counts = (days: { count: number }[]): number[] => days.map((d) => d.count);
+
+  const rows = [
+    dayRow('sonar-secrets', DAY, 2),
+    dayRow('sonar-secrets', DAY, 3),
+    dayRow('sonar-secrets', DAY + 2, 1),
+    dayRow('sqaa', DAY + 1, 7),
+    dayRow('sqaa', DAY + 2, 4),
+    dayRow('sca-scanner-cli', DAY + 2, 9),
+  ];
+
+  it('sums the findings of each analyzer per day and counts no other analyzer', () => {
+    expect(counts(windowDailySecretsDetected(rows, DAY, DAY + 2))).toEqual([5, 0, 1]);
+    expect(counts(windowDailyVortexIssues(rows, DAY, DAY + 2))).toEqual([0, 7, 4]);
+    expect(counts(windowDailyDependencyRisks(rows, DAY, DAY + 2))).toEqual([0, 0, 9]);
+  });
+
+  it('sums sonar-secrets findings, not the number of runs', () => {
+    expect(counts(windowDailySecretsDetected([dayRow('sonar-secrets', DAY, 0)], DAY, DAY))).toEqual(
+      [0],
+    );
+    expect(counts(windowDailySecretsDetected([dayRow('sonar-secrets', DAY, 6)], DAY, DAY))).toEqual(
+      [6],
+    );
+  });
+
+  it('pads days with no run through the whole range, newest day last', () => {
+    const daily = windowDailyVortexIssues(rows, DAY - 2, DAY + 3);
+
+    expect(daily.map((d) => d.dayEpoch)).toEqual([
+      DAY - 2,
+      DAY - 1,
+      DAY,
+      DAY + 1,
+      DAY + 2,
+      DAY + 3,
+    ]);
+    expect(counts(daily)).toEqual([0, 0, 0, 7, 4, 0]);
+  });
+
+  it('ignores a day outside the requested range', () => {
+    expect(counts(windowDailySecretsDetected(rows, DAY + 1, DAY + 2))).toEqual([0, 1]);
+  });
+
+  it('returns a single zero day for an empty ledger', () => {
+    expect(windowDailyVortexIssues([], DAY, DAY)).toEqual([{ dayEpoch: DAY, count: 0 }]);
   });
 });

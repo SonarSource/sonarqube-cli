@@ -24,6 +24,7 @@ import {
   bar,
   computeAlignedTotalsLayout,
   renderBarList,
+  sparkline,
 } from '@/commands/stats/text-report-helpers.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 
@@ -176,5 +177,48 @@ describe('stats rendering helpers', () => {
         expect(lines).toEqual([`    a   ${bar(100)}   42%   1`]);
       });
     });
+  });
+});
+
+describe('sparkline', () => {
+  const plain = (values: number[], width = values.length): string =>
+    Bun.stripANSI(sparkline(values, width));
+
+  it('draws zero as the lowest block and the maximum as the full block', () => {
+    expect(plain([0, 10])).toBe('▁█');
+  });
+
+  it('draws every non-zero day above the zero block, even when tiny next to the maximum', () => {
+    expect(plain([0, 1, 1000])).toBe('▁▂█');
+  });
+
+  it('rounds the level to the nearest of the seven steps, halves up', () => {
+    // Levels are round(value * 7 / 14): 0.5 -> 1, 1 -> 1, 1.5 -> 2, 7 -> 4 (3.5 rounds up), 14 -> 7.
+    expect(plain([1, 3, 7, 14])).toBe('▂▃▅█');
+  });
+
+  it('uses the whole range linearly for a series maximum of 7', () => {
+    expect(plain([0, 1, 2, 3, 4, 5, 6, 7])).toBe('▁▂▃▄▅▆▇█');
+  });
+
+  it('shows a single non-zero day as the full block', () => {
+    expect(plain([0, 0, 3, 0])).toBe('▁▁█▁');
+  });
+
+  it('shows an all-zero series as zero blocks', () => {
+    expect(plain([0, 0, 0])).toBe('▁▁▁');
+  });
+
+  it('left-pads a short series with zero days so the newest day stays last', () => {
+    expect(plain([5], 4)).toBe('▁▁▁█');
+    expect(plain([], 3)).toBe('▁▁▁');
+  });
+
+  it('keeps only the newest days of a long series', () => {
+    expect(plain([9, 0, 1, 2], 3)).toBe('▁▅█');
+  });
+
+  it('colors the whole bar with the bar color', () => {
+    expect(sparkline([0, 4], 2)).toBe(softBlue('▁█'));
   });
 });

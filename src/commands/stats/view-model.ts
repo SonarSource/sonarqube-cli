@@ -19,7 +19,13 @@
  */
 
 import { sumBy } from '@/core/stats/stats-aggregation.ts';
-import { HOOKS_TRIGGER, MANUAL_TRIGGER, SCA_ANALYZER } from '@/core/stats/stats-constants.ts';
+import {
+  HOOKS_TRIGGER,
+  MANUAL_TRIGGER,
+  SCA_ANALYZER,
+  SECRETS_ANALYZER,
+  VORTEX_ANALYZER,
+} from '@/core/stats/stats-constants.ts';
 import type {
   StatsAgentHitRate,
   StatsAnalyzerTotal,
@@ -30,12 +36,19 @@ import type {
   StatsTopRule,
   StatsTriggerShare,
 } from '@/core/stats/stats-queries.ts';
+import type { StatsAnalyzer } from '@/core/stats/store.ts';
 
 import type { StatsEntitlement } from './entitlement.ts';
 
 export const STATS_WINDOW = { since: '30d', days: 30 } as const;
 
-export type StatsMetric = 'runs' | 'findings' | 'secrets-blocked' | 'dependency-risks';
+export type StatsMetric =
+  | 'runs'
+  | 'findings'
+  | 'secrets-blocked'
+  | 'dependency-risks'
+  | 'secrets-detected'
+  | 'vortex-issues-found';
 
 export interface StatsDailyValue {
   dayEpoch: number;
@@ -170,11 +183,27 @@ function buildMetrics(summary: StatsSummary): StatsMetricRow[] {
     },
     {
       metric: 'dependency-risks',
-      windowValue: summary.analyzers.find((row) => row.analyzer === SCA_ANALYZER)?.findings ?? 0,
+      windowValue: windowFindings(summary, SCA_ANALYZER),
       allTimeValue: summary.allTime.dependencyRisksTotal,
       daily: toDailyValues(summary.dailyDependencyRisks, (day) => day.count),
     },
+    {
+      metric: 'secrets-detected',
+      windowValue: windowFindings(summary, SECRETS_ANALYZER),
+      allTimeValue: summary.allTime.secretsDetectedTotal,
+      daily: toDailyValues(summary.dailySecretsDetected, (day) => day.count),
+    },
+    {
+      metric: 'vortex-issues-found',
+      windowValue: windowFindings(summary, VORTEX_ANALYZER),
+      allTimeValue: summary.allTime.vortexIssuesTotal,
+      daily: toDailyValues(summary.dailyVortexIssues, (day) => day.count),
+    },
   ];
+}
+
+function windowFindings(summary: StatsSummary, analyzer: StatsAnalyzer): number {
+  return summary.analyzers.find((row) => row.analyzer === analyzer)?.findings ?? 0;
 }
 
 function buildAnalyzers(rows: StatsAnalyzerTotal[]): StatsAnalyzersViewModel | null {

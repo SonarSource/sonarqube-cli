@@ -40,6 +40,8 @@ import {
   windowDaily,
   windowDailyDependencyRisks,
   windowDailySecretsBlocked,
+  windowDailySecretsDetected,
+  windowDailyVortexIssues,
   windowRuleCounts,
   windowStopped,
 } from './stats-aggregation.ts';
@@ -86,6 +88,8 @@ function computeAllTime(aggregates: readonly AggregateRow[]): StatsAllTimeTotals
     totalFindings: globalAgg?.findings ?? 0,
     secretsBlockedTotal: globalAgg?.blocked ?? 0,
     dependencyRisksTotal: scaAgg?.findings ?? 0,
+    secretsDetectedTotal: getAggregate(aggregates, 'analyzer', SECRETS_ANALYZER)?.findings ?? 0,
+    vortexIssuesTotal: getAggregate(aggregates, 'analyzer', VORTEX_ANALYZER)?.findings ?? 0,
   };
 }
 
@@ -164,6 +168,8 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
       daily: windowDaily(rows, rangeStartDayEpoch, todayDayEpoch),
       dailySecretsBlocked: windowDailySecretsBlocked(rows, rangeStartDayEpoch, todayDayEpoch),
       dailyDependencyRisks: windowDailyDependencyRisks(rows, rangeStartDayEpoch, todayDayEpoch),
+      dailySecretsDetected: windowDailySecretsDetected(rows, rangeStartDayEpoch, todayDayEpoch),
+      dailyVortexIssues: windowDailyVortexIssues(rows, rangeStartDayEpoch, todayDayEpoch),
       firstSeenMs,
     };
   } finally {
