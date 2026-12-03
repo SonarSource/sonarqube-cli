@@ -421,7 +421,7 @@ function topRulesLines(
 }
 
 describe('stats top rules table', () => {
-  it('lists found, rule and title columns', () => {
+  it('lists found, rule and example columns', () => {
     const lines = topRulesLines([
       {
         ruleKey: 'S2259',
@@ -437,13 +437,13 @@ describe('stats top rules table', () => {
 
     expect(lines).toEqual([
       'Rules you keep hitting · found by Vortex',
-      '    found   rule    title',
+      '    found   rule    example',
       '       67   S2259   Null pointers should not be dereferenced',
       '       64   S2589   Boolean expressions should not be gratuitous',
     ]);
   });
 
-  it('wraps a long title under the title column', () => {
+  it('wraps a long example under the example column', () => {
     const lines = topRulesLines([
       {
         ruleKey: 'S4325',
@@ -452,13 +452,13 @@ describe('stats top rules table', () => {
       },
     ]);
 
-    const titleColumn = lines[1].indexOf('title');
+    const exampleColumn = lines[1].indexOf('example');
     expect(lines.slice(2)).toEqual([
       '       61   S4325   Redundant casts and non-null assertions should be',
       '                    avoided',
     ]);
-    expect(lines[2].indexOf('Redundant')).toBe(titleColumn);
-    expect(lines[3].indexOf('avoided')).toBe(titleColumn);
+    expect(lines[2].indexOf('Redundant')).toBe(exampleColumn);
+    expect(lines[3].indexOf('avoided')).toBe(exampleColumn);
   });
 
   it('right-aligns thousands-formatted counts and widens the rule column to the longest key', () => {
@@ -468,7 +468,7 @@ describe('stats top rules table', () => {
     ]);
 
     expect(lines.slice(1)).toEqual([
-      '     found   rule      title',
+      '     found   rule      example',
       '    12,345   S1        First',
       '         7   S123456   Second',
     ]);
@@ -485,7 +485,7 @@ describe('stats top rules table', () => {
     expect(topRulesLines(rules, { topRulesRows: 5 })).toHaveLength(2 + 5);
   });
 
-  it('prints an empty title for a rule without a recorded message', () => {
+  it('prints an empty example for a rule without a recorded message', () => {
     const lines = topRulesLines([{ ruleKey: 'S1', count: 10, message: null }]);
 
     expect(lines[2]).toBe('       10   S1');
@@ -511,7 +511,7 @@ describe('stats top rules table', () => {
       },
     ];
 
-    it('wraps the title to the width the console reports', () => {
+    it('wraps the example to the width the console reports', () => {
       const lines = topRulesLines(longRule, { width: 50 });
 
       expect(lines.slice(2)).toEqual([
@@ -521,7 +521,7 @@ describe('stats top rules table', () => {
       expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(50);
     });
 
-    it('keeps the title on one line when the console is wide enough', () => {
+    it('keeps the example on one line when the console is wide enough', () => {
       expect(topRulesLines(longRule, { width: 120 }).slice(2)).toEqual([
         '       61   S4325   Redundant casts and non-null assertions should be avoided',
       ]);

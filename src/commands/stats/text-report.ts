@@ -342,8 +342,8 @@ function printRunsSection(
 
 const TOP_RULES_FOUND_HEADER = 'found';
 const TOP_RULES_RULE_HEADER = 'rule';
-const TOP_RULES_TITLE_HEADER = 'title';
-const MIN_TITLE_WIDTH = 20;
+const TOP_RULES_EXAMPLE_HEADER = 'example';
+const MIN_EXAMPLE_WIDTH = 20;
 
 function printTopRulesSection(
   topRules: StatsTopRule[],
@@ -360,7 +360,7 @@ function printTopRulesSection(
   ]);
   const prefixWidth =
     ROW_INDENT.length + foundWidth + BASE_COLUMN_GAP_WIDTH + ruleWidth + BASE_COLUMN_GAP_WIDTH;
-  const titleWidth = Math.max(MIN_TITLE_WIDTH, console.width() - prefixWidth);
+  const exampleWidth = Math.max(MIN_EXAMPLE_WIDTH, console.width() - prefixWidth);
   const continuationIndent = ' '.repeat(prefixWidth);
   const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
 
@@ -368,11 +368,11 @@ function printTopRulesSection(
   console.print(bold('Rules you keep hitting · found by Vortex'));
   console.print(
     dim(
-      `${ROW_INDENT}${TOP_RULES_FOUND_HEADER.padStart(foundWidth)}${gap}${TOP_RULES_RULE_HEADER.padEnd(ruleWidth)}${gap}${TOP_RULES_TITLE_HEADER}`,
+      `${ROW_INDENT}${TOP_RULES_FOUND_HEADER.padStart(foundWidth)}${gap}${TOP_RULES_RULE_HEADER.padEnd(ruleWidth)}${gap}${TOP_RULES_EXAMPLE_HEADER}`,
     ),
   );
   shown.forEach((rule, i) => {
-    const [first, ...rest] = Bun.wrapAnsi(rule.message ?? '', titleWidth, { hard: true }).split(
+    const [first, ...rest] = Bun.wrapAnsi(rule.message ?? '', exampleWidth, { hard: true }).split(
       '\n',
     );
     console.print(
