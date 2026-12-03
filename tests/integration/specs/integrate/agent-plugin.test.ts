@@ -337,14 +337,22 @@ describe('agent plugin installation', () => {
     expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
     // The harness rewrites state before each command, so retain the recorded installation.
     harness.state().withRawState(harness.stateJsonFile.asText());
+    // A separate invocations file restarts the reply sequence, so the version reply is served.
+    const secondRun = harness.cliHome.file('opencode-second-run.jsonl');
     installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
-      invocationsFile: invocationFile,
+      invocationsFile: secondRun.path,
       sequence: [{ stdout: 'unrecognized version output' }],
     });
 
     const result = await harness.run('integrate opencode --non-interactive');
 
     expect(result.exitCode).toBe(0);
+    const secondRunCalls = secondRun
+      .asText()
+      .trim()
+      .split('\n')
+      .map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+    expect(secondRunCalls).toEqual([['--version']]);
     expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
   }, 30000);
 
