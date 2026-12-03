@@ -25,31 +25,40 @@ import { join } from 'node:path';
 import { parse } from 'smol-toml';
 
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import {
   ANTIGRAVITY_GLOBAL_HOOKS_JSON,
   ANTIGRAVITY_GLOBAL_MCP_CONFIG_JSON,
   CURSOR_CONFIG_DIR,
 } from '@/core/config-constants.ts';
+import { installIntegration } from '@/core/framework/features';
 import { resolveDevinConfigDir } from '@/core/host/environment/devin-config-dir.ts';
 import {
   agentDisplayName,
   type DetectedAgentId,
   detectInstalledAgents,
+  SUPPORTED_AGENT_IDS,
 } from '@/core/host/environment/installed-agent-detector.ts';
 import { normalizeServerUrl } from '@/core/host/keychain.ts';
 import type { AgentOnboardingState, CliState } from '@/core/state/state.ts';
 import { loadState, updateState } from '@/core/state/state-repository.ts';
 import type { Console } from '@/core/ui/console.ts';
 
+import { resolveAntigravityInstallTarget } from '../antigravity/install-target.ts';
 import { COPILOT_PROMPT_SECRETS_MARKER } from '../copilot/hooks.ts';
+import { supportedIntegrations } from '../index.ts';
 import {
   AGENT_INTEGRATION_HANDLERS,
   AGENT_INTEGRATION_IDS,
   BULK_SETUP_OPTIONS,
 } from '../integration-handlers.ts';
 import { withAgentInstallLock } from './agent-install-lock.ts';
+import { resolveIntegrateInstallTarget } from './agent-integrate-prelude.ts';
+import {
+  AGENT_ONBOARDING_FEATURE_ID,
+  hasUnmanagedSignInSkill,
+} from './features/agent-onboarding.ts';
 import { MCP_CONFIG_RESOURCE_ID } from './features/mcp-server-feature.ts';
 import {
   pendingAgentSetups,
@@ -57,7 +66,7 @@ import {
   setupMatches,
   type SetupTarget,
 } from './pending-agent-setup.ts';
-import type { SetupSource } from './types.ts';
+import type { IntegrateAgentOptions, SetupSource } from './types.ts';
 
 type AgentSetupStatus = 'Ready to configure' | 'Already configured' | 'Skipped' | 'Needs review';
 type AgentSetupOutcome =
@@ -141,9 +150,9 @@ export async function agentSetupStatus(
   const id = AGENT_INTEGRATION_IDS[agent];
   const onboarding = state.integrations.onboarding?.[id];
   if (onboarding?.status === 'skipped') return 'Skipped';
-  const features = state.integrations.installed.find(
-    (integration) => integration.integrationId === id,
-  )?.features;
+  const features = state.integrations.installed
+    .find((integration) => integration.integrationId === id)
+    ?.features.filter((feature) => feature.featureId !== AGENT_ONBOARDING_FEATURE_ID);
   if (state.integrations.agentsWithFeatureOptOuts?.includes(id)) {
     return features?.length ? 'Already configured' : 'Skipped';
   }
@@ -239,8 +248,17 @@ async function configureAgent(
     target.server !== undefined ||
     pending?.server !== undefined;
   if (!auth || !setupMatches(auth, requested) || (usesSavedLogin && auth.comesFromEnv())) {
+    if (
+      pending?.status !== 'retry_setup' &&
+      !(await configureSignInGuidance(ctx, agent, id, true))
+    ) {
+      return 'Needs review';
+    }
     if (!pending || pending.server !== requested.server || pending.org !== requested.org) {
-      saveAgentOnboarding(id, { ...requested, status: pending?.status ?? 'waiting_for_sign_in' });
+      saveAgentOnboarding(id, {
+        ...requested,
+        status: pending?.status ?? 'waiting_for_sign_in',
+      });
     }
     return 'Waiting for sign-in';
   }
@@ -265,6 +283,37 @@ async function configureAgent(
   return 'Configured';
 }
 
+async function configureSignInGuidance(
+  ctx: CommandInvocationContext,
+  agent: DetectedAgentId,
+  integrationId: string,
+  prepareOnboarding: boolean,
+): Promise<boolean> {
+  const integration = supportedIntegrations.get(integrationId);
+  if (!integration) throw new CommandFailedError('Agent integration is unavailable.');
+  const target =
+    agent === 'antigravity' ? resolveAntigravityInstallTarget() : resolveIntegrateInstallTarget();
+  if (prepareOnboarding && (await hasUnmanagedSignInSkill(agent, target.installRoot))) return false;
+  const completion = { saved: false };
+  await installIntegration<IntegrateAgentOptions>({
+    registry: supportedIntegrations,
+    integrationId,
+    options: { prepareOnboarding },
+    targetRoot: target.installRoot,
+    scope: target.installScope,
+    console: ctx.console,
+    nonInteractive: true,
+    excludedFeatureIds: integration.features
+      .filter((feature) => feature.id !== AGENT_ONBOARDING_FEATURE_ID)
+      .map((feature) => feature.id),
+    onSuccess: () => {
+      completion.saved = true;
+    },
+  });
+  if (!completion.saved) throw new CommandFailedError('Could not save agent sign-in guidance.');
+  return true;
+}
+
 function combineSetupTargets(pending: SetupTarget | undefined, target: SetupTarget): SetupTarget {
   const conflicts = (['server', 'org'] as const).some(
     (key) =>
@@ -279,7 +328,12 @@ function combineSetupTargets(pending: SetupTarget | undefined, target: SetupTarg
 function saveAgentOnboarding(id: string, pending: AgentOnboardingState): void {
   updateState((state) => {
     state.integrations.onboarding ??= {};
-    state.integrations.onboarding[id] = pending;
+    const invitationShown =
+      pending.status === 'waiting_for_sign_in' &&
+      state.integrations.onboarding[id]?.invitationShown;
+    state.integrations.onboarding[id] = invitationShown
+      ? { ...pending, invitationShown: true }
+      : pending;
   });
 }
 
@@ -306,4 +360,23 @@ export async function resumePendingAfterSignIn(
     ctx.console.warn(`Sign-in succeeded. Retry pending setup with '${RESUME_SETUP_COMMAND}'.`);
     return true;
   }
+}
+
+export async function dismissAgentSetup(
+  ctx: CommandInvocationContext,
+  name: string,
+): Promise<void> {
+  const agent = SUPPORTED_AGENT_IDS.find((candidate) => candidate === name);
+  if (!agent) throw new InvalidOptionError('Unknown coding agent: ' + name);
+  const id = AGENT_INTEGRATION_IDS[agent];
+  await withAgentInstallLock(async () => {
+    saveAgentOnboarding(id, { status: 'skipped' });
+    const hasGuidance = loadState().integrations.installed.some(
+      (integration) =>
+        integration.integrationId === id &&
+        integration.features.some((feature) => feature.featureId === AGENT_ONBOARDING_FEATURE_ID),
+    );
+    if (hasGuidance) await configureSignInGuidance(ctx, agent, id, false);
+  });
+  ctx.console.info(agentDisplayName(agent) + ': Skipped');
 }
