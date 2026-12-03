@@ -22,8 +22,6 @@ import { describe, expect, it } from 'bun:test';
 
 import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
 import {
-  formatNextStepHints,
-  FULL_VIEW_TOP_RULES_ROWS,
   renderTextSummary,
   SHORT_VIEW_TOP_RULES_ROWS,
   type StatsTextOptions,
@@ -32,7 +30,6 @@ import { buildPopulatedStatsViewModel } from '@/commands/stats/view-model.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { HOOKS_TRIGGER } from '@/core/stats/stats-constants.ts';
 import type { StatsAnalyzerTotal, StatsSummary, StatsTopRule } from '@/core/stats/stats-queries.ts';
-import { dim, softBlue } from '@/core/ui/colors.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
 
@@ -485,55 +482,28 @@ describe('stats top rules table', () => {
     ]);
   });
 
-  it('shows only the configured number of rows, three in the short view', () => {
-    const rules = [1, 2, 3, 4, 5].map((n) => ({
-      ruleKey: `S${n}`,
-      count: 100 - n,
-      message: `Message ${n}`,
-    }));
+  const fiveRules = [1, 2, 3, 4, 5].map((n) => ({
+    ruleKey: `S${n}`,
+    count: 100 - n,
+    message: `Message ${n}`,
+  }));
 
-    expect(topRulesLines(rules)).toHaveLength(2 + SHORT_VIEW_TOP_RULES_ROWS);
-    expect(topRulesLines(rules, { topRulesRows: 4 })).toHaveLength(2 + 4);
+  it('shows three rows in the short view when five rules exist', () => {
+    expect(topRulesLines(fiveRules)).toHaveLength(2 + SHORT_VIEW_TOP_RULES_ROWS);
   });
 
-  it('shows five rows in the full view and three in the short view when five rules exist', () => {
-    const rules = [1, 2, 3, 4, 5].map((n) => ({
-      ruleKey: `S${n}`,
-      count: 100 - n,
-      message: `Message ${n}`,
-    }));
-
-    expect(topRulesLines(rules, { full: true })).toHaveLength(2 + FULL_VIEW_TOP_RULES_ROWS);
-    expect(topRulesLines(rules, { full: false })).toHaveLength(2 + SHORT_VIEW_TOP_RULES_ROWS);
+  it('shows every ranked rule in the full view when five exist', () => {
+    expect(topRulesLines(fiveRules, { full: true })).toHaveLength(2 + 5);
   });
 
-  it('shows every rule in the full view when fewer than five exist', () => {
-    const rules = [1, 2, 3, 4].map((n) => ({
-      ruleKey: `S${n}`,
-      count: 100 - n,
-      message: `Message ${n}`,
-    }));
-
-    expect(topRulesLines(rules, { full: true })).toHaveLength(2 + 4);
-  });
-
-  it('lets an explicit row count override the view default', () => {
-    const rules = [1, 2, 3, 4, 5].map((n) => ({ ruleKey: `S${n}`, count: 100 - n, message: 'm' }));
-
-    expect(topRulesLines(rules, { full: true, topRulesRows: 2 })).toHaveLength(2 + 2);
+  it('shows only the rules it has in the full view when fewer than five exist', () => {
+    expect(topRulesLines(fiveRules.slice(0, 4), { full: true })).toHaveLength(2 + 4);
   });
 
   it('prints an empty example for a rule without a recorded message', () => {
     const lines = topRulesLines([{ ruleKey: 'S1', count: 10, message: null }]);
 
     expect(lines[2]).toBe('       10   S1');
-  });
-
-  it('omits the section when the configured row count is zero or negative', () => {
-    const rules = [{ ruleKey: 'S1', count: 10, message: 'First' }];
-
-    expect(topRulesLines(rules, { topRulesRows: 0 })).toEqual([]);
-    expect(topRulesLines(rules, { topRulesRows: -1 })).toEqual([]);
   });
 
   it('omits the section when there are no rules', () => {
@@ -600,27 +570,6 @@ describe('stats next-step hints', () => {
     const text = console.calls.map((call) => Bun.stripANSI(String(call.args[0]))).join('\n');
     expect(text).not.toContain('sonar list issues');
     expect(text).not.toContain('sonar stats --full');
-  });
-
-  it('styles the hint label and the command separately', () => {
-    const style = {
-      label: (t: string) => `<dim>${t}</dim>`,
-      command: (t: string) => `<hl>${t}</hl>`,
-    };
-    expect(formatNextStepHints(false, style)).toEqual([
-      '  <dim>→ See open issues in this project:</dim> <hl>sonar list issues</hl>',
-      '  <dim>→ More detail:</dim> <hl>sonar stats --full</hl>',
-    ]);
-    expect(formatNextStepHints(true, style)).toEqual([
-      '  <dim>→ See open issues in this project:</dim> <hl>sonar list issues</hl>',
-    ]);
-  });
-
-  it('renders the hints through the default dim and highlight helpers', () => {
-    const [first] = printedCalls().slice(-2);
-    expect(first).toBe(
-      `  ${dim('→ See open issues in this project:')} ${softBlue('sonar list issues')}`,
-    );
   });
 });
 

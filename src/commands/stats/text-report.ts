@@ -48,15 +48,11 @@ import {
 } from './view-model.ts';
 
 export interface StatsTextOptions {
-  /** Show the full view: the extra top-rules rows and no hint for the full view. */
+  /** Show the full view: every ranked rule and no hint for the full view. */
   full?: boolean;
-  /** Rule rows shown in the top-rules table; defaults from the view. */
-  topRulesRows?: number;
 }
 
 export const SHORT_VIEW_TOP_RULES_ROWS = 3;
-// Must not exceed the ranking cap (TOP_RULES_LIMIT) in the stats aggregation.
-export const FULL_VIEW_TOP_RULES_ROWS = 5;
 
 const ROW_INDENT = '    ';
 
@@ -77,9 +73,7 @@ export function renderTextSummary(
     printStoppedSection(stopped, console);
   }
   if (topRules) {
-    const rows =
-      options.topRulesRows ?? (full ? FULL_VIEW_TOP_RULES_ROWS : SHORT_VIEW_TOP_RULES_ROWS);
-    printTopRulesSection(topRules, rows, console);
+    printTopRulesSection(full ? topRules : topRules.slice(0, SHORT_VIEW_TOP_RULES_ROWS), console);
   }
   if (analyzers) {
     printAnalyzerBreakdownSection(analyzers, console);
@@ -99,31 +93,15 @@ export function renderTextSummary(
 const LIST_ISSUES_COMMAND = `${CLI_COMMAND_NAME} list issues`;
 const FULL_VIEW_COMMAND = `${CLI_COMMAND_NAME} stats --full`;
 
-interface HintStyle {
-  label: (text: string) => string;
-  command: (text: string) => string;
-}
-
-const DEFAULT_HINT_STYLE: HintStyle = { label: dim, command: softBlue };
-
-// Style is injectable because colors are disabled off a TTY, so tests could not otherwise see the highlight.
-export function formatNextStepHints(
-  full: boolean,
-  style: HintStyle = DEFAULT_HINT_STYLE,
-): string[] {
-  const hint = (label: string, command: string): string =>
-    `  ${style.label(label)} ${style.command(command)}`;
-  const hints = [hint('→ See open issues in this project:', LIST_ISSUES_COMMAND)];
-  if (!full) {
-    hints.push(hint('→ More detail:', FULL_VIEW_COMMAND));
-  }
-  return hints;
+function formatHint(label: string, value: string): string {
+  return `${dim(label)} ${softBlue(value)}`;
 }
 
 function printNextStepHints(console: Console, full: boolean): void {
   console.blank();
-  for (const line of formatNextStepHints(full)) {
-    console.print(line);
+  console.print(`  ${formatHint('→ See open issues in this project:', LIST_ISSUES_COMMAND)}`);
+  if (!full) {
+    console.print(`  ${formatHint('→ More detail:', FULL_VIEW_COMMAND)}`);
   }
 }
 
@@ -217,7 +195,7 @@ function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void
     return `${label}${formatCount(runs).padStart(runsWidth)} ${unit} → ${formatCount(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
   });
   if (entitlement.vortex === 'not_entitled') {
-    lines.push('', `${dim('→ Learn more:')} ${softBlue(VORTEX_PRODUCT_URL)}`);
+    lines.push('', formatHint('→ Learn more:', VORTEX_PRODUCT_URL));
   }
 
   console.note([bold(`◆ sonar stats · last ${window.days} days`), '', ...lines]);
@@ -237,7 +215,7 @@ function printEmptyState(console: Console): void {
   console.print(dim('  stats shows what the CLI catches while you work.'));
   console.print(dim('  Install the hooks and it starts counting from your next commit.'));
   console.blank();
-  console.print(`  ${dim('→ Install them:')} ${softBlue('sonar integrate')}`);
+  console.print(`  ${formatHint('→ Install them:', 'sonar integrate')}`);
 }
 
 const SHARE_PERCENT_WIDTH = 3;
@@ -384,12 +362,7 @@ const TOP_RULES_RULE_HEADER = 'rule';
 const TOP_RULES_EXAMPLE_HEADER = 'example';
 const MIN_EXAMPLE_WIDTH = 20;
 
-function printTopRulesSection(
-  topRules: StatsTopRule[],
-  topRulesRows: number,
-  console: Console,
-): void {
-  const shown = topRulesRows > 0 ? topRules.slice(0, topRulesRows) : [];
+function printTopRulesSection(shown: StatsTopRule[], console: Console): void {
   if (shown.length === 0) return;
   const foundCells = shown.map((rule) => formatCount(rule.count));
   const ruleCells = shown.map((rule) => rule.ruleKey);
