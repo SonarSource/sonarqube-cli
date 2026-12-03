@@ -322,6 +322,32 @@ describe('agent plugin installation', () => {
     ]);
   }, 30000);
 
+  it('keeps a recorded OpenCode plugin when its version cannot be determined', async () => {
+    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
+      invocationsFile: invocationFile,
+      sequence: [
+        { stdout: 'opencode v2.4.3' },
+        {
+          stdout:
+            'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master',
+        },
+      ],
+    });
+    await harness.run('integrate opencode --non-interactive');
+    expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
+    // The harness rewrites state before each command, so retain the recorded installation.
+    harness.state().withRawState(harness.stateJsonFile.asText());
+    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
+      invocationsFile: invocationFile,
+      sequence: [{ stdout: 'unrecognized version output' }],
+    });
+
+    const result = await harness.run('integrate opencode --non-interactive');
+
+    expect(result.exitCode).toBe(0);
+    expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
+  }, 30000);
+
   it('waits for a cold OpenCode plugin service before installing', async () => {
     const listed =
       'ID  VERSION  SOURCE\nsonarqube  7768a05  github:SonarSource/sonarqube-agent-plugins#master';
@@ -491,6 +517,32 @@ describe('agent plugin installation', () => {
       ]);
       const result = await harness.run('integrate codex --non-interactive');
       expect(result.stdout).toContain('     SonarQube plugin already installed');
+    }, 30000);
+
+    function withOfficialCopyCached(): void {
+      harness.userHome.writeFile(
+        '.codex/plugins/cache/openai-curated-remote/sonarqube/2.7.0/plugin.json',
+        '{"name":"sonarqube"}',
+      );
+    }
+
+    it('reports an official copy as already installed', async () => {
+      withOfficialCopyCached();
+      stub('codex', [marketplaces(), {}]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin already installed');
+      expect(result.stdout).not.toContain('SonarQube plugin installed.');
+      expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
+    }, 30000);
+
+    it('does not add a second copy when the official one is installed but unreachable', async () => {
+      withOfficialCopyCached();
+      stub('codex', [marketplaces(), NOT_SIGNED_IN]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('so a second copy was not added');
+      expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
     }, 30000);
 
     it('reports an unverified fallback install', async () => {

@@ -18,6 +18,10 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 import { ProcessTimedOutError } from '@/core/process/process.ts';
 
 import {
@@ -34,6 +38,17 @@ import {
 const LOCAL_MARKETPLACE = 'sonar';
 const OFFICIAL_PLUGIN = 'sonarqube@openai-curated-remote';
 const LOCAL_PLUGIN = `sonarqube@${LOCAL_MARKETPLACE}`;
+// Codex itself waits up to 60 seconds for its remote catalog.
+const OFFICIAL_ADD_TIMEOUT_MS = 75_000;
+
+/**
+ * Codex keeps a local copy of each plugin installed from its remote catalog. Listing that catalog
+ * takes over a minute, so this cache is the cheap way to tell whether the official copy exists.
+ */
+function officialPluginCached(): boolean {
+  const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  return existsSync(join(codexHome, 'plugins', 'cache', 'openai-curated-remote', 'sonarqube'));
+}
 
 function codexStatus(output: string): PluginStatus {
   const parsed: unknown = JSON.parse(output);
@@ -109,7 +124,7 @@ async function listedInLocalMarketplace(run: RunAgentCommand): Promise<boolean> 
 async function installOfficial(run: RunAgentCommand): Promise<boolean> {
   try {
     // Re-adding an installed plugin is a no-op, so the slow remote catalog is never listed.
-    return (await run(['plugin', 'add', OFFICIAL_PLUGIN], INSTALL_TIMEOUT_MS)).exitCode === 0;
+    return (await run(['plugin', 'add', OFFICIAL_PLUGIN], OFFICIAL_ADD_TIMEOUT_MS)).exitCode === 0;
   } catch (error) {
     if (error instanceof ProcessTimedOutError) return false;
     throw error;
@@ -127,7 +142,14 @@ async function ensureCodexPlugin(run: RunAgentCommand): Promise<PluginInstallOut
   // An unknown source may still be ours, so check it to avoid adding the official copy alongside.
   const inspectLocal = marketplace === 'ours' || marketplace === 'unknown';
   if (inspectLocal && (await listedInLocalMarketplace(run))) return 'already-installed';
-  if (await installOfficial(run)) return 'installed';
+  const officialCached = officialPluginCached();
+  if (await installOfficial(run)) return officialCached ? 'already-installed' : 'installed';
+  if (officialCached) {
+    return {
+      reason:
+        'Codex could not reach its official marketplace, where the SonarQube plugin appears to be installed already, so a second copy was not added.',
+    };
+  }
 
   if (marketplace === 'foreign' || marketplace === 'unknown') {
     return {
