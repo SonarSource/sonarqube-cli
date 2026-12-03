@@ -21,7 +21,7 @@
 import { InvalidArgumentError } from 'commander';
 
 import { parseInteger } from '@/core/commands/params.ts';
-import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
+import { type SonarCommand, SonarOption, Stage } from '@/core/commands/sonar-command.ts';
 
 import { ECOSYSTEMS } from './_common/architecture-api.ts';
 import { type CurrentReadOptions, parseDependencyPageNumber } from './_common/dependency-query.ts';
@@ -184,4 +184,18 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
       parseFindingPageSize,
     )
     .authenticatedAction((ctx, options: FindingsReadOptions) => getFindings(options, ctx));
+
+  architecture
+    .command('install-skill')
+    .stage(Stage.Deprecated({ sinceVersion: '1.14.0', replacement: 'sonar integrate <agent>' }))
+    .description('Show how to get the architecture skill from the SonarQube plugin')
+    .addOption(new SonarOption('--global').hideHelp())
+    .addOption(new SonarOption('--force').hideHelp())
+    .anonymousAction((ctx) => {
+      ctx.console.print(
+        'The sonar-architecture skill is now part of the SonarQube plugin. ' +
+          'Install the plugin in your agent or run sonar integrate <agent>. ' +
+          'See https://github.com/SonarSource/sonarqube-agent-plugins#readme.',
+      );
+    });
 }
