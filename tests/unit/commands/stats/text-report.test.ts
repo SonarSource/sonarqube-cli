@@ -23,7 +23,9 @@ import { describe, expect, it } from 'bun:test';
 import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
 import {
   formatNextStepHints,
+  FULL_VIEW_TOP_RULES_ROWS,
   renderTextSummary,
+  SHORT_VIEW_TOP_RULES_ROWS,
   type StatsTextOptions,
 } from '@/commands/stats/text-report.ts';
 import { buildPopulatedStatsViewModel } from '@/commands/stats/view-model.ts';
@@ -424,7 +426,9 @@ function topRulesLines(
     .filter((call) => call.method === 'print')
     .map((call) => Bun.stripANSI(String(call.args[0])));
   const start = printed.indexOf('Rules you keep hitting · found by Vortex');
-  return start === -1 ? [] : printed.slice(start);
+  if (start === -1) return [];
+  const next = printed.findIndex((line, i) => i > start && !line.startsWith('    '));
+  return next === -1 ? printed.slice(start) : printed.slice(start, next);
 }
 
 describe('stats top rules table', () => {
@@ -488,8 +492,35 @@ describe('stats top rules table', () => {
       message: `Message ${n}`,
     }));
 
-    expect(topRulesLines(rules)).toHaveLength(2 + 3);
-    expect(topRulesLines(rules, { topRulesRows: 5 })).toHaveLength(2 + 5);
+    expect(topRulesLines(rules)).toHaveLength(2 + SHORT_VIEW_TOP_RULES_ROWS);
+    expect(topRulesLines(rules, { topRulesRows: 4 })).toHaveLength(2 + 4);
+  });
+
+  it('shows five rows in the full view and three in the short view when five rules exist', () => {
+    const rules = [1, 2, 3, 4, 5].map((n) => ({
+      ruleKey: `S${n}`,
+      count: 100 - n,
+      message: `Message ${n}`,
+    }));
+
+    expect(topRulesLines(rules, { full: true })).toHaveLength(2 + FULL_VIEW_TOP_RULES_ROWS);
+    expect(topRulesLines(rules, { full: false })).toHaveLength(2 + SHORT_VIEW_TOP_RULES_ROWS);
+  });
+
+  it('shows every rule in the full view when fewer than five exist', () => {
+    const rules = [1, 2, 3, 4].map((n) => ({
+      ruleKey: `S${n}`,
+      count: 100 - n,
+      message: `Message ${n}`,
+    }));
+
+    expect(topRulesLines(rules, { full: true })).toHaveLength(2 + 4);
+  });
+
+  it('lets an explicit row count override the view default', () => {
+    const rules = [1, 2, 3, 4, 5].map((n) => ({ ruleKey: `S${n}`, count: 100 - n, message: 'm' }));
+
+    expect(topRulesLines(rules, { full: true, topRulesRows: 2 })).toHaveLength(2 + 2);
   });
 
   it('prints an empty example for a rule without a recorded message', () => {
@@ -597,7 +628,7 @@ describe('stats section order', () => {
   const SECTION_MARKERS = [
     '◆ sonar stats',
     'Secrets blocked',
-    'You keep hitting these issues',
+    'Rules you keep hitting',
     'Analyses run by scanner',
     'Issues by agent',
     'Runs by command',
