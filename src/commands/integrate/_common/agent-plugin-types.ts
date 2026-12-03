@@ -32,6 +32,8 @@ export interface PluginInstaller {
   list: string[];
   install: string[][];
   status: (output: string) => PluginStatus;
+  /** Manual setup lines when they differ from the `install` commands. */
+  manualInstructions?: string[];
   /** Replaces the list, install and verify steps for agents that need their own flow. */
   ensureInstalled?: (run: RunAgentCommand) => Promise<PluginInstallOutcome>;
   listFromWorkspace?: boolean;

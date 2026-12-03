@@ -47,12 +47,12 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
 export function agentPluginManualInstructions(integrationId: string): string[] {
   if (integrationId === 'cursor') return ['In Cursor, run:', '/add-plugin sonarqube'];
   const installer = INSTALLERS[integrationId];
-  return installer
-    ? [
-        'Install manually:',
-        ...installer.install.map((args) => `${installer.command} ${args.join(' ')}`),
-      ]
-    : [];
+  if (!installer) return [];
+  return [
+    'Install manually:',
+    ...(installer.manualInstructions ??
+      installer.install.map((args) => `${installer.command} ${args.join(' ')}`)),
+  ];
 }
 
 /** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */

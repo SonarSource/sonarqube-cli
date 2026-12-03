@@ -43,33 +43,37 @@ function codexStatus(output: string): PluginStatus {
 
 /** Normalizes GitHub HTTPS/SSH URLs so equivalent spellings of our repository compare equal. */
 function normalizeRepositoryUrl(url: string): string {
-  return url
+  let normalized = url
     .trim()
     .toLowerCase()
     .replace(/^git@github\.com:/, 'https://github.com/')
-    .replace(/^ssh:\/\/git@github\.com\//, 'https://github.com/')
-    .replace(/\/+$/, '')
-    .replace(/\.git$/, '');
+    .replace(/^ssh:\/\/git@github\.com\//, 'https://github.com/');
+  while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
+  return normalized.endsWith('.git') ? normalized.slice(0, -'.git'.length) : normalized;
 }
 
 const EXPECTED_MARKETPLACE_SOURCE = normalizeRepositoryUrl(
   `https://github.com/${PLUGIN_REPOSITORY}`,
 );
 
-function isOurMarketplace(entry: Record<string, unknown>): boolean {
+/** Older Codex versions omit `marketplaceSource`, so a missing source is unknown rather than foreign. */
+function classifyMarketplace(entry: Record<string, unknown>): 'ours' | 'foreign' | 'unknown' {
   const source: unknown = entry.marketplaceSource;
-  return (
-    !!source &&
-    typeof source === 'object' &&
+  if (
+    !source ||
+    typeof source !== 'object' ||
+    !('source' in source) ||
+    typeof source.source !== 'string'
+  )
+    return 'unknown';
+  const isOurs =
     'sourceType' in source &&
-    'source' in source &&
     source.sourceType === 'git' &&
-    typeof source.source === 'string' &&
-    normalizeRepositoryUrl(source.source) === EXPECTED_MARKETPLACE_SOURCE
-  );
+    normalizeRepositoryUrl(source.source) === EXPECTED_MARKETPLACE_SOURCE;
+  return isOurs ? 'ours' : 'foreign';
 }
 
-type LocalMarketplace = 'ours' | 'foreign' | 'absent';
+type LocalMarketplace = 'ours' | 'foreign' | 'unknown' | 'absent';
 
 /** Classifies the "sonar" marketplace from the local registration list, or undefined if unreadable. */
 async function localMarketplace(run: RunAgentCommand): Promise<LocalMarketplace | undefined> {
@@ -87,8 +91,7 @@ async function localMarketplace(run: RunAgentCommand): Promise<LocalMarketplace 
     (entry: unknown): entry is Record<string, unknown> =>
       !!entry && typeof entry === 'object' && 'name' in entry && entry.name === LOCAL_MARKETPLACE,
   );
-  if (!registered) return 'absent';
-  return isOurMarketplace(registered) ? 'ours' : 'foreign';
+  return registered ? classifyMarketplace(registered) : 'absent';
 }
 
 async function listedInLocalMarketplace(run: RunAgentCommand): Promise<boolean> {
@@ -121,13 +124,14 @@ async function installOfficial(run: RunAgentCommand): Promise<boolean> {
 async function ensureCodexPlugin(run: RunAgentCommand): Promise<PluginInstallOutcome> {
   const marketplace = await localMarketplace(run);
   if (!marketplace) return { reason: 'Could not list Codex plugin marketplaces.' };
-  if (marketplace === 'ours' && (await listedInLocalMarketplace(run))) return 'already-installed';
+  // An unknown source may still be ours, so check it to avoid adding the official copy alongside.
+  const inspectLocal = marketplace === 'ours' || marketplace === 'unknown';
+  if (inspectLocal && (await listedInLocalMarketplace(run))) return 'already-installed';
   if (await installOfficial(run)) return 'installed';
 
-  if (marketplace === 'foreign') {
+  if (marketplace === 'foreign' || marketplace === 'unknown') {
     return {
-      reason:
-        'Codex could not install the plugin from its official marketplace, and a marketplace named "sonar" is registered from another source.',
+      reason: `Codex could not install the plugin from its official marketplace, and the "sonar" marketplace ${marketplace === 'foreign' ? 'is registered from another source' : 'has no recognizable source'}. To use the SonarSource marketplace instead, first remove that one with \`codex plugin marketplace remove sonar\`.`,
     };
   }
   const fallback = [
@@ -150,10 +154,15 @@ async function ensureCodexPlugin(run: RunAgentCommand): Promise<PluginInstallOut
 const installer: PluginInstaller = {
   command: 'codex',
   list: ['plugin', 'list', '--json'],
-  // Manual fallback for when the official marketplace is unavailable.
   install: [
     ['plugin', 'marketplace', 'add', PLUGIN_REPOSITORY],
     ['plugin', 'add', LOCAL_PLUGIN],
+  ],
+  manualInstructions: [
+    `codex plugin add ${OFFICIAL_PLUGIN}`,
+    'Without a ChatGPT sign-in, use the SonarSource marketplace:',
+    `codex plugin marketplace add ${PLUGIN_REPOSITORY}`,
+    `codex plugin add ${LOCAL_PLUGIN}`,
   ],
   status: codexStatus,
   ensureInstalled: ensureCodexPlugin,

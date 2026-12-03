@@ -234,6 +234,7 @@ describe('agent plugin installation', () => {
       expect(result.exitCode).toBe(0);
       expect(allInvocations()).toEqual([['--version']]);
       expect(result.stdout).toContain('Plugin setup remaining');
+      expect(result.stderr).not.toContain('Could not check whether SonarQube plugin is available');
       expect(result.stdout).not.toContain('Installing SonarQube plugin');
     },
     30000,
@@ -407,12 +408,36 @@ describe('agent plugin installation', () => {
       stub('codex', [marketplaces('https://example.com/fork.git'), NOT_SIGNED_IN]);
       const result = await harness.run('integrate codex --non-interactive');
       expect(result.exitCode).toBe(0);
-      expect(result.stderr).toContain(
-        'a marketplace named "sonar" is registered from another source',
-      );
+      expect(result.stderr).toContain('the "sonar" marketplace is registered from another source');
+      expect(result.stderr).toContain('codex plugin marketplace remove sonar');
       expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
-      expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
+      expect(result.stdout).toContain('codex plugin add sonarqube@openai-curated-remote');
       expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
+    }, 30000);
+
+    it('checks a "sonar" marketplace without a reported source before adding the official copy', async () => {
+      stub('codex', [{ stdout: '{"marketplaces":[{"name":"sonar"}]}' }, LISTED]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin already installed');
+      expect(invocations()).toEqual([MARKETPLACES, LIST_LOCAL]);
+    }, 30000);
+
+    it('does not fall back to a "sonar" marketplace without a reported source', async () => {
+      stub('codex', [{ stdout: '{"marketplaces":[{"name":"sonar"}]}' }, NOT_LISTED, NOT_SIGNED_IN]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('the "sonar" marketplace has no recognizable source');
+      expect(invocations()).toEqual([MARKETPLACES, LIST_LOCAL, ADD_OFFICIAL]);
+    }, 30000);
+
+    it('recognizes our marketplace with a trailing slash in its URL', async () => {
+      stub('codex', [
+        marketplaces('https://github.com/SonarSource/sonarqube-agent-plugins/'),
+        LISTED,
+      ]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.stdout).toContain('     SonarQube plugin already installed');
     }, 30000);
 
     it('reports an unverified fallback install', async () => {

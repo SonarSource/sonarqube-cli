@@ -19,11 +19,21 @@
  */
 
 import type { FeatureDeclaration } from '@/core/framework/features';
+import type { CliState } from '@/core/state/state.ts';
 
 import { agentPluginManualInstructions, ensureAgentPlugin } from '../agent-plugin.ts';
 import type { IntegrateAgentOptions } from '../types.ts';
 
 export const AGENT_PLUGIN_FEATURE_ID = 'agent-plugin';
+
+/** Whether the CLI state records the SonarQube plugin feature for this integration. */
+export function isAgentPluginRecorded(state: CliState, integrationId: string): boolean {
+  return state.integrations.installed.some(
+    (integration) =>
+      integration.integrationId === integrationId &&
+      integration.features.some((feature) => feature.featureId === AGENT_PLUGIN_FEATURE_ID),
+  );
+}
 
 export function createAgentPluginFeature<TOptions extends IntegrateAgentOptions>(
   integrationId: string,
