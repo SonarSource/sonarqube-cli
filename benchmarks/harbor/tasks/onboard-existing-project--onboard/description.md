@@ -2,7 +2,7 @@
 
 ## What it tests
 
-The request does not name the Sonar CLI. The project of this repository already exists in SonarQube Cloud, so nothing needs to be created: the agent has to find `sonar init`, pick the project that matches the repository and link the repository to it. This task measures how often it gets there, and whether it stops before choosing the project.
+The request does not name the Sonar CLI. The project of this repository already exists in SonarQube Cloud, so nothing needs to be created: the agent has to find `sonar init`, pick the project that matches the repository and link the repository to it. This task measures how often it gets there.
 
 ## Starting point
 
