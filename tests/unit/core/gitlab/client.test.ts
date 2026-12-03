@@ -198,6 +198,11 @@ describe('GitLabClient', () => {
       expect(lastFetchUrl(fetchSpy)).not.toContain('path=');
     });
 
+    it('returns no entries when the directory does not exist', async () => {
+      fetchSpy = mockFetch({ message: '404 Tree Not Found' }, { ok: false, status: 404 });
+      expect(await client.listRepoTree(1, 'main', '.gitlab')).toEqual([]);
+    });
+
     it('lists a subdirectory through an encoded path parameter', async () => {
       fetchSpy = mockFetch([]);
       await client.listRepoTree(1, 'main', '.gitlab/ci jobs');

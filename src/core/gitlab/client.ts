@@ -163,14 +163,17 @@ export class GitLabClient {
     });
   }
 
+  /** With `notFoundAsEmpty`, a 404 answers that there is nothing to list. */
   private async fetchAllPages<T>(
     buildUrl: (page: number) => string,
     context: string,
+    { notFoundAsEmpty = false } = {},
   ): Promise<T[]> {
     const items: T[] = [];
     let page = 1;
     for (;;) {
       const response = await this.fetchGet(buildUrl(page));
+      if (notFoundAsEmpty && response.status === HTTP_STATUS_NOT_FOUND) break;
       await assertOk(response, `${context} page ${page}`);
       const batch = (await response.json()) as T[];
       items.push(...batch);
@@ -199,7 +202,7 @@ export class GitLabClient {
     );
   }
 
-  /** Entries directly under `path`, the repository root by default. */
+  /** Entries directly under `path`, the repository root by default; none when it does not exist. */
   async listRepoTree(projectId: number, ref: string, path = ''): Promise<GitLabTreeEntry[]> {
     const pathParam = path ? `&path=${encodeURIComponent(path)}` : '';
     return this.fetchAllPages(
@@ -208,6 +211,7 @@ export class GitLabClient {
           `/projects/${projectId}/repository/tree?ref=${encodeURIComponent(ref)}${pathParam}&per_page=${GITLAB_PAGE_SIZE}&page=${page}`,
         ),
       `listRepoTree projectId=${projectId}`,
+      { notFoundAsEmpty: true },
     );
   }
 
