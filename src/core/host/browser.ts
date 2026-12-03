@@ -62,8 +62,8 @@ export async function openBrowser(url: string): Promise<void> {
       }
     });
 
-    proc.on('exit', () => {
-      // Exit code 0 or null means success, ignore non-zero exit codes
+    // Awaiting the exit of an unref'd child stalls Bun's event loop on Windows when nothing else keeps it alive.
+    proc.on('spawn', () => {
       resolve();
     });
 
