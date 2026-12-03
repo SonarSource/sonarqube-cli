@@ -15,11 +15,13 @@ run_bun_test() {
   fi
   local log
   log="$(mktemp)"
+  # Raise the per-test timeout for the integration suite only; see preload header.
+  local preload=./tests/integration/preload-integration.ts
   set +e
   if [ "${USE_COVERAGE:-0}" = "1" ]; then
-    SONARQUBE_CLI_USE_COVERAGE=1 bun test --parallel=4 "${test_paths[@]}" 2>&1 | tee "${log}"
+    SONARQUBE_CLI_USE_COVERAGE=1 bun test --parallel=4 --preload "${preload}" "${test_paths[@]}" 2>&1 | tee "${log}"
   else
-    bun test --parallel=4 "${test_paths[@]}" 2>&1 | tee "${log}"
+    bun test --parallel=4 --preload "${preload}" "${test_paths[@]}" 2>&1 | tee "${log}"
   fi
   local status=${PIPESTATUS[0]}
   set -e
