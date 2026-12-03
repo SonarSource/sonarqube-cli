@@ -7,7 +7,6 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23eb6834'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%232a78d6'/%3E%3C/svg%3E">
 <style>
 
-/* Self-contained: no fonts, scripts or images from outside the site. */
 :root {
   color-scheme: light;
   --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961;
@@ -130,7 +129,6 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 }
 </style>
 <script>
-/* Theme: follows the system until the reader picks one; the choice is kept in this browser and shared by every page of the site. */
 (function () {
   var KEY = 'harbor-theme', root = document.documentElement;
   function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
@@ -156,7 +154,6 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 })();
 </script>
 <script>
-/* Colour palette: lavender unless the reader picks another; the choice is kept in this browser for every page of the site. */
 (function () {
   var KEY = 'harbor-palette', root = document.documentElement, OK = ['warm', 'white', 'cool', 'lavender'];
   try { var v = localStorage.getItem(KEY); if (OK.indexOf(v) > -1) root.setAttribute('data-palette', v); } catch (e) {}
@@ -195,7 +192,6 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== '') n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   return n;
 };
-// Text between backticks in task texts is shown as code.
 const withCode = text => String(text || '').split('`').map((part, i) => i % 2 ? el('code', { text: part }) : part);
 const runHref = id => 'run.html?run=' + encodeURIComponent(id);
 const taskHref = id => 'task.html?task=' + encodeURIComponent(id);
@@ -222,7 +218,6 @@ async function taskPage(app, t, index) {
   if ((t.start || []).length) app.append(el('section', { class: 'section' }, el('h2', { text: 'Where it starts' }), el('div', { class: 'panel' }, el('ul', { class: 'start' }, t.start.map(s => el('li', {}, withCode(s)))))));
   if ((t.checks || []).length) app.append(el('section', { class: 'section' }, el('h2', { text: 'Pass when' }), el('div', { class: 'panel' },
     el('ul', { class: 'checks' }, t.checks.map(c => el('li', {}, el('span', {}, withCode(c.text)), el('span', { class: 'k', text: c.key })))), t.success ? el('p', { class: 'success' }, withCode(t.success)) : null)));
-  // Results of this task in the runs the site still keeps, newest first.
   const sec = el('section', { class: 'section' }, el('h2', { text: 'Results on the site' }));
   app.append(sec);
   const ids = index ? [index.reference, ...(index.recent || [])].filter(x => x && ID.test(x)) : [];

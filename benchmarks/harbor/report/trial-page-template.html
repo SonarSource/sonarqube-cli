@@ -6,7 +6,6 @@
 <title>Trial · Agent benchmark</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23eb6834'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%232a78d6'/%3E%3C/svg%3E">
 <style>
-/* Self-contained: no fonts, scripts or images from outside the site. */
 :root {
   color-scheme: light;
   --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961;
@@ -76,7 +75,6 @@ h2 { margin: 0 0 12px; font: 400 24px/1.15 var(--serif); letter-spacing: -0.01em
 .btn[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
 .btn.strong { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
-/* Verdict */
 .verdict { margin-top: 24px; background: var(--card); border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 18px 40px -30px rgba(0,0,0,0.35); overflow: hidden; }
 .verdict.FAIL { border-top: 4px solid var(--fail); } .verdict.PASS { border-top: 4px solid var(--pass); } .verdict.ERROR { border-top: 4px solid var(--warn); }
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
@@ -101,7 +99,6 @@ h2 { margin: 0 0 12px; font: 400 24px/1.15 var(--serif); letter-spacing: -0.01em
 details.more > summary { cursor: pointer; font-size: 13.5px; color: var(--muted); }
 details.more[open] > summary { margin-bottom: 8px; }
 
-/* Trajectory */
 .traj-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); margin-bottom: 18px; }
 .traj-head h2 { margin: 0; }
 .steps { list-style: none; margin: 0; padding: 0; }
@@ -174,7 +171,6 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 }
 </style>
 <script>
-/* Theme: follows the system until the reader picks one; the choice is kept in this browser and shared by every page of the site. */
 (function () {
   var KEY = 'harbor-theme', root = document.documentElement;
   function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
@@ -200,7 +196,6 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 })();
 </script>
 <script>
-/* Colour palette: lavender unless the reader picks another; the choice is kept in this browser for every page of the site. */
 (function () {
   var KEY = 'harbor-palette', root = document.documentElement, OK = ['warm', 'white', 'cool', 'lavender'];
   try { var v = localStorage.getItem(KEY); if (OK.indexOf(v) > -1) root.setAttribute('data-palette', v); } catch (e) {}
@@ -241,7 +236,6 @@ const IGNORED_CHECKS = new Set(['trajectory_present', 'trajectory_ok']);
 const params = new URLSearchParams(location.search);
 const runId = params.get('run'), trialId = params.get('trial');
 
-// Everything from the data is inserted as text, never as HTML: agent messages and tool outputs are untrusted.
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -251,7 +245,6 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== '') n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   return n;
 };
-// Text between backticks in task texts is shown as code (as on the task page).
 const withCode = text => String(text).split('`').map((part, i) => i % 2 ? el('code', { text: part }) : part);
 const runHref = id => 'run.html?run=' + encodeURIComponent(id);
 const trialHref = (r, t) => 'trial.html?run=' + encodeURIComponent(r) + '&trial=' + encodeURIComponent(t);
@@ -288,7 +281,6 @@ function render(app, ctx) {
   const k = sameTask.indexOf(trial.id);
   document.title = (task ? task.question : trial.task) + ' · trial · Agent benchmark';
 
-  // Breadcrumb and title
   app.append(el('ol', { class: 'crumbs', 'aria-label': 'You are here' },
     el('li', {}, el('a', { href: './', text: 'Home' })),
     el('li', {}, el('a', { href: runHref(run.run.runId), text: (run.run.isReference ? 'Reference ' : 'Run ') + 'CLI ' + run.run.cliVersion + ', ' + date(run.run.date) })),
@@ -306,7 +298,6 @@ function render(app, ctx) {
     nextFail ? el('a', { class: 'btn', href: trialHref(run.run.runId, nextFail.id), text: 'Next trial that did not pass: ' + nextFail.task }) : null,
     el('a', { class: 'btn', href: runHref(run.run.runId), text: 'All trials of this run' })));
 
-  // Verdict card: the measures, what was checked, and where to look
   const v = el('section', { class: 'verdict ' + status, 'aria-labelledby': 'h-verdict' });
   v.append(el('div', { class: 'facts' },
     el('div', { class: 'fact' }, el('b', { text: sum ? secs(sum.agentSeconds) : '–' }), el('span', { text: 'agent time' })),
@@ -329,7 +320,6 @@ function render(app, ctx) {
     body.append(el('div', {}, el('h2', { id: 'h-verdict', text: checks.length ? 'All ' + plural(checks.length, 'check') + ' met' : 'Passed' }), checks.length ? el('ul', { class: 'checks' }, checks.map(checkItem)) : null));
   }
 
-  // Where to look: pointers found by rule in the trajectory, not explanations.
   const agentSteps = trial.steps.map((s, i) => ({ s, i })).filter(x => x.s.source !== 'user');
   const errs = [];
   trial.steps.forEach((s, i) => (s.calls || []).forEach((c, j) => { if (c.isError) errs.push({ i, j, c }); }));
@@ -345,7 +335,6 @@ function render(app, ctx) {
   v.append(body);
   app.append(v);
 
-  // Trajectory
   const sec = el('section', { class: 'section', 'aria-labelledby': 'h-traj' });
   const head = el('div', { class: 'traj-head' }, el('h2', { id: 'h-traj', text: 'What the agent did' }));
   if (agentSteps.length) {
@@ -400,7 +389,6 @@ function render(app, ctx) {
   }
   app.append(sec);
 
-  // Technical details
   app.append(el('section', { class: 'section' }, el('details', { class: 'more' }, el('summary', { text: 'Technical details' }),
     el('dl', { class: 'tech' },
       el('dt', { text: 'Trial' }), el('dd', { class: 'mono', text: trial.id }),
@@ -412,7 +400,6 @@ function render(app, ctx) {
       el('dt', { text: 'Every check' }), el('dd', { class: 'mono', text: (trial.checks || []).map(c => c.name + ': ' + (c.passed ? 'met' : 'not met')).join(', ') || 'none' })))));
   app.append(el('footer', {}, 'A trial is one attempt by the agent, in a clean machine. ', el('a', { href: taskHref(trial.task), text: 'What this task tests' }), '.'));
 
-  // Arriving from a "where to look" link: bring the step into view.
   const go = () => { const m = location.hash.match(/^#step-(\d+)$/); if (!m) return; const s = document.getElementById('step-' + m[1]); if (!s) return; s.querySelectorAll('details.out').forEach(d => d.open = true); s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash'); };
   window.addEventListener('hashchange', go); go();
 }

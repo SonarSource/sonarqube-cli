@@ -8,6 +8,7 @@ const SCHEMA_VERSION = 2;
 const MAX_TEXT_LENGTH = 2000;
 const STOPPED_MESSAGE = 'Harbor stopped before it wrote result.json, so this trial has no verdict';
 const NO_TRAJECTORY_MESSAGE = 'Harbor wrote no agent/trajectory.json for this trial';
+const PLUGIN_NOT_LOADED_MESSAGE = 'Claude Code started without the plugin this trial asked for';
 const CODEX_NON_ZERO_EXIT = /Process exited with code [1-9]/;
 
 interface TrialResult {
@@ -228,7 +229,8 @@ function readTrial(trialDir: string, os: string): Trial {
   const trajectory = readJson<Trajectory>(join(trialDir, 'agent', 'trajectory.json'));
   const metrics = trajectory?.final_metrics;
   const task = lastSegment(result.task_name);
-  const status = statusOf(result);
+  const { plugin, loaded } = trialPlugin(trialDir, result.agent_info?.name ?? null);
+  const status = loaded ? statusOf(result) : 'ERROR';
   return {
     summary: {
       id,
@@ -236,7 +238,7 @@ function readTrial(trialDir: string, os: string): Trial {
       task,
       agent: result.agent_info?.name ?? null,
       model: result.agent_info?.model_info?.name ?? null,
-      plugin: trialPlugin(trialDir, result.agent_info?.name ?? null).plugin,
+      plugin,
       status,
       agentSeconds: secondsBetween(
         result.agent_execution?.started_at,
@@ -251,7 +253,9 @@ function readTrial(trialDir: string, os: string): Trial {
       os,
       task,
       status,
-      error: result.exception_info?.exception_type ?? (trajectory ? null : NO_TRAJECTORY_MESSAGE),
+      error: loaded
+        ? (result.exception_info?.exception_type ?? (trajectory ? null : NO_TRAJECTORY_MESSAGE))
+        : PLUGIN_NOT_LOADED_MESSAGE,
       checks: checksOf(result),
       steps: (trajectory?.steps ?? []).map(reduceStep),
     },
@@ -279,7 +283,9 @@ function writeRun(outDir: string, runDir: string, run: RunInfo): void {
   const trials = jobs.flatMap((job) => readJob(join(runDir, job)));
   const ids = trials.map((trial) => trial.summary.id);
   if (new Set(ids).size !== ids.length) throw new Error(`Duplicate trial ids in '${runDir}'`);
-  const plugins = new Set(trials.map((trial) => trial.summary.plugin));
+  const plugins = new Set(
+    trials.map((trial) => trial.summary.plugin).filter((plugin) => plugin !== null),
+  );
   const runPlugin = plugins.size === 1 ? [...plugins][0] : null;
   const summary: RunSummary = {
     schemaVersion: SCHEMA_VERSION,
