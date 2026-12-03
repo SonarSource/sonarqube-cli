@@ -763,8 +763,8 @@ describe('stats By day chart', () => {
   it('prints the heading and the three rows with 30 bars each in the full view', () => {
     expect(chartLines(data, { full: true })).toEqual([
       'By day · last 30 days, one bar per day',
-      `    secrets detected      ▁▃▁█▅${'▁'.repeat(25)}`,
-      `    Vortex issues found   ${'▁'.repeat(29)}█`,
+      `    secrets detected      ▁▃▁▇▄${'▁'.repeat(25)}`,
+      `    Vortex issues found   ${'▁'.repeat(29)}▇`,
       `    dependency risks      ${'▁'.repeat(30)}`,
     ]);
   });
@@ -775,14 +775,14 @@ describe('stats By day chart', () => {
 
     for (const row of rows) {
       expect(row.length).toBeLessThanOrEqual(80);
-      expect(row.slice(-WINDOW_DAYS)).toMatch(/^[▁▂▃▄▅▆▇█]{30}$/);
+      expect(row.slice(-WINDOW_DAYS)).toMatch(/^[▁▂▃▄▅▆▇]{30}$/);
     }
   });
 
   it('pads a short daily series with empty days on the old side so today stays last', () => {
     const rows = chartLines({ ...data, dailySecretsDetected: dailyOf([2, 4]) }, { full: true });
 
-    expect(rows[1]).toBe(`    secrets detected      ${'▁'.repeat(28)}▅█`);
+    expect(rows[1]).toBe(`    secrets detected      ${'▁'.repeat(28)}▄▇`);
   });
 
   it('renders 30 empty bars when the ledger has no daily entries', () => {
@@ -804,8 +804,8 @@ describe('stats By day chart', () => {
       { full: true },
     );
 
-    expect(rows[1].endsWith('█')).toBe(true);
-    expect(rows[2].endsWith('█')).toBe(true);
+    expect(rows[1].endsWith('▇')).toBe(true);
+    expect(rows[2].endsWith('▇')).toBe(true);
   });
 
   it('is absent from the short view', () => {

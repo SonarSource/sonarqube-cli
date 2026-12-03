@@ -458,9 +458,9 @@ describe('sonar stats', () => {
 
       expect(full.exitCode).toBe(0);
       expect(full.stdout).toContain('By day · last 30 days, one bar per day');
-      expect(full.stdout).toMatch(new RegExp(`secrets detected {6}▁{26}█▁▁▃\n`));
-      expect(full.stdout).toMatch(new RegExp(`Vortex issues found {3}▁{27}▅█▁\n`));
-      expect(full.stdout).toMatch(new RegExp(`dependency risks {6}▁{23}█▁{6}\n`));
+      expect(full.stdout).toMatch(new RegExp(`secrets detected {6}▁{26}▇▁▁▃\n`));
+      expect(full.stdout).toMatch(new RegExp(`Vortex issues found {3}▁{27}▄▇▁\n`));
+      expect(full.stdout).toMatch(new RegExp(`dependency risks {6}▁{23}▇▁{6}\n`));
       expect(short.stdout).not.toContain('By day');
     },
     { timeout: 30000 },
