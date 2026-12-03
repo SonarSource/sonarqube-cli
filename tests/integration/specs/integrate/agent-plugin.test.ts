@@ -31,6 +31,11 @@ import { findInstalledFeature } from './state-helpers.ts';
 const INTEGRATION_IDS: Record<string, string> = { claude: 'claude-code', copilot: 'copilot-cli' };
 const integrationId = (agent: string): string => INTEGRATION_IDS[agent] ?? agent;
 
+// OpenCode retries an empty plugin list while its plugin service starts.
+const OPENCODE_EXTRA_LIST_ATTEMPTS = 5;
+const coldStartRetries = (empty: string) =>
+  Array.from({ length: OPENCODE_EXTRA_LIST_ATTEMPTS }, () => ({ stdout: empty }));
+
 const AGENTS = [
   {
     agent: 'claude',
@@ -132,7 +137,12 @@ describe('agent plugin installation', () => {
     // Codex has its own install flow, covered below.
     if (agent !== 'codex') {
       it(`${agent} installs and verifies its missing plugin`, async () => {
-        stub(binary, [{ stdout: empty }, ...commands.map(() => ({})), { stdout: installed }]);
+        stub(binary, [
+          { stdout: empty },
+          ...(agent === 'opencode' ? coldStartRetries(empty) : []),
+          ...commands.map(() => ({})),
+          { stdout: installed },
+        ]);
         const result = await harness.run(`integrate ${agent} --non-interactive`);
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('     SonarQube plugin installed.');
@@ -154,7 +164,7 @@ describe('agent plugin installation', () => {
         expect(
           findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
         ).toBeDefined();
-        expect(invocations().slice(1, -1)).toEqual(commands);
+        expect(invocations().filter((args) => !args.includes('list'))).toEqual(commands);
         expect(invocations().at(-1)).toEqual(invocations()[0]);
       }, 30000);
     }
@@ -185,7 +195,12 @@ describe('agent plugin installation', () => {
     // Codex has its own install flow, covered below.
     if (agent !== 'codex') {
       it(`${agent} installs the plugin when Customize accepts it`, async () => {
-        stub(binary, [{ stdout: empty }, ...commands.map(() => ({})), { stdout: installed }]);
+        stub(binary, [
+          { stdout: empty },
+          ...(agent === 'opencode' ? coldStartRetries(empty) : []),
+          ...commands.map(() => ({})),
+          { stdout: installed },
+        ]);
         const session = harness.runInteractive(`integrate ${agent}`);
         await chooseCustomize(session);
         await session.accept('Install secrets detection?');
@@ -200,7 +215,7 @@ describe('agent plugin installation', () => {
           ]);
         expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
         expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
-        expect(invocations().slice(1, -1)).toEqual(commands);
+        expect(invocations().filter((args) => !args.includes('list'))).toEqual(commands);
       }, 30000);
     }
 
@@ -304,6 +319,44 @@ describe('agent plugin installation', () => {
       ['plugin', 'list'],
       ['plugin', 'add', 'github:SonarSource/sonarqube-agent-plugins#master'],
       ['plugin', 'list'],
+    ]);
+  }, 30000);
+
+  it('waits for a cold OpenCode plugin service before installing', async () => {
+    const listed =
+      'ID  VERSION  SOURCE\nsonarqube  7768a05  github:SonarSource/sonarqube-agent-plugins#master';
+    stub('opencode', [
+      { stdout: 'No plugins found' },
+      { stdout: 'No plugins found' },
+      { stdout: listed },
+    ]);
+    const result = await harness.run('integrate opencode --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('     SonarQube plugin already installed');
+    expect(invocations()).toEqual([
+      ['plugin', 'list'],
+      ['plugin', 'list'],
+      ['plugin', 'list'],
+    ]);
+  }, 30000);
+
+  it('treats an already configured OpenCode plugin as installed', async () => {
+    stub('opencode', [
+      ...coldStartRetries('No plugins found'),
+      { stdout: 'No plugins found' },
+      {
+        stdout:
+          'Plugin "github:SonarSource/sonarqube-agent-plugins#master" is already configured in /home/test/.config/opencode/opencode.json',
+      },
+    ]);
+    const result = await harness.run('integrate opencode --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('     SonarQube plugin already installed');
+    expect(result.stderr).not.toContain('could not be verified');
+    expect(invocations().at(-1)).toEqual([
+      'plugin',
+      'add',
+      'github:SonarSource/sonarqube-agent-plugins#master',
     ]);
   }, 30000);
 
