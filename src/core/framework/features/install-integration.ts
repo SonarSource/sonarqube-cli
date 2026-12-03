@@ -39,6 +39,7 @@ import {
   promptUseRecommended,
   renderInstallPreview,
 } from './install-preview.ts';
+import { removeInstalledFeature } from './installation-recorder.ts';
 import { integrationInstaller } from './installer.ts';
 import { persistIntegrationChanges } from './integration-state-updates.ts';
 import type { IntegrationRegistry } from './registry.ts';
@@ -171,6 +172,10 @@ export async function installIntegration<TOptions>({
       },
     );
 
+    for (const application of featureSelection.forgotten ?? []) {
+      removeInstalledFeature(state, application, integration, application.feature);
+    }
+
     renderCompletionSummary(
       integration,
       installedFeatures,
@@ -206,7 +211,11 @@ function assertFeaturesSelected<TOptions>(
   selection: FeatureSelectionResult<TOptions>,
   displayName: string,
 ): void {
-  if (selection.toInstall.length === 0 && selection.toRemove.length === 0) {
+  if (
+    selection.toInstall.length === 0 &&
+    selection.toRemove.length === 0 &&
+    (selection.forgotten?.length ?? 0) === 0
+  ) {
     throw new CommandFailedError(`No feature selected for ${displayName}`);
   }
 }

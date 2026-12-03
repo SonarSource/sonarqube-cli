@@ -44,7 +44,7 @@ import {
   GLOBAL_MCP_CONFIG_PATH,
   writeExistingGlobalGeminiRules,
 } from './antigravity-test-helpers';
-import { chooseCustomize } from './integrate-test-helpers';
+import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 
 const TEST_PROJECT = 'my-project';
 const TEST_ORG = 'my-org';
@@ -197,7 +197,7 @@ describe('integrate antigravity', () => {
           await chooseCustomize(session);
           await session.accept('Install secrets detection?');
           await session.accept('Install MCP server?');
-          await session.decline('Install SonarQube plugin?');
+          await skipPluginChange(session);
           result = await session.waitFinish();
         } else {
           result = await harness.run('integrate antigravity --non-interactive', { extraEnv });

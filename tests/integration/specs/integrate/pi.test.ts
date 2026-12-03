@@ -29,7 +29,7 @@ import { PI_EXTENSION_MANAGED_MARKER } from '@/commands/integrate/pi/secrets-ext
 import { PI_SQAA_EXTENSION_CONTENT } from '@/commands/integrate/pi/sqaa-extension-content.ts';
 
 import { type CliResult, TestHarness } from '../../harness';
-import { chooseCustomize } from './integrate-test-helpers';
+import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 import { findInstalledFeature, findInstalledSubfeature } from './state-helpers';
 
 const SECRETS_EXTENSION_PATH = '.pi/agent/extensions/sonar-secrets.ts';
@@ -96,7 +96,7 @@ describe('integrate pi — secrets scanning extension', () => {
       await session.decline('secrets detection (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.decline('Install MCP server?');
-      await session.decline('Install SonarQube plugin?');
+      await skipPluginChange(session);
       const result: CliResult = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -344,7 +344,7 @@ describe('integrate pi — MCP server configuration', () => {
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
-      await session.decline('Install SonarQube plugin?');
+      await skipPluginChange(session);
       const result: CliResult = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);

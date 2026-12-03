@@ -23,7 +23,11 @@ import {
   PLUGIN_REPOSITORY,
   type PluginInstaller,
 } from '../_common/agent-plugin-types.ts';
+import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
+
 export const antigravityPluginInstaller: PluginInstaller = {
+  removalArgs: (output) =>
+    singlePluginEntry(output, 'name') ? ['plugin', 'uninstall', 'sonarqube'] : undefined,
   command: 'agy',
   list: ['plugin', 'list', '--json'],
   install: [['plugin', 'install', `https://github.com/${PLUGIN_REPOSITORY}`]],

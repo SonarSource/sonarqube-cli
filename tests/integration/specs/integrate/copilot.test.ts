@@ -42,7 +42,7 @@ import {
   makeHookEntry,
   McpJson,
 } from './copilot-test-helpers';
-import { chooseCustomize } from './integrate-test-helpers';
+import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 
 describe('integrate copilot', () => {
   let harness: TestHarness;
@@ -445,7 +445,7 @@ describe('integrate copilot', () => {
         await session.decline('secrets detection (currently installed)  Keep?');
         await session.accept('Proceed with removal?');
         await session.accept('MCP server (currently installed)  Keep?');
-        await session.accept('SonarQube plugin (currently installed)  Keep?');
+        await skipPluginChange(session);
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
@@ -466,7 +466,7 @@ describe('integrate copilot', () => {
         await chooseCustomize(session);
         await session.accept('Install secrets detection?');
         await session.accept('Install MCP server?');
-        await session.decline('Install SonarQube plugin?');
+        await skipPluginChange(session);
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
@@ -503,7 +503,7 @@ describe('integrate copilot', () => {
           await chooseCustomize(session);
           await session.accept('Install secrets detection?');
           await session.accept('Install MCP server?');
-          await session.decline('Install SonarQube plugin?');
+          await skipPluginChange(session);
           result = await session.waitFinish();
         } else {
           result = await harness.run('integrate copilot --non-interactive', { extraEnv });
@@ -527,7 +527,7 @@ describe('integrate copilot', () => {
         await chooseCustomize(session);
         await session.decline('Install secrets detection?');
         await session.accept('Install MCP server?');
-        await session.decline('Install SonarQube plugin?');
+        await skipPluginChange(session);
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);

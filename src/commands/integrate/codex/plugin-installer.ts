@@ -22,7 +22,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { ProcessTimedOutError } from '@/core/process/process.ts';
+import { ProcessTimedOutError, type SpawnResult } from '@/core/process/process.ts';
 
 import {
   CHECK_TIMEOUT_MS,
@@ -34,6 +34,7 @@ import {
   type PluginStatus,
   type RunAgentCommand,
 } from '../_common/agent-plugin-types.ts';
+import { singlePluginEntry } from '../_common/agent-plugin-types.ts';
 
 const LOCAL_MARKETPLACE = 'sonar';
 const OFFICIAL_PLUGIN = 'sonarqube@openai-curated-remote';
@@ -54,6 +55,63 @@ function codexStatus(output: string): PluginStatus {
   const parsed: unknown = JSON.parse(output);
   if (!parsed || typeof parsed !== 'object' || !('installed' in parsed)) return 'unknown';
   return jsonPluginStatus(JSON.stringify(parsed.installed), 'pluginId');
+}
+// Non-interactive removal checks allow for Codex's own 60-second remote catalog wait.
+const CODEX_REMOTE_CHECK_TIMEOUT_MS = 75_000;
+
+/** Installed entries for one plugin id, or undefined when the list is not recognisable. */
+function installedEntries(output: string, pluginId: string): unknown[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(output);
+    if (!parsed || typeof parsed !== 'object' || !('installed' in parsed)) return undefined;
+    if (!Array.isArray(parsed.installed)) return undefined;
+    const entries: unknown[] = parsed.installed;
+    return entries.filter(
+      (entry: unknown) =>
+        !!entry && typeof entry === 'object' && 'pluginId' in entry && entry.pluginId === pluginId,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+const FAILED_LIST: SpawnResult = { exitCode: 1, stdout: '', stderr: '' };
+
+/**
+ * Checks our "sonar" marketplace first, using the same source check as installing, and only then
+ * the slow remote catalog, so a copy from our marketplace never waits on it.
+ */
+async function listPluginsForRemoval(
+  installer: PluginInstaller,
+  run: RunAgentCommand,
+  interactive: boolean,
+): Promise<SpawnResult> {
+  const marketplace = await localMarketplace(run);
+  if (!marketplace) return FAILED_LIST;
+  if (marketplace === 'ours' || marketplace === 'unknown') {
+    const local = await run(
+      [...installer.list, '--marketplace', LOCAL_MARKETPLACE],
+      CHECK_TIMEOUT_MS,
+    );
+    if (local.exitCode !== 0) return FAILED_LIST;
+    const entries = installedEntries(local.stdout, LOCAL_PLUGIN);
+    if (!entries) return FAILED_LIST;
+    if (entries.length > 0) {
+      return { exitCode: 0, stdout: JSON.stringify({ installed: entries }), stderr: '' };
+    }
+  }
+  const remote = await run(
+    [...installer.list, '--marketplace', 'openai-curated-remote'],
+    interactive
+      ? (installer.removalCheckTimeoutMs ?? CHECK_TIMEOUT_MS)
+      : CODEX_REMOTE_CHECK_TIMEOUT_MS,
+  );
+  if (remote.exitCode !== 0 || remote.stderr.includes('failed to list remote marketplace plugins'))
+    return FAILED_LIST;
+  const entries = installedEntries(remote.stdout, OFFICIAL_PLUGIN);
+  return entries
+    ? { exitCode: 0, stdout: JSON.stringify({ installed: entries }), stderr: '' }
+    : FAILED_LIST;
 }
 
 /** Normalizes GitHub HTTPS/SSH URLs so equivalent spellings of our repository compare equal. */
@@ -174,7 +232,25 @@ async function ensureCodexPlugin(run: RunAgentCommand): Promise<PluginInstallOut
 }
 
 const installer: PluginInstaller = {
+  removalArgs: (output) => {
+    const entry = singlePluginEntry(output, 'pluginId', true);
+    if (entry?.installPolicy === 'INSTALLED_BY_DEFAULT') {
+      return {
+        reason:
+          'SonarQube plugin is installed by default in Codex and cannot be uninstalled; it has been left unchanged.',
+      };
+    }
+    if (
+      !entry ||
+      typeof entry.pluginId !== 'string' ||
+      !/^sonarqube@[a-zA-Z0-9._-]+$/.test(entry.pluginId)
+    )
+      return undefined;
+    return ['plugin', 'remove', entry.pluginId];
+  },
   command: 'codex',
+  removalCheckTimeoutMs: 5_000,
+  manualRemoval: [`codex plugin remove ${OFFICIAL_PLUGIN}`],
   list: ['plugin', 'list', '--json'],
   install: [
     ['plugin', 'marketplace', 'add', PLUGIN_REPOSITORY],
@@ -188,5 +264,6 @@ const installer: PluginInstaller = {
   ],
   status: codexStatus,
   ensureInstalled: ensureCodexPlugin,
+  listPluginsForRemoval: (run, interactive) => listPluginsForRemoval(installer, run, interactive),
 };
 export const codexPluginInstaller = installer;

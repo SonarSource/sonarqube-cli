@@ -91,6 +91,16 @@ async function ensureOpenCodePlugin(run: RunAgentCommand): Promise<PluginInstall
 }
 
 export const openCodePluginInstaller: PluginInstaller = {
+  removalArgs: (output) => {
+    const matches = output
+      .split(/\r?\n/)
+      .map((line) => line.trim().split(/\s+/))
+      .filter(([id]) => id === 'sonarqube');
+    const source = `github:${PLUGIN_REPOSITORY}#master`;
+    return matches.length === 1 && matches[0][2] === source
+      ? ['plugin', 'remove', source]
+      : undefined;
+  },
   command: 'opencode',
   list: LIST,
   install: [INSTALL],

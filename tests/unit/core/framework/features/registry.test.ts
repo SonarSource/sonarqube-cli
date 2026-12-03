@@ -627,6 +627,33 @@ describe('declarative integration framework', () => {
     expect((caughtError as Error).message).toContain('Installation cancelled');
   });
 
+  it.each([undefined, 'Managed externally'])(
+    'does not record an uninspectable feature as declined: %p',
+    async (inspection) => {
+      const integration = makeIntegration({
+        features: [
+          {
+            id: 'feature',
+            displayName: 'Feature',
+            inspectInstalled: () => inspection,
+            postFailureExample: { title: 'Manual setup', lines: ['Install manually'] },
+          },
+        ],
+      });
+      const selected = await selectForInvocation(integration, {
+        options: {},
+        targetRoot: tempDir,
+        scope: 'project',
+        nonInteractive: false,
+        state: getDefaultState('test'),
+      });
+      expect(selected.declined).toEqual([]);
+      expect(selected.toInstall).toEqual([]);
+      expect(selected.toRemove).toEqual([]);
+      if (inspection === undefined) expect(fake.findCall('note', 'Install manually')).toBeDefined();
+    },
+  );
+
   it('routes a user-confirmed uninstall to toRemove, not declined', async () => {
     const integration = makeIntegration({ features: [{ id: 'feature', displayName: 'Feature' }] });
     const state = getDefaultState('test');

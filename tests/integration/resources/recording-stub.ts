@@ -19,7 +19,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { RecordingStubConfig } from '../harness/recording-stub.ts';
 
@@ -35,6 +36,41 @@ const invocationIndex =
     ? readFileSync(config.invocationsFile, 'utf-8').trim().split('\n').filter(Boolean).length
     : 0;
 appendFileSync(config.invocationsFile, JSON.stringify({ argv: args, env }) + '\n');
+
+if (config.agent) {
+  const marker = join(
+    process.env.HOME ?? process.env.USERPROFILE ?? '.',
+    `.fake-agent-plugin-${config.agent}`,
+  );
+  const installed = existsSync(marker);
+  if (config.agent === 'opencode' && args[0] === '--version') process.exit(1);
+  if (config.agent === 'codex' && args.join(' ') === 'plugin marketplace list --json') {
+    process.stdout.write('{"marketplaces":[]}');
+  } else if (args.includes('list')) {
+    const output: Record<string, [string, string]> = {
+      claude: ['[]', '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]'],
+      codex: ['{"installed":[]}', '{"installed":[{"pluginId":"sonarqube@sonar"}]}'],
+      copilot: [
+        '[]',
+        '[{"name":"sonarqube","marketplace":"awesome-copilot","source":"installed"}]',
+      ],
+      agy: ['[]', '[{"name":"sonarqube"}]'],
+      devin: ['No plugins installed.', 'Installed plugins\n\n  • sonarqube v2.7.0'],
+      pi: [
+        'No packages installed.',
+        'User packages:\n  git:github.com/SonarSource/sonarqube-agent-plugins',
+      ],
+      opencode: [
+        'No plugins found',
+        'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master',
+      ],
+    };
+    process.stdout.write(output[config.agent]?.[installed ? 1 : 0] ?? '');
+  } else if (args.includes('install') || args.includes('add')) {
+    writeFileSync(marker, 'installed');
+  }
+  process.exit(0);
+}
 
 if (config.delegate) {
   const result = spawnSync(config.delegate, args, { stdio: 'inherit' });

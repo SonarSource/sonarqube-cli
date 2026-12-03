@@ -25,3 +25,12 @@ export async function chooseCustomize(session: InteractiveSession): Promise<void
   session.keyDown();
   session.keyEnter();
 }
+
+/** Decline a new plugin or keep an already-installed one without altering it. */
+export async function skipPluginChange(session: InteractiveSession): Promise<void> {
+  await session.waitText(
+    /Install SonarQube plugin\?|SonarQube plugin \(currently installed\)  Keep\?/,
+  );
+  if (session.output().includes('SonarQube plugin (currently installed)')) session.keyEnter();
+  else session.write('n');
+}
