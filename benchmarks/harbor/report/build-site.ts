@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { renderHomePage } from './home-page.ts';
 import { readJson } from './read-json.ts';
+import { renderRunPage, renderTrialPage } from './run-page.ts';
 
 const SCHEMA_VERSION = 2;
 const MAX_RECENT_RUNS = 10;
@@ -172,6 +173,8 @@ function build(publishedDir: string, newRunDir: string, outDir: string): void {
         : join(publishedDir, 'references', `${id}.json`);
     cpSync(source, join(outDir, 'references', `${id}.json`));
   }
+  writeFileSync(join(outDir, 'run.html'), renderRunPage());
+  writeFileSync(join(outDir, 'trial.html'), renderTrialPage());
   writeFileSync(join(outDir, 'index.json'), JSON.stringify(index));
   writeFileSync(join(outDir, 'index.html'), renderPage(outDir, index));
 }
