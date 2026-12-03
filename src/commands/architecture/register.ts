@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { InvalidArgumentError } from 'commander';
@@ -48,6 +49,7 @@ import { setProjectDirectives } from './directives/set/index.ts';
 import { type FindingsReadOptions, getFindings } from './findings/get/index.ts';
 import { getIntended } from './intended/get/index.ts';
 import { type SetFileOptions, setIntended } from './intended/set/index.ts';
+import { warnLegacyArchitectureSkills } from './legacy-skill.ts';
 
 function singleValue(option: SonarOption): SonarOption {
   const parseValue = option.parseArg;
@@ -204,10 +206,12 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
           'Run sonar integrate <agent> to set up the integration. ' +
           'See https://github.com/SonarSource/sonarqube-agent-plugins#readme.',
       );
+      const legacySkillRoots = [homedir()];
       if (!global) {
         const cwd = process.cwd();
         const { gitRoot, isGit } = findGitRoot(cwd);
         const root = isGit ? gitRoot : cwd;
+        legacySkillRoots.push(root);
         const marker = 'sonarqube-architecture-coding';
         await Promise.all(
           ['CLAUDE.md', 'AGENTS.md'].map((file) =>
@@ -224,5 +228,6 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
           ),
         );
       }
+      await warnLegacyArchitectureSkills(ctx.console, legacySkillRoots);
     });
 }

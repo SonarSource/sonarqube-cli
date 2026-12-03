@@ -97,6 +97,66 @@ describe('sonar architecture install-skill', () => {
     },
   );
 
+  it.each(['architecture install-skill', 'arch install-skill --global'])(
+    'warns about legacy copies in scope without changing them: %s',
+    async (command) => {
+      const content = '<!-- sonar:architecture-skill -->\n# Old skill with local edits\n';
+      for (const dir of [harness.cwd, harness.userHome]) {
+        dir.writeFile(CLAUDE_SKILL, content);
+        dir.writeFile(AGENTS_SKILL, content);
+      }
+
+      const result = await harness.run(command);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('may shadow the SonarQube plugin skill');
+      expect(result.stderr).toContain('review and remove this copy');
+      for (const file of [CLAUDE_SKILL, AGENTS_SKILL]) {
+        const projectPath = join(harness.cwd.path, file);
+        const userPath = join(harness.userHome.path, file);
+        expect(result.stderr).toContain(`Legacy standalone architecture skill found: ${userPath}`);
+        if (command.includes('--global')) {
+          expect(result.stderr).not.toContain(
+            `Legacy standalone architecture skill found: ${projectPath}`,
+          );
+        } else {
+          expect(result.stderr).toContain(
+            `Legacy standalone architecture skill found: ${projectPath}`,
+          );
+        }
+        expect(readFileSync(projectPath, 'utf8')).toBe(content);
+        expect(readFileSync(userPath, 'utf8')).toBe(content);
+      }
+    },
+  );
+
+  it('does not label custom skills without the managed marker as legacy', async () => {
+    const custom = '# Custom architecture skill\n';
+    harness.cwd.writeFile(CLAUDE_SKILL, custom);
+    harness.userHome.writeFile(AGENTS_SKILL, custom);
+
+    const result = await harness.run('architecture install-skill');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).not.toContain('Legacy standalone architecture skill found');
+    expect(readFileSync(join(harness.cwd.path, CLAUDE_SKILL), 'utf8')).toBe(custom);
+    expect(readFileSync(join(harness.userHome.path, AGENTS_SKILL), 'utf8')).toBe(custom);
+  });
+
+  it('warns without failing when a legacy skill path cannot be read', async () => {
+    harness.cwd.writeFile(join(CLAUDE_SKILL, 'keep.txt'), 'Keep this directory.');
+
+    const result = await harness.run('architecture install-skill');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      `Could not check for a legacy architecture skill at '${join(harness.cwd.path, CLAUDE_SKILL)}'`,
+    );
+    expect(readFileSync(join(harness.cwd.path, CLAUDE_SKILL, 'keep.txt'), 'utf8')).toBe(
+      'Keep this directory.',
+    );
+  });
+
   it('removes only the complete legacy block from project instruction files', async () => {
     harness.cwd.writeFile('CLAUDE.md', LEGACY_BLOCK);
     harness.cwd.writeFile('AGENTS.md', `# Team rules\n\n${LEGACY_BLOCK}\nKeep functions small.\n`);
