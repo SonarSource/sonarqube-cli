@@ -49,7 +49,7 @@ def select_plugin(inputs: dict) -> list[str]:
 
 
 def select_attempts(choice: str) -> list[int]:
-    if not choice.isdigit() or not MIN_ATTEMPTS <= int(choice) <= MAX_ATTEMPTS:
+    if not choice.isascii() or not choice.isdigit() or not MIN_ATTEMPTS <= int(choice) <= MAX_ATTEMPTS:
         fail(f"attempts must be a number from {MIN_ATTEMPTS} to {MAX_ATTEMPTS}, got '{choice}'")
     return list(range(1, int(choice) + 1))
 
