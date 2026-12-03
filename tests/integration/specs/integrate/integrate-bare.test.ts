@@ -23,6 +23,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { hookScriptName, TestHarness } from '../../harness';
+import { expectVortexHookInstalled } from '../../harness/cag-helpers';
 import { chooseCustomize } from './integrate-test-helpers';
 import { findInstalledFeature } from './state-helpers';
 
@@ -70,6 +71,221 @@ describe('integrate (bare command)', () => {
       expect(output).not.toContain('Select the tool you want to integrate with');
     },
     { timeout: 15000 },
+  );
+
+  it('succeeds when bulk setup finds no coding agents', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+
+    const result = await harness.run('integrate --all --non-interactive');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('No supported coding agents detected.');
+  });
+
+  it.each([false, true])(
+    'previews bulk setup before writing configuration (confirmed: %s)',
+    async (confirmed) => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      const existing = '{"mcpServers":{"sonarqube":{"command":"custom-sonar"}}}';
+      harness.userHome.writeFile('.claude.json', existing);
+      harness.userHome.writeFile('.codex/config.toml', '');
+
+      const session = harness.runInteractive('integrate --all', {
+        extraEnv: { SONARQUBE_CLI_MOCK_TTY: '1' },
+      });
+      await session.waitText('Claude Code: Needs review');
+      await session.waitText('Codex: Ready to configure');
+      await session.waitText('Set up the new coding agents listed above?');
+      expect(harness.userHome.exists('.codex', 'hooks.json')).toBe(false);
+      if (confirmed) session.keyLeft();
+      session.keyEnter();
+      const result = await session.waitFinish();
+
+      expect(result.exitCode).toBe(0);
+      expect(harness.userHome.file('.claude.json').asText()).toBe(existing);
+      expect(harness.userHome.exists('.codex', 'hooks.json')).toBe(confirmed);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'configures new agents and protects unrecorded Sonar settings',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      const existing = '{"mcpServers":{"sonarqube":{"command":"custom-sonar"}}}';
+      harness.userHome.writeFile('.claude.json', existing);
+      harness.userHome.writeFile('.codex/config.toml', '');
+
+      const result = await harness.run('integrate --all --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Claude Code: Needs review');
+      expect(result.stdout).toContain('Codex: Configured');
+      expect(harness.userHome.file('.claude.json').asText()).toBe(existing);
+      expect(harness.userHome.exists('.codex', 'hooks.json')).toBe(true);
+    },
+    { timeout: 30000 },
+  );
+
+  it.each([true, false])(
+    'honors explicit Claude feature removals across repeated bulk setup (keep secrets: %s)',
+    async (keepSecrets) => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      expect((await harness.run('integrate claude --non-interactive')).exitCode).toBe(0);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+
+      const removal = harness.runInteractive('integrate claude');
+      await chooseCustomize(removal);
+      const secretsPrompt = 'secrets detection (currently installed)  Keep?';
+      if (keepSecrets) {
+        await removal.accept(secretsPrompt);
+      } else {
+        await removal.decline(secretsPrompt);
+        await removal.accept('Proceed with removal?');
+      }
+      await removal.decline('MCP server (currently installed)  Keep?');
+      await removal.accept('Proceed with removal?');
+      expect((await removal.waitFinish()).exitCode).toBe(0);
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      harness.userHome.writeFile('.claude/marker', '');
+
+      const settings = harness.userHome.file('.claude', 'settings.json');
+      const originalHooks = keepSecrets ? settings.asText() : undefined;
+      for (let run = 0; run < 2; run++) {
+        const bulk = await harness.run('integrate --all --non-interactive');
+        expect(bulk.exitCode).toBe(0);
+        expect(bulk.stdout).toContain(
+          keepSecrets ? 'Claude Code: Already configured' : 'Claude Code: Skipped',
+        );
+        expect(harness.userHome.exists('.claude.json')).toBe(false);
+        expect(harness.userHome.exists('.claude', 'settings.json')).toBe(keepSecrets);
+        if (keepSecrets) expect(settings.asText()).toBe(originalHooks!);
+      }
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'preserves an unrecorded shared skill during bulk setup with Vortex entitlement',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken('test-token')
+        .withVortexEntitlement('my-org', 'my-org-uuid-v4')
+        .start();
+      const serverUrl = server.baseUrl();
+      harness.withAuth(serverUrl, 'test-token', 'my-org');
+      harness.state().withContextAugmentationBinaryInstalled();
+      harness.userHome.writeFile('.codex/config.toml', '');
+      harness.userHome.writeFile('.cursor/mcp.json', '{}');
+      const skillPath = '.agents/skills/sonar-context-augmentation/SKILL.md';
+      const skill = '# Legacy shared skill\n';
+      harness.userHome.writeFile(skillPath, skill);
+
+      const result = await harness.run('integrate --all --non-interactive', {
+        extraEnv: {
+          SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+          SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
+        },
+      });
+
+      expect(result.exitCode).toBe(0);
+      expectVortexHookInstalled(harness.userHome, 'codex', 'global');
+      expectVortexHookInstalled(harness.userHome, 'cursor', 'global');
+      expect(harness.userHome.file(skillPath).asText()).toBe(skill);
+    },
+    { timeout: 30000 },
+  );
+
+  it('protects escaped MCP names and the Copilot global hook configuration', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    const mcp = '{"mcpServers":{"\\u0073onarqube":{"command":"custom-sonar"}}}';
+    const copilot = '{"hooks":{"sessionStart":[{"bash":"sonar-vortex/custom-hook"}]}}';
+    harness.userHome.writeFile('.claude.json', mcp);
+    harness.userHome.writeFile('.copilot/hooks/hooks.json', copilot);
+
+    const result = await harness.run('integrate --all --non-interactive');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Claude Code: Needs review');
+    expect(result.stdout).toContain('Copilot: Needs review');
+    expect(harness.userHome.file('.claude.json').asText()).toBe(mcp);
+    expect(harness.userHome.file('.copilot', 'hooks', 'hooks.json').asText()).toBe(copilot);
+  });
+
+  it('preserves a standalone Copilot prompt-secrets hook during bulk setup', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    const copilot = JSON.stringify({
+      version: 1,
+      hooks: {
+        userPromptTransformed: [
+          { type: 'command', bash: '/custom/sonar-prompt-secrets/build-scripts/prompt-secrets.sh' },
+        ],
+      },
+    });
+    harness.userHome.writeFile('.copilot/hooks/hooks.json', copilot);
+
+    const result = await harness.run('integrate --all --non-interactive');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Copilot: Needs review');
+    expect(result.stdout).toContain("before running 'sonar integrate copilot'");
+    expect(harness.userHome.file('.copilot', 'hooks', 'hooks.json').asText()).toBe(copilot);
+  });
+
+  it('recognizes a custom Codex MCP table with whitespace in the key', async () => {
+    const server = await harness.newFakeServer().withAuthToken('test-token').start();
+    harness.withAuth(server.baseUrl(), 'test-token');
+    const config = '[mcp_servers . sonarqube]\ncommand = "custom-sonar"\n';
+    harness.userHome.writeFile('.codex/config.toml', config);
+
+    const setup = await harness.run('integrate --all --non-interactive');
+
+    expect(setup.exitCode).toBe(0);
+    expect(setup.stdout).toContain('Codex: Needs review');
+    expect(harness.userHome.file('.codex', 'config.toml').asText()).toBe(config);
+  });
+
+  it(
+    'continues past a partial install and preserves custom config added before the next run',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      harness.userHome.writeFile('.codex/config.toml', 'invalid TOML');
+      harness.userHome.writeFile('.copilot/marker', '{}');
+
+      const first = await harness.run('integrate --all --non-interactive');
+
+      expect(first.exitCode).toBe(1);
+      expect(first.stderr + first.stdout).toContain('Codex: Needs review');
+      expect(first.stdout).toContain('Copilot: Configured');
+      const hooks = harness.userHome.file('.codex', 'hooks.json').asText();
+
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      harness.userHome.writeFile('.codex/config.toml', '');
+      const hooksOnly = await harness.run('integrate --all --non-interactive');
+      expect(hooksOnly.exitCode).toBe(0);
+      expect(hooksOnly.stdout).toContain('Codex: Needs review');
+      expect(harness.userHome.file('.codex/config.toml').asText()).toBe('');
+
+      const customMcp = '[mcp_servers.sonarqube]\ncommand = "custom-sonar"\n';
+      harness.userHome.writeFile('.codex/config.toml', customMcp);
+      const retry = await harness.run('integrate --all --non-interactive');
+
+      expect(retry.exitCode).toBe(0);
+      expect(retry.stdout).toContain('Codex: Needs review');
+      expect(retry.stdout).toContain("before running 'sonar integrate codex'");
+      expect(retry.stdout).toContain('Copilot: Already configured');
+      expect(harness.userHome.file('.codex', 'config.toml').asText()).toBe(customMcp);
+      expect(harness.userHome.file('.codex', 'hooks.json').asText()).toBe(hooks);
+    },
+    { timeout: 30000 },
   );
 
   it(
@@ -204,6 +420,28 @@ describe('integrate (bare command)', () => {
 
   const CONFLICT_HINT =
     "→ Run 'sonar integrate' again anytime to add, customize or remove an agent.";
+
+  it(
+    'prints the coexistence warning once before explicit non-interactive bulk setup',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      harness.userHome.writeFile('.claude.json', '{}');
+      harness.userHome.writeFile('.cursor/marker', '{}');
+
+      const result = await harness.run('integrate --all --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Cursor and Claude Code may conflict at the hook level.');
+      expect(result.stdout.match(/may conflict at the hook level/g)).toHaveLength(1);
+      expect(result.stdout).toContain(CONFLICT_HINT);
+      expect(result.stdout).toContain('Cursor: Configured');
+      expect(result.stdout.indexOf(CONFLICT_HINT)).toBeLessThan(
+        result.stdout.indexOf('Installing '),
+      );
+    },
+    { timeout: 30000 },
+  );
 
   async function runBareIntegrateWithAgents(markers: string[]) {
     const server = await harness.newFakeServer().withAuthToken('test-token').start();

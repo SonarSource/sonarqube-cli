@@ -54,6 +54,7 @@ import type { IntegrateAgentOptions } from '../_common/types.ts';
 import { createVortexFeature } from '../_common/vortex.ts';
 import {
   buildCopilotHookEntry,
+  COPILOT_PROMPT_SECRETS_MARKER,
   HOOKS_JSON,
   hookScriptName,
   PROJECT_HOOKS_REL_DIR,
@@ -66,7 +67,6 @@ import {
 export const COPILOT_INTEGRATION_ID = 'copilot-cli';
 export const COPILOT_HOOKS_CONFIG_RESOURCE_ID = 'copilot-hooks-config';
 const COPILOT_DISPLAY_NAME = 'Copilot';
-const PROMPT_SECRETS_MARKER = 'sonar-prompt-secrets';
 const INSTRUCTIONS_FILENAME = 'sonarqube.instructions.md';
 const PROJECT_INSTRUCTIONS_REL_DIR = join('.github', 'instructions');
 
@@ -167,7 +167,7 @@ function resolveCopilotHookScriptPath(context: IntegrationContext): string {
 function resolvePromptSecretsHookScriptPath(context: IntegrationContext): string {
   return join(
     resolveHooksDir(context),
-    PROMPT_SECRETS_MARKER,
+    COPILOT_PROMPT_SECRETS_MARKER,
     'build-scripts',
     `prompt-secrets${hookScriptExtension()}`,
   );
@@ -245,12 +245,12 @@ function createCopilotSecretsDetectionResources(): ResourceDeclaration[] {
       targetPath: resolveHooksJsonPath,
       defaultValue: { version: 1, hooks: {} },
       patch: (document, context) =>
-        upsertCopilotHooks(document, PROMPT_SECRETS_MARKER, {
+        upsertCopilotHooks(document, COPILOT_PROMPT_SECRETS_MARKER, {
           userPromptTransformed: buildCopilotHookEntry(
             resolveCopilotHookCommandPath(context, resolvePromptSecretsHookScriptPath(context)),
           ),
         }),
-      removePatch: (document) => removeCopilotHooks(document, [PROMPT_SECRETS_MARKER]),
+      removePatch: (document) => removeCopilotHooks(document, [COPILOT_PROMPT_SECRETS_MARKER]),
     }),
   ];
 }
