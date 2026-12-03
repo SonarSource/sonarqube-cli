@@ -334,6 +334,64 @@ describe('sonar stats', () => {
     { timeout: 15000 },
   );
 
+  it('lists --full in help', async () => {
+    const result = await harness.run('stats --help');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('--full');
+  });
+
+  it(
+    'accepts --full and prints no hints in the empty state',
+    async () => {
+      const result = await harness.run('stats --full');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('nothing recorded yet');
+      expect(result.stdout).not.toContain('sonar list issues');
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'prints the short-view hints for a recorded run and only the list-issues hint with --full',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+      const scan = await harness.run('analyze secrets secrets.js');
+      expect(scan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+
+      const short = await harness.run('stats');
+      const full = await harness.run('stats --full');
+
+      expect(short.stdout).toContain('→ See open issues in this project: sonar list issues');
+      expect(short.stdout).toContain('→ More detail: sonar stats --full');
+      expect(full.stdout).toContain('→ See open issues in this project: sonar list issues');
+      expect(full.stdout).not.toContain('More detail');
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    '--json prints the same view-model with and without --full and no hints',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+      const scan = await harness.run('analyze secrets secrets.js');
+      expect(scan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+
+      const plain = await harness.run('stats --json');
+      const full = await harness.run('stats --json --full');
+
+      expect(full.exitCode).toBe(0);
+      expect(full.stdout).toBe(plain.stdout);
+      expect(full.stdout).not.toContain('sonar list issues');
+    },
+    { timeout: 30000 },
+  );
+
   it('omits --since from help', async () => {
     const result = await harness.run('stats --help');
 

@@ -1101,6 +1101,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .stage(Stage.Alpha)
     .description('Show what the CLI has caught or prevented for you')
     .option('--json', 'Output as JSON for machine consumption')
+    .option('--full', 'Show the full view with more detail')
     .anonymousAction((ctx, options: StatsOptions) => stats(options, ctx));
 
   registerArchitectureCommands(COMMAND_TREE);

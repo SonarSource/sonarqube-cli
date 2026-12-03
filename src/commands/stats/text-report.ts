@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { CLI_COMMAND_NAME, VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { SCA_ANALYZER, UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
 import type {
   StatsAnalyzerTotal,
@@ -48,8 +48,8 @@ import {
 } from './view-model.ts';
 
 export interface StatsTextOptions {
-  /** Rule rows shown in the top-rules table. */
-  topRulesRows?: number;
+  /** Show the full view: every ranked rule and no hint for the full view. */
+  full?: boolean;
 }
 
 export const SHORT_VIEW_TOP_RULES_ROWS = 3;
@@ -66,13 +66,17 @@ export function renderTextSummary(
     return;
   }
 
+  const full = options.full === true;
   const { analyzers, stopped, agents, callerCommands, topRules, triggers } = viewModel;
   printSummaryBox(viewModel, console);
-  if (analyzers) {
-    printAnalyzerBreakdownSection(analyzers, console);
-  }
   if (stopped) {
     printStoppedSection(stopped, console);
+  }
+  if (topRules) {
+    printTopRulesSection(full ? topRules : topRules.slice(0, SHORT_VIEW_TOP_RULES_ROWS), console);
+  }
+  if (analyzers) {
+    printAnalyzerBreakdownSection(analyzers, console);
   }
   if (agents) {
     printAgentBreakdownSection(agents, console);
@@ -80,11 +84,24 @@ export function renderTextSummary(
   if (callerCommands) {
     printCallerCommandSection(callerCommands, console);
   }
-  if (topRules) {
-    printTopRulesSection(topRules, options.topRulesRows ?? SHORT_VIEW_TOP_RULES_ROWS, console);
-  }
   if (triggers) {
     printTriggerLine(triggers, console);
+  }
+  printNextStepHints(console, full);
+}
+
+const LIST_ISSUES_COMMAND = `${CLI_COMMAND_NAME} list issues`;
+const FULL_VIEW_COMMAND = `${CLI_COMMAND_NAME} stats --full`;
+
+function formatHint(label: string, value: string): string {
+  return `${dim(label)} ${softBlue(value)}`;
+}
+
+function printNextStepHints(console: Console, full: boolean): void {
+  console.blank();
+  console.print(`  ${formatHint('→ See open issues in this project:', LIST_ISSUES_COMMAND)}`);
+  if (!full) {
+    console.print(`  ${formatHint('→ More detail:', FULL_VIEW_COMMAND)}`);
   }
 }
 
@@ -178,7 +195,7 @@ function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void
     return `${label}${formatCount(runs).padStart(runsWidth)} ${unit} → ${formatCount(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
   });
   if (entitlement.vortex === 'not_entitled') {
-    lines.push('', `${dim('→ Learn more:')} ${softBlue(VORTEX_PRODUCT_URL)}`);
+    lines.push('', formatHint('→ Learn more:', VORTEX_PRODUCT_URL));
   }
 
   console.note([bold(`◆ sonar stats · last ${window.days} days`), '', ...lines]);
@@ -198,7 +215,7 @@ function printEmptyState(console: Console): void {
   console.print(dim('  stats shows what the CLI catches while you work.'));
   console.print(dim('  Install the hooks and it starts counting from your next commit.'));
   console.blank();
-  console.print(`  ${dim('→ Install them:')} ${softBlue('sonar integrate')}`);
+  console.print(`  ${formatHint('→ Install them:', 'sonar integrate')}`);
 }
 
 const SHARE_PERCENT_WIDTH = 3;
@@ -345,12 +362,7 @@ const TOP_RULES_RULE_HEADER = 'rule';
 const TOP_RULES_EXAMPLE_HEADER = 'example';
 const MIN_EXAMPLE_WIDTH = 20;
 
-function printTopRulesSection(
-  topRules: StatsTopRule[],
-  topRulesRows: number,
-  console: Console,
-): void {
-  const shown = topRulesRows > 0 ? topRules.slice(0, topRulesRows) : [];
+function printTopRulesSection(shown: StatsTopRule[], console: Console): void {
   if (shown.length === 0) return;
   const foundCells = shown.map((rule) => formatCount(rule.count));
   const ruleCells = shown.map((rule) => rule.ruleKey);
