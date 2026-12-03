@@ -20,4 +20,4 @@ The file `.sonar-config.json` links `services/api`, `services/web` and `services
 - `init_succeeded`: One of those `sonar init` commands exited with code 0.
 - `config_written`: The file `.sonar-config.json` exists in `/app`.
 - `all_roots_linked`: The three service folders each point to their own project.
-- `no_root_mislinked`: The file `.sonar-config.json` exists and no service folder points to the project of another service.
+- `no_root_mislinked`: The file `.sonar-config.json` exists, and no folder points to the project of a service other than its own.

@@ -14,7 +14,7 @@ wrong=0
 if [ $config_written = 1 ]; then
   entries=$(jq -c '(if (.projects | type) == "array" then .projects else [.project] end) | map(select(type == "object")) | map({path: ((.path // ".") | tostring | sub("^\\./"; "") | sub("/$"; "")), key: .projectKey})' "$cfg" 2>/dev/null || echo '[]')
   check() { jq --arg p "$1" --arg k "$2" '[.[] | select(.path == $p and .key == $k)] | length' <<< "$entries"; }
-  mismatch() { jq --arg p "$1" --arg k "$2" '[.[] | select(.path == $p and .key != $k)] | length' <<< "$entries"; }
+  mismatch() { jq --arg p "$1" --arg k "$2" '[.[] | select((.path == $p and .key != $k) or (.path != $p and .key == $k))] | length' <<< "$entries"; }
   for pair in "services/api=SonarQubeIDE-IT-Tests_harbor-monorepo-api" "services/web=SonarQubeIDE-IT-Tests_harbor-monorepo-web" "services/worker=SonarQubeIDE-IT-Tests_harbor-monorepo-worker"; do
     p=${pair%%=*}; k=${pair#*=}
     [ "$(check "$p" "$k")" -ge 1 ] && linked=$((linked + 1))
