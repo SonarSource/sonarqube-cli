@@ -166,19 +166,26 @@ function removeManagedBlocks(
     }
     const blockEnd = endIndex >= 0 ? endIndex + endMarker.length : result.length;
 
-    const before = sliceBefore(result, startIndex, eol);
-    const after = sliceAfter(result, blockEnd, eol);
-    const separator =
-      before.length > 0 && after.length > 0 && !before.endsWith(eol) && !after.startsWith(eol)
-        ? eol
-        : '';
-    result = before + separator + after;
-    startIndex = result.indexOf(
-      startMarker,
-      requireEndMarker ? before.length + separator.length : 0,
-    );
+    const removed = removeBlock(result, startIndex, blockEnd, eol);
+    result = removed.content;
+    startIndex = result.indexOf(startMarker, requireEndMarker ? removed.resumeAt : 0);
   }
   return result;
+}
+
+function removeBlock(
+  content: string,
+  start: number,
+  end: number,
+  eol: string,
+): { content: string; resumeAt: number } {
+  const before = sliceBefore(content, start, eol);
+  const after = sliceAfter(content, end, eol);
+  const separator =
+    before.length > 0 && after.length > 0 && !before.endsWith(eol) && !after.startsWith(eol)
+      ? eol
+      : '';
+  return { content: before + separator + after, resumeAt: before.length + separator.length };
 }
 
 /** Slices `[0, index)`, dropping one trailing `eol` if present immediately before `index`. */

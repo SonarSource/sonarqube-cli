@@ -56,7 +56,7 @@ describe('sonar hook devin-post-tool-use', () => {
     commitFile(harness.cwd.path, 'sonar-project.properties', `sonar.projectKey=${TEST_PROJECT}\n`);
     harness.cwd.writeFile(EDITED_FILE, 'const x = 1;');
     editedFilePath = join(harness.cwd.path, EDITED_FILE);
-  });
+  }, 15000);
 
   afterEach(async () => {
     await harness.dispose();

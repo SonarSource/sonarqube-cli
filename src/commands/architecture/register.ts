@@ -207,13 +207,11 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
         const { gitRoot, isGit } = findGitRoot(cwd);
         const root = isGit ? gitRoot : cwd;
         const marker = 'sonarqube-architecture-coding';
-        for (const file of ['CLAUDE.md', 'AGENTS.md']) {
-          await removeTextSnippet(
-            join(root, file),
-            sonarBeginMarker(marker),
-            sonarEndMarker(marker),
-          );
-        }
+        await Promise.all(
+          ['CLAUDE.md', 'AGENTS.md'].map((file) =>
+            removeTextSnippet(join(root, file), sonarBeginMarker(marker), sonarEndMarker(marker)),
+          ),
+        );
       }
     });
 }
