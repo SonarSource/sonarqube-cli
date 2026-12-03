@@ -109,8 +109,8 @@ describe('sonar stats', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('sonar stats · last 30 days');
       expect(result.stdout).toMatch(/Secrets +1 scan +→ +1 unique secret detected/);
-      expect(result.stdout).toMatch(/Vortex +0 analyses +→ +0 issues found/);
-      expect(result.stdout).toMatch(/Dependencies +0 scans +→ +0 newly introduced risks/);
+      expect(result.stdout).toMatch(/Vortex +no data in the last 30 days/);
+      expect(result.stdout).toMatch(/Dependencies +no data in the last 30 days/);
       expect(result.stdout).toContain('Analyses run by scanner');
     },
     { timeout: 30000 },
@@ -290,11 +290,11 @@ describe('sonar stats', () => {
   );
 
   it.each([
-    { daysAgo: 29, expectedRuns: 1 },
-    { daysAgo: 30, expectedRuns: 0 },
+    { daysAgo: 29, expectedRuns: 1, expectedSecretsRow: /Secrets +1 scan +→/ },
+    { daysAgo: 30, expectedRuns: 0, expectedSecretsRow: /Secrets +no data in the last 30 days/ },
   ])(
     'limits text and JSON to 30 UTC days for an event $daysAgo days ago',
-    async ({ daysAgo, expectedRuns }) => {
+    async ({ daysAgo, expectedRuns, expectedSecretsRow }) => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
       harness.cwd.writeFile('clean.js', 'const value = 1;');
@@ -318,7 +318,7 @@ describe('sonar stats', () => {
       const text = await harness.run('stats');
       expect(text.exitCode).toBe(0);
       expect(text.stdout).toContain('sonar stats · last 30 days');
-      expect(text.stdout).toMatch(new RegExp(`Secrets +${expectedRuns} scans? +→`));
+      expect(text.stdout).toMatch(expectedSecretsRow);
     },
     { timeout: 30000 },
   );
