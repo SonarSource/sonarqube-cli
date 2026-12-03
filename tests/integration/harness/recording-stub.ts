@@ -38,6 +38,8 @@ export interface StubResponse {
 export interface RecordingStubConfig {
   invocationsFile: string;
   captureEnv?: string[];
+  /** Agent CLI simulation, scoped to each harness home. */
+  agent?: string;
   /** Real binary run with the recorded argv and stdio. When absent, the stub answers from `responses`. */
   delegate?: string;
   /** Keyed by the first argument (the subcommand). */

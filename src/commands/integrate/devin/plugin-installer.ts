@@ -33,6 +33,10 @@ function devinStatus(output: string): PluginStatus {
 }
 
 export const devinPluginInstaller: PluginInstaller = {
+  removalArgs: (output) =>
+    output.split(/\r?\n/).filter((line) => /^\s*•\s+sonarqube(?:\s|$)/.test(line)).length === 1
+      ? ['plugins', 'remove', 'sonarqube', '--local']
+      : undefined,
   command: 'devin',
   list: ['plugins', 'list'],
   install: [['plugins', 'install', '--local', '--yes', PLUGIN_REPOSITORY]],

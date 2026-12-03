@@ -128,11 +128,14 @@ export async function customizeFeatureSelection<TOptions>(
   const toRemove = [...recommended.toRemove];
   const declined = [...recommended.declined];
 
-  for (const application of recommended.toInstall) {
+  for (const candidate of recommended.toInstall) {
+    const inspected = await inspectCustomizableFeature(candidate, console); // NOSONAR: prompts must run sequentially.
+    if (!inspected) continue;
+    const { application, installed } = inspected;
     const { feature } = application;
-    const action = await resolveAvailableFeatureAction(feature, application.installed, console);
+    const action = await resolveAvailableFeatureAction(feature, installed, console); // NOSONAR: prompts must run sequentially.
     if (action === 'install') {
-      toInstall.push(await customizeSubfeatureSelection(application, declined, console));
+      toInstall.push(await customizeSubfeatureSelection(application, declined, console)); // NOSONAR: prompts must run sequentially.
     } else if (action === 'uninstall') {
       toRemove.push(application);
     } else {
@@ -141,6 +144,35 @@ export async function customizeFeatureSelection<TOptions>(
   }
 
   return { toInstall, toRemove, declined };
+}
+
+async function inspectCustomizableFeature<TOptions>(
+  application: FeatureApplication<TOptions>,
+  console: Console,
+): Promise<{ application: FeatureApplication<TOptions>; installed: boolean } | undefined> {
+  const { feature } = application;
+  if (!feature.inspectInstalled) return { application, installed: application.installed };
+  const inspected = await feature.inspectInstalled(application.targetRoot, {
+    recorded: application.installed,
+    console,
+  });
+  if (typeof inspected === 'string') {
+    console.warn(inspected);
+    return undefined;
+  }
+  if (inspected === undefined) {
+    console.warn(
+      `Could not check whether ${feature.displayName} is installed; leaving it unchanged.`,
+    );
+    if (feature.postFailureExample) {
+      console.note(feature.postFailureExample.lines.join('\n'), feature.postFailureExample.title);
+    }
+    return undefined;
+  }
+  return {
+    application: inspected ? { ...application, removeExternal: inspected } : application,
+    installed: inspected !== null,
+  };
 }
 
 async function customizeSubfeatureSelection<TOptions>(

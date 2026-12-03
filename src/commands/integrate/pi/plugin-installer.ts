@@ -45,6 +45,19 @@ function piStatus(output: string): PluginStatus {
 }
 
 export const piPluginInstaller: PluginInstaller = {
+  removalArgs: (output) => {
+    const section = output.split(/^(?:Project|Local) packages:/m)[0];
+    const matches = section
+      .split(/\r?\n/)
+      .filter((line) => /^ {2}\S/.test(line))
+      .map((line) => line.trim().replace(/ \(filtered\)$/, ''))
+      .filter((line) =>
+        /^(?:git:github\.com\/|https:\/\/github\.com\/|git@github\.com:)SonarSource\/sonarqube-agent-plugins(?:\.git)?(?:@[^\s]+)?$/.test(
+          line,
+        ),
+      );
+    return matches.length === 1 ? ['remove', matches[0]] : undefined;
+  },
   command: 'pi',
   list: ['list'],
   install: [['install', `git:github.com/${PLUGIN_REPOSITORY}`]],
