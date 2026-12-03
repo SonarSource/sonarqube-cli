@@ -520,6 +520,8 @@ function validateLoginOptions(options: AuthLoginOptions): void {
 }
 
 export interface AuthLoginOptions {
+  agentSetup?: boolean;
+  format?: string;
   server?: string;
   org?: string;
   withToken?: boolean;

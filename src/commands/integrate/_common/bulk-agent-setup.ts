@@ -57,6 +57,7 @@ import {
   setupMatches,
   type SetupTarget,
 } from './pending-agent-setup.ts';
+import type { SetupSource } from './types.ts';
 
 type AgentSetupStatus = 'Ready to configure' | 'Already configured' | 'Skipped' | 'Needs review';
 type AgentSetupOutcome =
@@ -189,7 +190,7 @@ export async function integrateAllAgents(
   auth: ResolvedAuth | null,
   agents = detectInstalledAgents(),
   target: SetupTarget = {},
-  pendingOnly = false,
+  source: SetupSource = 'bulk',
 ): Promise<void> {
   if (!agents.length) {
     ctx.console.info('No supported coding agents detected.');
@@ -201,14 +202,14 @@ export async function integrateAllAgents(
     const earlierFailed = await previous;
     try {
       const outcome = await withAgentInstallLock(() =>
-        configureAgent(ctx, agent, auth, target, pendingOnly),
+        configureAgent(ctx, agent, auth, target, source),
       );
       ctx.console.print(setupMessage(agent, outcome));
-      return earlierFailed || (pendingOnly && outcome === 'Needs review');
+      return earlierFailed || (source === 'deferred' && outcome === 'Needs review');
     } catch (error) {
       const guidance = (await hasExistingConfig(agent))
         ? setupMessage(agent, 'Needs review')
-        : `${agentDisplayName(agent)}: Retry setup with '${pendingOnly ? RESUME_SETUP_COMMAND : 'sonar integrate --all --non-interactive'}'.`;
+        : `${agentDisplayName(agent)}: Retry setup with '${source === 'deferred' ? RESUME_SETUP_COMMAND : 'sonar integrate --all --non-interactive'}'.`;
       ctx.console.warn(`${guidance} ${(error as Error).message}`);
       return true;
     }
@@ -221,7 +222,7 @@ async function configureAgent(
   agent: DetectedAgentId,
   auth: ResolvedAuth | null,
   target: SetupTarget,
-  pendingOnly: boolean,
+  source: SetupSource,
 ): Promise<AgentSetupOutcome> {
   const state = loadState();
   const status = await agentSetupStatus(agent, state);
@@ -229,7 +230,7 @@ async function configureAgent(
 
   const id = AGENT_INTEGRATION_IDS[agent];
   const pending = state.integrations.onboarding?.[id];
-  if (pendingOnly && (!pending || !auth || !setupMatches(auth, pending))) {
+  if (source === 'deferred' && (!pending || !auth || !setupMatches(auth, pending))) {
     return 'Setup no longer pending for this connection';
   }
   const requested = combineSetupTargets(pending, target);
@@ -253,7 +254,10 @@ async function configureAgent(
   }
   const installContext = ctx.withAuth(auth);
   try {
-    await AGENT_INTEGRATION_HANDLERS[id](BULK_SETUP_OPTIONS, installContext);
+    await AGENT_INTEGRATION_HANDLERS[id](
+      { ...BULK_SETUP_OPTIONS, setupSource: source },
+      installContext,
+    );
   } finally {
     ctx.recordTelemetry(...installContext.telemetryFacts());
     for (const fact of installContext.statsFacts()) ctx.recordStats(() => fact);
@@ -288,7 +292,7 @@ export async function resumePendingAgentSetups(
     .filter((pending) => setupMatches(auth, pending))
     .map((pending) => pending.agent);
   if (!agents.length) return false;
-  await integrateAllAgents(ctx, auth, agents, {}, true);
+  await integrateAllAgents(ctx, auth, agents, {}, 'deferred');
   return true;
 }
 
