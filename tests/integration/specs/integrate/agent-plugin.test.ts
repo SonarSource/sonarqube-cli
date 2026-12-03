@@ -455,6 +455,20 @@ describe('agent plugin installation', () => {
       expect(argvs(calls).some((args) => args[1] === 'remove')).toBe(false);
     }, 30000);
 
+    it('forgets a recorded plugin that is gone when Customize declines reinstalling it', async () => {
+      await withRecordedPlugin([NONE, EMPTY]);
+      const session = harness.runInteractive('integrate codex');
+      await chooseCustomize(session);
+      await session.accept('secrets detection (currently installed)  Keep?');
+      await session.accept('MCP server (currently installed)  Keep?');
+      await session.decline('Install SonarQube plugin?');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(findInstalledFeature(harness, 'codex', 'agent-plugin', 'global')).toBeUndefined();
+      expect(result.stdout).not.toContain('Removing SonarQube plugin');
+      expect(result.stdout).not.toContain('Removed');
+    }, 30000);
+
     it('leaves an unrecorded plugin unchanged when the check is too slow', async () => {
       stub('codex', [NONE, SLOW_REMOTE]);
       const result = await customizeWithoutPluginPrompt();

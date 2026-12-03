@@ -105,12 +105,8 @@ describe('customizeFeatureSelection', () => {
     );
 
     expect(result.toInstall).toEqual([]);
-    expect(result.toRemove).toHaveLength(1);
-    expect(result.toRemove[0]).toMatchObject({
-      feature: { id: 'removed' },
-      installed: true,
-    });
-    expect(typeof result.toRemove[0]?.removeExternal).toBe('function');
-    expect(result.declined).toEqual([]);
+    expect(result.toRemove).toEqual([]);
+    expect(result.declined).toEqual(['removed']);
+    expect(result.forgotten?.map(({ feature }) => feature.id)).toEqual(['removed']);
   });
 });

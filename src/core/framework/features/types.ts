@@ -131,6 +131,8 @@ export interface FeatureSelectionResult<TOptions = Record<string, unknown>> {
   toRemove: FeatureApplication<TOptions>[];
   /** Ids of features offered (`ask`) and deliberately declined; feeds telemetry's `features_declined`. */
   declined: string[];
+  /** Declined features recorded in state but no longer present; only their state entry is dropped. */
+  forgotten?: FeatureApplication<TOptions>[];
 }
 
 export type FeaturePreview = string | ((activeSubfeatureIds: readonly string[]) => string);

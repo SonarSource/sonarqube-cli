@@ -127,6 +127,7 @@ export async function customizeFeatureSelection<TOptions>(
   const toInstall: FeatureApplication<TOptions>[] = [];
   const toRemove = [...recommended.toRemove];
   const declined = [...recommended.declined];
+  const forgotten = [...(recommended.forgotten ?? [])];
 
   for (const candidate of recommended.toInstall) {
     const inspected = await inspectCustomizableFeature(candidate, console); // NOSONAR: prompts must run sequentially.
@@ -138,15 +139,14 @@ export async function customizeFeatureSelection<TOptions>(
       toInstall.push(await customizeSubfeatureSelection(application, declined, console)); // NOSONAR: prompts must run sequentially.
     } else if (action === 'uninstall') {
       toRemove.push(application);
-    } else if (application.installed) {
-      // Recorded in state but no longer present in the agent: drop the stale record only.
-      toRemove.push({ ...application, removeExternal: async () => undefined });
     } else {
       declined.push(feature.id);
+      // Recorded in state but no longer present in the agent: drop the stale record only.
+      if (application.installed && !installed) forgotten.push(application);
     }
   }
 
-  return { toInstall, toRemove, declined };
+  return { toInstall, toRemove, declined, forgotten };
 }
 
 async function inspectCustomizableFeature<TOptions>(
