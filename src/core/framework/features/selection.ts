@@ -138,6 +138,9 @@ export async function customizeFeatureSelection<TOptions>(
       toInstall.push(await customizeSubfeatureSelection(application, declined, console)); // NOSONAR: prompts must run sequentially.
     } else if (action === 'uninstall') {
       toRemove.push(application);
+    } else if (application.installed) {
+      // Recorded in state but no longer present in the agent: drop the stale record only.
+      toRemove.push({ ...application, removeExternal: async () => {} });
     } else {
       declined.push(feature.id);
     }

@@ -20,8 +20,12 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { hasCustomizableChoices } from '@/core/framework/features/selection.ts';
+import {
+  customizeFeatureSelection,
+  hasCustomizableChoices,
+} from '@/core/framework/features/selection.ts';
 import type { FeatureApplication, SubfeatureApplication } from '@/core/framework/features/types.ts';
+import { FakeConsole } from '../../../_common/fake-console.ts';
 
 function subfeature(
   id: string,
@@ -83,5 +87,29 @@ describe('hasCustomizableChoices', () => {
     ],
   ])('%s → %p', (_, features, expected) => {
     expect(hasCustomizableChoices(features)).toBe(expected);
+  });
+});
+
+describe('customizeFeatureSelection', () => {
+  it('prunes a stale recorded installation when the user declines reinstall', async () => {
+    const console = new FakeConsole();
+    console.queueResponse(false);
+    const application = feature('removed');
+    application.installed = true;
+    application.feature.inspectInstalled = () => null;
+
+    const result = await customizeFeatureSelection(
+      { toInstall: [application], toRemove: [], declined: [] },
+      console,
+    );
+
+    expect(result.toInstall).toEqual([]);
+    expect(result.toRemove).toHaveLength(1);
+    expect(result.toRemove[0]).toMatchObject({
+      feature: { id: 'removed' },
+      installed: true,
+    });
+    expect(typeof result.toRemove[0]?.removeExternal).toBe('function');
+    expect(result.declined).toEqual([]);
   });
 });
