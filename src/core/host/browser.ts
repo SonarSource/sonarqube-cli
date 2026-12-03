@@ -46,11 +46,6 @@ export async function openBrowser(url: string): Promise<void> {
     args = [url];
   }
 
-  return launchDetached(command, args);
-}
-
-/** Starts `command` without waiting for it to finish: resolves once it runs, rejects when it cannot start. */
-export function launchDetached(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {
       stdio: 'ignore',
