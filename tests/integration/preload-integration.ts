@@ -22,18 +22,44 @@
 // integration `bun test` invocations, not the global bunfig preload).
 //
 // Integration tests spawn the real ~117 MB compiled binary out-of-process. On
-// Windows the first cold launch is scanned by Defender and can take ~8s, and
-// under `--parallel` several spawns contend at once. Bun's default 5000ms
-// per-test timeout sits below that, so slow-but-correct spawns fail randomly.
+// Windows the first cold launch is scanned by Defender (~8s here, worse when
+// `--parallel` fires several first-spawns at once). That cold cost otherwise
+// lands inside whichever test spawns first and blows its timeout — the observed
+// flakiness is a single spawn taking 8–15s, not a hang.
 //
-// Align the per-test ceiling with the harness's own per-spawn guard, which
-// already kills and reports a genuinely hung CLI at this limit
-// (see interactive-session.ts). Fast tests still return immediately — this only
-// raises the ceiling for failures, so green runs are unaffected. Individual
-// tests may still tighten or loosen their own budget via setDefaultTimeout().
+// Fix the root cause for the whole suite in one place: warm the binary once,
+// here, before any timed test runs, so every test spawns an already-scanned
+// image. This protects tests regardless of their individual timeout (most set
+// their own explicit budget, which a raised default could not help).
 
 import { setDefaultTimeout } from 'bun:test';
 
-import { DEFAULT_CLI_TIMEOUT_MS } from './harness/cli-runner';
+import { ISOLATED_CLI_SPAWN_ENV } from '../_common/isolated-cli-env';
+import { DEFAULT_CLI_TIMEOUT_MS, getCliBinaryPath } from './harness/cli-runner';
 
+// Margin for the minority of tests that rely on the bare default; aligns with
+// the harness's own per-spawn guard (interactive-session.ts). Costs nothing on
+// green runs — a passing test returns immediately. Per-test overrides still win.
 setDefaultTimeout(DEFAULT_CLI_TIMEOUT_MS);
+
+// Best-effort warm-up: never fail or hang the suite if it misbehaves. Spawn the
+// same binary the harness uses until a launch returns quickly (warm) or we hit
+// the attempt cap — self-tuning, so already-warm machines pay ~one cheap spawn.
+try {
+  const binaryPath = getCliBinaryPath();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const startedAt = Date.now();
+    const proc = Bun.spawn([binaryPath, '--version'], {
+      // Match the harness: telemetry/Sentry off, isolated config — never touch real user state.
+      env: { ...process.env, ...ISOLATED_CLI_SPAWN_ENV },
+      stdout: 'ignore',
+      stderr: 'ignore',
+    });
+    const killer = setTimeout(() => proc.kill(), 20_000);
+    await proc.exited;
+    clearTimeout(killer);
+    if (Date.now() - startedAt < 2_000) break; // binary is warm
+  }
+} catch {
+  // Warm-up is an optimization only; fall through and let the tests run.
+}
