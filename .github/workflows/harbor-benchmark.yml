@@ -10,20 +10,8 @@ on:
         options:
           - without
           - with
-      task_integrate_happy:
-        description: "Task: integrate--happy"
-        type: boolean
-        default: true
-      task_auth_missing_org:
-        description: "Task: auth--missing-org"
-        type: boolean
-        default: true
       task_secrets_context_prompt:
         description: "Task: secrets-context--prompt"
-        type: boolean
-        default: true
-      task_secrets_context_file_read:
-        description: "Task: secrets-context--file-read"
         type: boolean
         default: true
       task_onboard_new_project_set_up:
