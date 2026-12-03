@@ -58,8 +58,12 @@ export async function resolveGitBranchAtRepoRoot(repoRoot: string): Promise<stri
 
 const ORIGIN_HEAD_PREFIX = 'origin/';
 const LS_REMOTE_TIMEOUT_MS = 10_000;
-// Fails instead of waiting for credentials nobody is there to type.
-const NON_INTERACTIVE_GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+// Any prompt, for a password, a passphrase or a host key, fails the lookup instead.
+const NON_INTERACTIVE_GIT_ENV = {
+  GIT_TERMINAL_PROMPT: '0',
+  GCM_INTERACTIVE: 'never',
+  GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
+};
 
 /**
  * The default branch of `origin`: the one a clone recorded as `origin/HEAD`, or else the one the
