@@ -106,10 +106,11 @@ describe('buildStatsViewModel', () => {
       topSecretTypes: [{ label: 'fixture', count: 3 }],
     });
     expect(model.agents).toEqual({
-      total: 5,
+      totalRuns: 3,
+      totalFindings: 5,
       rows: [
-        { agent: 'unidentified', runs: 2, findings: 3, sharePercent: 60 },
-        { agent: 'codex', runs: 1, findings: 2, sharePercent: 40 },
+        { agent: 'unidentified', runs: 2, findings: 3, runsSharePercent: 67 },
+        { agent: 'codex', runs: 1, findings: 2, runsSharePercent: 33 },
       ],
       hitRate: { runsWithFindings: 2, totalRuns: 3, hitPercent: 67 },
     });
@@ -221,8 +222,9 @@ describe('buildStatsViewModel', () => {
     );
 
     expect(model.agents).toEqual({
-      total: 0,
-      rows: [{ agent: 'codex', runs: 0, findings: 0, sharePercent: 0 }],
+      totalRuns: 0,
+      totalFindings: 0,
+      rows: [{ agent: 'codex', runs: 0, findings: 0, runsSharePercent: 0 }],
       hitRate: { runsWithFindings: 0, totalRuns: 0, hitPercent: 0 },
     });
   });

@@ -21,7 +21,7 @@
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
 
-export const BAR_WIDTH = 18;
+const BAR_WIDTH = 18;
 const BAR_FILLED = '▓';
 const BAR_EMPTY = '░';
 const MAX_PERCENT = 100;
@@ -62,6 +62,7 @@ export function computeAlignedTotalsLayout(
 export interface BarListRow {
   label: string;
   count: number;
+  percent?: number;
 }
 
 const BAR_LIST_INDENT = '    ';
@@ -76,20 +77,43 @@ export interface BarListHeading {
   note: string;
 }
 
+export interface BarListOptions {
+  percent?: boolean;
+}
+
+const PERCENT_COLUMN_WIDTH = `${MAX_PERCENT}%`.length;
+const PERCENT_BAR_GAP = '  ';
+
+interface BarListWidths {
+  labelWidth: number;
+  countWidth: number;
+}
+
 /**
  * Aligned `label  count  bar` lines, highest count first (ties keep input order); each bar is the row's share of `total`.
- * With a heading, its line shows `total` right-aligned in the rows' count column and the note starting at the bars' column.
+ * With `percent`, each line is `label  bar  pct  count` instead, where `pct` is the row's `percent`.
+ * With a heading, its line shows `total` right-aligned in the rows' count column. The note starts at the bars' column,
+ * or right after `total` with `percent`.
  */
 export function renderBarList(
   rows: readonly BarListRow[],
   total: number,
   heading?: BarListHeading,
+  { percent = false }: BarListOptions = {},
 ): string[] {
   const sorted = [...rows].sort((a, b) => b.count - a.count);
   const totalLabel = formatCount(total);
   const [naturalLabelWidth] = columnFormatting([sorted.map((row) => row.label)]);
   const [rowCountWidth] = columnFormatting([sorted.map((row) => formatCount(row.count))]);
   const countWidth = heading ? Math.max(rowCountWidth, totalLabel.length) : rowCountWidth;
+  const afterLabelWidth = percent
+    ? BAR_LIST_COLUMN_GAP.length +
+      BAR_WIDTH +
+      PERCENT_BAR_GAP.length +
+      PERCENT_COLUMN_WIDTH +
+      BAR_LIST_COLUMN_GAP.length +
+      countWidth
+    : BAR_LIST_COLUMN_GAP.length + countWidth;
   // The count column starts at least two columns after the title so a long title never touches the total.
   const labelWidth = heading
     ? Math.max(
@@ -98,21 +122,35 @@ export function renderBarList(
           MIN_HEADING_GAP_WIDTH +
           totalLabel.length -
           BAR_LIST_INDENT.length -
-          BAR_LIST_COLUMN_GAP.length -
-          countWidth,
+          afterLabelWidth,
       )
     : naturalLabelWidth;
-  const lines = sorted.map((row) => {
-    const percent = total > 0 ? (row.count / total) * MAX_PERCENT : 0;
-    return `${BAR_LIST_INDENT}${row.label.padEnd(labelWidth)}${BAR_LIST_COLUMN_GAP}${formatCount(row.count).padStart(countWidth)}${BAR_LIST_COLUMN_GAP}${bar(percent)}`;
-  });
+  const lines = sorted.map((row) =>
+    renderBarListRow(row, total, { labelWidth, countWidth }, percent),
+  );
   if (!heading) {
     return lines;
   }
-  const countEnd = BAR_LIST_INDENT.length + labelWidth + BAR_LIST_COLUMN_GAP.length + countWidth;
+  const countEnd = BAR_LIST_INDENT.length + labelWidth + afterLabelWidth;
   const titleGap = ' '.repeat(countEnd - heading.title.length - totalLabel.length);
   return [
     `${bold(heading.title)}${titleGap}${totalLabel}${BAR_LIST_COLUMN_GAP}${dim(heading.note)}`,
     ...lines,
   ];
+}
+
+function renderBarListRow(
+  row: BarListRow,
+  total: number,
+  { labelWidth, countWidth }: BarListWidths,
+  withPercent: boolean,
+): string {
+  const share = total > 0 ? (row.count / total) * MAX_PERCENT : 0;
+  const label = row.label.padEnd(labelWidth);
+  const count = formatCount(row.count).padStart(countWidth);
+  if (!withPercent) {
+    return `${BAR_LIST_INDENT}${label}${BAR_LIST_COLUMN_GAP}${count}${BAR_LIST_COLUMN_GAP}${bar(share)}`;
+  }
+  const percentCell = `${row.percent ?? 0}%`.padStart(PERCENT_COLUMN_WIDTH);
+  return `${BAR_LIST_INDENT}${label}${BAR_LIST_COLUMN_GAP}${bar(share)}${PERCENT_BAR_GAP}${percentCell}${BAR_LIST_COLUMN_GAP}${count}`;
 }

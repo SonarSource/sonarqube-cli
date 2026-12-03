@@ -31,14 +31,14 @@ import type { Console } from '@/core/ui/console.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
 
 import {
-  bar,
-  BAR_WIDTH,
+  type BarListRow,
   BASE_COLUMN_GAP_WIDTH,
   computeAlignedTotalsLayout,
   renderBarList,
 } from './text-report-helpers.ts';
 import {
   type PopulatedStatsViewModel,
+  type StatsAgentRow,
   type StatsAgentsViewModel,
   type StatsAnalyzersViewModel,
   type StatsCallerCommandsViewModel,
@@ -75,11 +75,11 @@ export function renderTextSummary(
   if (topRules) {
     printTopRulesSection(full ? topRules : topRules.slice(0, SHORT_VIEW_TOP_RULES_ROWS), console);
   }
+  if (full && agents) {
+    printRunsBySourceSection(agents, console);
+  }
   if (analyzers) {
     printAnalyzerBreakdownSection(analyzers, console);
-  }
-  if (agents) {
-    printAgentBreakdownSection(agents, console);
   }
   if (callerCommands) {
     printCallerCommandSection(callerCommands, console);
@@ -218,8 +218,6 @@ function printEmptyState(console: Console): void {
   console.print(`  ${formatHint('→ Install them:', 'sonar integrate')}`);
 }
 
-const SHARE_PERCENT_WIDTH = 3;
-
 const ANALYZER_DISPLAY_LABELS: Partial<Record<string, string>> = {
   'sonar-secrets': 'secrets',
   sqaa: 'vortex analysis',
@@ -267,56 +265,24 @@ function printStoppedSection(stopped: StatsStoppedViewModel, console: Console): 
   }
 }
 
-const SHARE_BAR_GAP = '  ';
-const NO_AGENT_DISPLAY_LABEL = 'no agent';
-const NO_AGENT_EXPLANATION = 'no agent: run manually, via a script, or by an unrecognized agent';
+const NOT_DETECTED_LABEL = 'not detected';
+const RUNS_BY_SOURCE_NOTE = 'runs · all time';
 
-function isUnidentifiedAgent(agent: string): boolean {
-  return agent === UNIDENTIFIED_AGENT;
+function sourceDisplayLabel(agent: string): string {
+  return agent === UNIDENTIFIED_AGENT ? NOT_DETECTED_LABEL : agent;
 }
 
-function agentDisplayLabel(agent: string): string {
-  return isUnidentifiedAgent(agent) ? NO_AGENT_DISPLAY_LABEL : agent;
+function toSourceRow({ agent, runs, runsSharePercent }: StatsAgentRow): BarListRow {
+  return { label: sourceDisplayLabel(agent), count: runs, percent: runsSharePercent };
 }
 
-function printAgentBreakdownSection(agents: StatsAgentsViewModel, console: Console): void {
-  const { total: totalFindings, rows, hitRate } = agents;
-  const hasUnidentified = rows.some((row) => isUnidentifiedAgent(row.agent));
-
-  const [agentWidth] = columnFormatting([[...rows.map((agent) => agentDisplayLabel(agent.agent))]]);
-  const [issuesWidth] = columnFormatting([[...rows.map((agent) => String(agent.findings))]]);
-  const percentWidth = SHARE_PERCENT_WIDTH + 1;
-  const naturalRowEndColumn =
-    4 +
-    agentWidth +
-    BASE_COLUMN_GAP_WIDTH +
-    BAR_WIDTH +
-    SHARE_BAR_GAP.length +
-    percentWidth +
-    BASE_COLUMN_GAP_WIDTH +
-    issuesWidth;
-  const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    'Issues by agent',
-    totalFindings,
-    naturalRowEndColumn,
-  );
+function printRunsBySourceSection(agents: StatsAgentsViewModel, console: Console): void {
+  const rows = agents.rows.map(toSourceRow);
 
   console.blank();
-  console.print(headingLine);
-
-  for (const agent of rows) {
-    const percentCell = `${agent.sharePercent}%`.padStart(percentWidth);
-    console.print(
-      `    ${agentDisplayLabel(agent.agent).padEnd(agentWidth)}   ${bar(agent.sharePercent)}${SHARE_BAR_GAP}${percentCell}${rowGap}${String(agent.findings).padStart(issuesWidth)}`,
-    );
-  }
-
-  if (hitRate !== null) {
-    console.print(`    ${hitRate.hitPercent}% of all runs surfaced an issue`);
-  }
-
-  if (hasUnidentified) {
-    console.print(dim(`    ${NO_AGENT_EXPLANATION}`));
+  const heading = { title: 'Runs by source', note: RUNS_BY_SOURCE_NOTE };
+  for (const line of renderBarList(rows, agents.totalRuns, heading, { percent: true })) {
+    console.print(line);
   }
 }
 

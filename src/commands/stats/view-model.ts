@@ -70,7 +70,7 @@ export interface StatsAgentRow {
   agent: string;
   runs: number;
   findings: number;
-  sharePercent: number;
+  runsSharePercent: number;
 }
 
 export interface StatsAgentHitRateViewModel {
@@ -79,7 +79,10 @@ export interface StatsAgentHitRateViewModel {
   hitPercent: number;
 }
 
-export interface StatsAgentsViewModel extends StatsTotaledRows<StatsAgentRow> {
+export interface StatsAgentsViewModel {
+  totalRuns: number;
+  totalFindings: number;
+  rows: StatsAgentRow[];
   hitRate: StatsAgentHitRateViewModel | null;
 }
 
@@ -198,10 +201,14 @@ function buildAgents(summary: StatsSummary): StatsAgentsViewModel | null {
   if (agentBreakdown.length === 0) {
     return null;
   }
-  const total = sumBy(agentBreakdown, (row) => row.findings);
+  const totalRuns = sumBy(agentBreakdown, (row) => row.runs);
   return {
-    total,
-    rows: agentBreakdown.map((row) => ({ ...row, sharePercent: percentOf(row.findings, total) })),
+    totalRuns,
+    totalFindings: sumBy(agentBreakdown, (row) => row.findings),
+    rows: agentBreakdown.map((row) => ({
+      ...row,
+      runsSharePercent: percentOf(row.runs, totalRuns),
+    })),
     hitRate: toHitRate(agentHitRate),
   };
 }
