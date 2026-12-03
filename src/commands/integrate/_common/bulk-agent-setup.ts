@@ -24,8 +24,9 @@ import { join } from 'node:path';
 
 import { parse } from 'smol-toml';
 
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
-import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import {
   ANTIGRAVITY_GLOBAL_HOOKS_JSON,
   ANTIGRAVITY_GLOBAL_MCP_CONFIG_JSON,
@@ -37,8 +38,9 @@ import {
   type DetectedAgentId,
   detectInstalledAgents,
 } from '@/core/host/environment/installed-agent-detector.ts';
-import type { CliState } from '@/core/state/state.ts';
-import { loadState } from '@/core/state/state-repository.ts';
+import { normalizeServerUrl } from '@/core/host/keychain.ts';
+import type { AgentOnboardingState, CliState } from '@/core/state/state.ts';
+import { loadState, updateState } from '@/core/state/state-repository.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import { COPILOT_PROMPT_SECRETS_MARKER } from '../copilot/hooks.ts';
@@ -49,8 +51,19 @@ import {
 } from '../integration-handlers.ts';
 import { withAgentInstallLock } from './agent-install-lock.ts';
 import { MCP_CONFIG_RESOURCE_ID } from './features/mcp-server-feature.ts';
+import {
+  pendingAgentSetups,
+  RESUME_SETUP_COMMAND,
+  setupMatches,
+  type SetupTarget,
+} from './pending-agent-setup.ts';
 
 type AgentSetupStatus = 'Ready to configure' | 'Already configured' | 'Skipped' | 'Needs review';
+type AgentSetupOutcome =
+  | AgentSetupStatus
+  | 'Configured'
+  | 'Waiting for sign-in'
+  | 'Setup no longer pending for this connection';
 
 const SONAR_MCP = /"sonarqube"\s*:|\[mcp_servers\.(?:["']sonarqube["']|sonarqube)\]/i;
 const SONAR_HOOK = /sonar-(?:secrets|sqaa|vortex|context-augmentation|agentic-analysis)/i;
@@ -149,7 +162,7 @@ export async function agentSetupStatus(
   return (await hasExistingConfig(agent)) ? 'Needs review' : 'Ready to configure';
 }
 
-function setupMessage(agent: DetectedAgentId, status: AgentSetupStatus | 'Configured'): string {
+function setupMessage(agent: DetectedAgentId, status: AgentSetupOutcome): string {
   const label = `${agentDisplayName(agent)}: ${status}`;
   return status === 'Needs review'
     ? `${label}. Inspect the existing configuration before running 'sonar integrate ${agent}'.`
@@ -172,8 +185,11 @@ export async function previewBulkSetup(
 }
 
 export async function integrateAllAgents(
-  ctx: CommandAuthenticatedInvocationContext,
+  ctx: CommandInvocationContext,
+  auth: ResolvedAuth | null,
   agents = detectInstalledAgents(),
+  target: SetupTarget = {},
+  pendingOnly = false,
 ): Promise<void> {
   if (!agents.length) {
     ctx.console.info('No supported coding agents detected.');
@@ -184,22 +200,106 @@ export async function integrateAllAgents(
   const failed = await agents.reduce(async (previous, agent) => {
     const earlierFailed = await previous;
     try {
-      const outcome = await withAgentInstallLock(async () => {
-        const status = await agentSetupStatus(agent, loadState());
-        if (status !== 'Ready to configure') return status;
-
-        await AGENT_INTEGRATION_HANDLERS[AGENT_INTEGRATION_IDS[agent]](BULK_SETUP_OPTIONS, ctx);
-        return 'Configured';
-      });
+      const outcome = await withAgentInstallLock(() =>
+        configureAgent(ctx, agent, auth, target, pendingOnly),
+      );
       ctx.console.print(setupMessage(agent, outcome));
-      return earlierFailed;
+      return earlierFailed || (pendingOnly && outcome === 'Needs review');
     } catch (error) {
       const guidance = (await hasExistingConfig(agent))
         ? setupMessage(agent, 'Needs review')
-        : `${agentDisplayName(agent)}: Retry setup with 'sonar integrate --all --non-interactive'.`;
+        : `${agentDisplayName(agent)}: Retry setup with '${pendingOnly ? RESUME_SETUP_COMMAND : 'sonar integrate --all --non-interactive'}'.`;
       ctx.console.warn(`${guidance} ${(error as Error).message}`);
       return true;
     }
   }, Promise.resolve(false));
   if (failed) throw new CommandFailedError('Some agents could not be configured.');
+}
+
+async function configureAgent(
+  ctx: CommandInvocationContext,
+  agent: DetectedAgentId,
+  auth: ResolvedAuth | null,
+  target: SetupTarget,
+  pendingOnly: boolean,
+): Promise<AgentSetupOutcome> {
+  const state = loadState();
+  const status = await agentSetupStatus(agent, state);
+  if (status !== 'Ready to configure') return status;
+
+  const id = AGENT_INTEGRATION_IDS[agent];
+  const pending = state.integrations.onboarding?.[id];
+  if (pendingOnly && (!pending || !auth || !setupMatches(auth, pending))) {
+    return 'Setup no longer pending for this connection';
+  }
+  const requested = combineSetupTargets(pending, target);
+  const usesSavedLogin =
+    pending?.status === 'waiting_for_sign_in' ||
+    target.server !== undefined ||
+    pending?.server !== undefined;
+  if (!auth || !setupMatches(auth, requested) || (usesSavedLogin && auth.comesFromEnv())) {
+    if (!pending || pending.server !== requested.server || pending.org !== requested.org) {
+      saveAgentOnboarding(id, { ...requested, status: pending?.status ?? 'waiting_for_sign_in' });
+    }
+    return 'Waiting for sign-in';
+  }
+
+  if (usesSavedLogin) {
+    saveAgentOnboarding(id, {
+      server: normalizeServerUrl(auth.serverUrl),
+      org: auth.orgKey,
+      status: 'retry_setup',
+    });
+  }
+  const installContext = ctx.withAuth(auth);
+  try {
+    await AGENT_INTEGRATION_HANDLERS[id](BULK_SETUP_OPTIONS, installContext);
+  } finally {
+    ctx.recordTelemetry(...installContext.telemetryFacts());
+    for (const fact of installContext.statsFacts()) ctx.recordStats(() => fact);
+  }
+  return 'Configured';
+}
+
+function combineSetupTargets(pending: SetupTarget | undefined, target: SetupTarget): SetupTarget {
+  const conflicts = (['server', 'org'] as const).some(
+    (key) =>
+      pending?.[key] !== undefined && target[key] !== undefined && pending[key] !== target[key],
+  );
+  if (conflicts) {
+    throw new CommandFailedError('Pending setup targets a different SonarQube connection.');
+  }
+  return { server: target.server ?? pending?.server, org: target.org ?? pending?.org };
+}
+
+function saveAgentOnboarding(id: string, pending: AgentOnboardingState): void {
+  updateState((state) => {
+    state.integrations.onboarding ??= {};
+    state.integrations.onboarding[id] = pending;
+  });
+}
+
+export async function resumePendingAgentSetups(
+  ctx: CommandInvocationContext,
+  auth: ResolvedAuth,
+): Promise<boolean> {
+  if (auth.comesFromEnv()) return false;
+  const agents = pendingAgentSetups(loadState())
+    .filter((pending) => setupMatches(auth, pending))
+    .map((pending) => pending.agent);
+  if (!agents.length) return false;
+  await integrateAllAgents(ctx, auth, agents, {}, true);
+  return true;
+}
+
+export async function resumePendingAfterSignIn(
+  ctx: CommandInvocationContext,
+  auth: ResolvedAuth,
+): Promise<boolean> {
+  try {
+    return await resumePendingAgentSetups(ctx, auth);
+  } catch {
+    ctx.console.warn(`Sign-in succeeded. Retry pending setup with '${RESUME_SETUP_COMMAND}'.`);
+    return true;
+  }
 }
