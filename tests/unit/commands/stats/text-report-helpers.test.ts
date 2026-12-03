@@ -115,5 +115,66 @@ describe('stats rendering helpers', () => {
     it('returns no lines for no rows', () => {
       expect(renderBarList([], 0)).toEqual([]);
     });
+
+    describe('with the percent layout', () => {
+      const SOURCES_TOTAL = 1365;
+      const sources = [
+        { label: 'claude', count: 676, percent: 50 },
+        { label: 'cursor', count: 211, percent: 15 },
+        { label: 'codex', count: 118, percent: 9 },
+        { label: 'not detected', count: 54, percent: 4 },
+      ];
+      const share = (count: number): number => (count / SOURCES_TOTAL) * 100;
+
+      it('renders label, bar, rounded percent and count, with the heading total over the counts', () => {
+        const lines = renderBarList(
+          sources,
+          SOURCES_TOTAL,
+          { title: 'Runs by source', note: 'runs · all time' },
+          { percent: true },
+        );
+
+        expect(lines).toEqual([
+          `${bold('Runs by source')}${' '.repeat(32)}1,365   ${dim('runs · all time')}`,
+          `    claude         ${bar(share(676))}   50%     676`,
+          `    cursor         ${bar(share(211))}   15%     211`,
+          `    codex          ${bar(share(118))}    9%     118`,
+          `    not detected   ${bar(share(54))}    4%      54`,
+        ]);
+      });
+
+      it('aligns the heading total with the row counts and keeps a long title off the total', () => {
+        const [title, ...rows] = renderBarList(
+          [
+            { label: 'a', count: 1_200_000, percent: 100 },
+            { label: 'b', count: 34, percent: 0 },
+          ],
+          1_200_034,
+          { title: 'A very long heading title for the list', note: 'note' },
+          { percent: true },
+        ).map((line) => Bun.stripANSI(line));
+
+        const totalStart = title.indexOf('1,200,034');
+        const totalEnd = totalStart + '1,200,034'.length;
+        expect(rows.map((row) => row.length)).toEqual([totalEnd, totalEnd]);
+        expect(title.slice(0, totalStart)).toMatch(/title for the list {2,}$/);
+      });
+
+      it('shows 0% and an empty bar when the total is zero', () => {
+        const lines = renderBarList([{ label: 'a', count: 0, percent: 0 }], 0, undefined, {
+          percent: true,
+        });
+
+        expect(lines).toEqual([`    a   ${bar(0)}    0%   0`]);
+      });
+
+      it('prints the percent given on the row instead of computing its own', () => {
+        const lines = renderBarList([{ label: 'a', count: 1, percent: 42 }], 1, undefined, {
+          percent: true,
+        });
+
+        expect(lines).toEqual([`    a   ${bar(100)}   42%   1`]);
+      });
+    });
   });
 });

@@ -398,6 +398,6 @@ function byStopPointRank(a: StatsStoppedBreakdown, b: StatsStoppedBreakdown): nu
   return STOP_POINT_RANK[a.point] - STOP_POINT_RANK[b.point];
 }
 
-function byRunsDescending<T extends { runs: number }>(a: T, b: T): number {
+export function byRunsDescending<T extends { runs: number }>(a: T, b: T): number {
   return b.runs - a.runs;
 }

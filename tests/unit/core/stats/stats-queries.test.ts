@@ -348,6 +348,20 @@ describe('queryStatsSummary', () => {
     ]);
   });
 
+  it('sorts the agent breakdown by runs descending, not by findings', () => {
+    const db = openStatsDb();
+    insertAggregate(db, 'agent', 'codex', { runs: 1, findings: 9 });
+    insertAggregate(db, 'agent', 'claude', { runs: 5, findings: 1 });
+    db.close();
+
+    const summary = queryStatsSummary('30d');
+
+    expect(summary.agentBreakdown).toEqual([
+      { agent: 'claude', runs: 5, findings: 1 },
+      { agent: 'codex', runs: 1, findings: 9 },
+    ]);
+  });
+
   it('orders `stopped` by workflow stop point regardless of insertion order or counts', () => {
     const db = openStatsDb();
     for (const callerCommand of [

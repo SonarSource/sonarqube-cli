@@ -392,6 +392,41 @@ describe('sonar stats', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'shows all-time runs by source with --full only, and labels a run without an agent "not detected"',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+
+      const oldClaudeScan = await harness.run('analyze secrets secrets.js', {
+        extraEnv: { CLAUDECODE: '1' },
+      });
+      expect(oldClaudeScan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+      backdateStatsEvents(harness.sonarUserHome.path, Date.now() - 35 * DAY_MS);
+      const recentScan = await harness.run('analyze secrets secrets.js');
+      expect(recentScan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+
+      const short = await harness.run('stats');
+      const full = await harness.run('stats --full');
+      const json = parseStatsJson((await harness.run('stats --json')).stdout);
+
+      expect(short.stdout).not.toContain('Runs by source');
+      expect(short.stdout).toMatch(/Secrets +1 scan +→/);
+      expect(full.stdout).toMatch(/Runs by source +2 +runs · all time/);
+      expect(full.stdout).toMatch(/claude +[▓░]{18} +50% +1\n/);
+      expect(full.stdout).toMatch(/not detected +[▓░]{18} +50% +1\n/);
+      expect(json.agents).toMatchObject({
+        totalRuns: 2,
+        rows: [
+          { agent: 'claude', runs: 1, runsSharePercent: 50 },
+          { agent: 'unidentified', runs: 1, runsSharePercent: 50 },
+        ],
+      });
+    },
+    { timeout: 45000 },
+  );
+
   it('omits --since from help', async () => {
     const result = await harness.run('stats --help');
 

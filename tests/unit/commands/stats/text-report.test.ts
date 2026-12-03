@@ -372,24 +372,25 @@ describe('stats secrets blocked section', () => {
 });
 
 describe('stats optional sections', () => {
-  function printedText(overrides: Partial<StatsSummary>): string {
+  function printedText(overrides: Partial<StatsSummary>, options: StatsTextOptions = {}): string {
     const console = new FakeConsole();
     const summary = { ...summaryWith([]), ...overrides };
-    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console);
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, options);
     return console.calls
       .filter((call) => call.method === 'print')
       .map((call) => Bun.stripANSI(String(call.args[0])))
       .join('\n');
   }
 
-  it.each<{ heading: string; withData: Partial<StatsSummary> }>([
+  it.each<{ heading: string; withData: Partial<StatsSummary>; options?: StatsTextOptions }>([
     {
       heading: 'Analyses run by scanner',
       withData: { analyzers: [{ analyzer: 'sonar-secrets', runs: 1, findings: 0 }] },
     },
     {
-      heading: 'Issues by agent',
+      heading: 'Runs by source',
       withData: { agentBreakdown: [{ agent: 'claude', runs: 1, findings: 2 }] },
+      options: { full: true },
     },
     {
       heading: 'Runs by command',
@@ -403,9 +404,58 @@ describe('stats optional sections', () => {
       heading: 'ran from hooks',
       withData: { triggers: [{ trigger: HOOKS_TRIGGER, runs: 1 }] },
     },
-  ])('prints the "$heading" section only when it has data', ({ heading, withData }) => {
-    expect(printedText({})).not.toContain(heading);
-    expect(printedText(withData)).toContain(heading);
+  ])('prints the "$heading" section only when it has data', ({ heading, withData, options }) => {
+    expect(printedText({}, options)).not.toContain(heading);
+    expect(printedText(withData, options)).toContain(heading);
+  });
+});
+
+describe('stats runs by source section', () => {
+  const AGENTS = [
+    { agent: 'claude', runs: 676, findings: 5 },
+    { agent: 'cursor', runs: 211, findings: 9 },
+    { agent: 'unidentified', runs: 54, findings: 0 },
+  ];
+
+  function printedLines(options: StatsTextOptions): string[] {
+    const console = new FakeConsole();
+    const summary = {
+      ...summaryWith([]),
+      totalRuns: 7,
+      agentBreakdown: AGENTS,
+      agentHitRate: { runsWithFindings: 1, totalRuns: 2 },
+    };
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, options);
+    return console.calls
+      .filter((call) => call.method === 'print')
+      .map((call) => Bun.stripANSI(String(call.args[0])));
+  }
+
+  it('shows the all-time run total, the note and one bar row per source, highest first', () => {
+    const lines = printedLines({ full: true });
+    const start = lines.findIndex((line) => line.startsWith('Runs by source'));
+
+    expect(lines.slice(start, start + 4)).toEqual([
+      `Runs by source${' '.repeat(32)}941   runs · all time`,
+      `    claude         ${'▓'.repeat(13)}${'░'.repeat(5)}   72%   676`,
+      `    cursor         ${'▓'.repeat(4)}${'░'.repeat(14)}   22%   211`,
+      `    not detected   ${'▓'.repeat(1)}${'░'.repeat(17)}    6%    54`,
+    ]);
+  });
+
+  it.each([false, true])(
+    'never prints the old "Issues by agent" section, its hit rate or its no-agent note (full: %p)',
+    (full) => {
+      const text = printedLines({ full }).join('\n');
+
+      expect(text).not.toContain('Issues by agent');
+      expect(text).not.toContain('surfaced an issue');
+      expect(text).not.toContain('no agent');
+    },
+  );
+
+  it('leaves the section out of the short view', () => {
+    expect(printedLines({}).join('\n')).not.toContain('Runs by source');
   });
 });
 
@@ -578,8 +628,8 @@ describe('stats section order', () => {
     '◆ sonar stats',
     'Secrets blocked',
     'Rules you keep hitting',
+    'Runs by source',
     'Analyses run by scanner',
-    'Issues by agent',
     'Runs by command',
     'ran from hooks',
     'See open issues in this project',
@@ -611,7 +661,9 @@ describe('stats section order', () => {
   it.each([false, true])(
     'renders every section in the ticket order, then the unlisted ones, then hints (full: %p)',
     (full) => {
-      expect(sectionOrder(full)).toEqual(SECTION_MARKERS);
+      const expected = SECTION_MARKERS.filter((marker) => full || marker !== 'Runs by source');
+
+      expect(sectionOrder(full)).toEqual(expected);
     },
   );
 });

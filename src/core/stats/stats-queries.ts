@@ -27,6 +27,7 @@ import {
   buildAllTimeFields,
   buildSecretTypeBreakdown,
   buildWindowFields,
+  byRunsDescending,
   DAY_MS,
   getAggregate,
   groupRulesByShortKey,
@@ -111,7 +112,7 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
     const agentBreakdown = aggregates
       .filter((a) => a.dimension === 'agent')
       .map((a) => ({ agent: a.key, runs: a.runs, findings: a.findings }))
-      .sort((a, b) => b.findings - a.findings);
+      .sort(byRunsDescending);
     const agentHitRate = isAllTime ? allTimeAgentHitRate(globalAgg) : windowAgentHitRate(rows);
     const firstSeenMs = globalAgg?.first_seen_ms ?? null;
 
