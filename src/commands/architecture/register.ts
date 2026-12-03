@@ -18,11 +18,16 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { join } from 'node:path';
+
 import { InvalidArgumentError } from 'commander';
 
 import { parseInteger } from '@/core/commands/params.ts';
 import { type SonarCommand, SonarOption, Stage } from '@/core/commands/sonar-command.ts';
+import { removeTextSnippet } from '@/core/framework/resources/text-snippet.ts';
+import { findGitRoot } from '@/core/host/git/discover.ts';
 
+import { sonarBeginMarker, sonarEndMarker } from '../integrate/_common/instructions-templates.ts';
 import { ECOSYSTEMS } from './_common/architecture-api.ts';
 import { type CurrentReadOptions, parseDependencyPageNumber } from './_common/dependency-query.ts';
 import {
@@ -191,11 +196,24 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
     .description('Show how to get the architecture skill from the SonarQube plugin')
     .addOption(new SonarOption('--global').hideHelp())
     .addOption(new SonarOption('--force').hideHelp())
-    .anonymousAction((ctx) => {
+    .anonymousAction(async (ctx, { global }: { global?: boolean }) => {
       ctx.console.print(
         'The sonar-architecture skill is now part of the SonarQube plugin. ' +
           'Install the plugin in your agent or run sonar integrate <agent>. ' +
           'See https://github.com/SonarSource/sonarqube-agent-plugins#readme.',
       );
+      if (!global) {
+        const cwd = process.cwd();
+        const { gitRoot, isGit } = findGitRoot(cwd);
+        const root = isGit ? gitRoot : cwd;
+        const marker = 'sonarqube-architecture-coding';
+        for (const file of ['CLAUDE.md', 'AGENTS.md']) {
+          await removeTextSnippet(
+            join(root, file),
+            sonarBeginMarker(marker),
+            sonarEndMarker(marker),
+          );
+        }
+      }
     });
 }

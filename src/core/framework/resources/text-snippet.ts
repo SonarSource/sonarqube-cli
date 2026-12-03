@@ -141,19 +141,29 @@ export class TextSnippet implements ResourceDeclaration {
 /**
  * Removes every managed block delimited by `startMarker`..`endMarker`, dropping the one adjacent line
  * ending on each side that was inserted with the block. A block whose start marker is present but
- * whose end marker is missing — older fragments were appended without one — is removed from the start
- * marker to the end of the content. Returns the content unchanged when the start marker is absent.
+ * whose end marker is missing can be removed to the end of the content for older integrations
+ * that wrote fragments without closing markers.
  */
 function removeManagedBlocks(
   content: string,
   startMarker: string,
   endMarker: string,
   eol: string,
+  requireEndMarker: boolean,
 ): string {
   let result = content;
   let startIndex = result.indexOf(startMarker);
   while (startIndex >= 0) {
-    const endIndex = result.indexOf(endMarker, startIndex + startMarker.length);
+    const bodyStart = startIndex + startMarker.length;
+    const endIndex = result.indexOf(endMarker, bodyStart);
+    if (requireEndMarker) {
+      if (endIndex < 0) break;
+      const nextStart = result.indexOf(startMarker, bodyStart);
+      if (nextStart >= 0 && nextStart < endIndex) {
+        startIndex = nextStart;
+        continue;
+      }
+    }
     const blockEnd = endIndex >= 0 ? endIndex + endMarker.length : result.length;
 
     const before = sliceBefore(result, startIndex, eol);
@@ -163,7 +173,10 @@ function removeManagedBlocks(
         ? eol
         : '';
     result = before + separator + after;
-    startIndex = result.indexOf(startMarker);
+    startIndex = result.indexOf(
+      startMarker,
+      requireEndMarker ? before.length + separator.length : 0,
+    );
   }
   return result;
 }
@@ -211,23 +224,29 @@ class TextSnippetRemover implements RemovableResource {
 
   async remove(context: IntegrationContext): Promise<void> {
     const path = await resolvePath(context, this.options.targetPath);
-    const existing = await readTextFile(path);
-    if (existing === undefined) {
-      return;
-    }
-    const eol = detectEol(existing);
-    const updated = removeManagedBlocks(
-      existing,
-      this.options.startMarker,
-      this.options.endMarker,
-      eol,
-    );
-    if (updated !== existing) {
-      if (updated.trim().length === 0) {
-        await rm(path);
-      } else {
-        await writeFileIfChanged(path, updated);
-      }
+    await removeTextSnippet(path, this.options.startMarker, this.options.endMarker, {
+      requireEndMarker: false,
+    });
+  }
+}
+
+export async function removeTextSnippet(
+  path: string,
+  startMarker: string,
+  endMarker: string,
+  { requireEndMarker = true } = {},
+): Promise<void> {
+  const existing = await readTextFile(path);
+  if (existing === undefined) {
+    return;
+  }
+  const eol = detectEol(existing);
+  const updated = removeManagedBlocks(existing, startMarker, endMarker, eol, requireEndMarker);
+  if (updated !== existing) {
+    if (updated.trim().length === 0) {
+      await rm(path);
+    } else {
+      await writeFileIfChanged(path, updated);
     }
   }
 }

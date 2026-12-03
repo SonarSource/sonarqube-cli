@@ -27,6 +27,8 @@ import { TestHarness } from '../../harness';
 
 const CLAUDE_SKILL = join('.claude', 'skills', 'sonar-architecture', 'SKILL.md');
 const AGENTS_SKILL = join('.agents', 'skills', 'sonar-architecture', 'SKILL.md');
+const LEGACY_START = '<!-- sonar:begin:sonarqube-architecture-coding -->';
+const LEGACY_BLOCK = `${LEGACY_START}\n# Architecture while coding\n<!-- sonar:end:sonarqube-architecture-coding -->\n`;
 
 describe('sonar architecture install-skill', () => {
   let harness: TestHarness;
@@ -58,6 +60,7 @@ describe('sonar architecture install-skill', () => {
       const result = await harness.run(command);
 
       expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('is deprecated since');
       expect(result.stdout).toContain(
         'sonar-architecture skill is now part of the SonarQube plugin',
       );
@@ -68,4 +71,42 @@ describe('sonar architecture install-skill', () => {
       expect(harness.userHome.exists(CLAUDE_SKILL)).toBe(false);
     },
   );
+
+  it('removes only the complete legacy block from project instruction files', async () => {
+    harness.cwd.writeFile('CLAUDE.md', LEGACY_BLOCK);
+    harness.cwd.writeFile('AGENTS.md', `# Team rules\n\n${LEGACY_BLOCK}\nKeep functions small.\n`);
+    harness.userHome.writeFile('AGENTS.md', LEGACY_BLOCK);
+
+    const result = await harness.run('architecture install-skill');
+
+    expect(result.exitCode).toBe(0);
+    expect(harness.cwd.exists('CLAUDE.md')).toBe(false);
+    expect(readFileSync(join(harness.cwd.path, 'AGENTS.md'), 'utf8')).toBe(
+      '# Team rules\n\nKeep functions small.\n',
+    );
+    expect(readFileSync(join(harness.userHome.path, 'AGENTS.md'), 'utf8')).toBe(LEGACY_BLOCK);
+  });
+
+  it('leaves an incomplete legacy marker and surrounding instructions intact', async () => {
+    const incomplete = `${LEGACY_START}\n# Team rules\n`;
+    harness.cwd.writeFile('AGENTS.md', incomplete);
+    harness.cwd.writeFile('CLAUDE.md', `${incomplete}\n${LEGACY_BLOCK}`);
+
+    const result = await harness.run('architecture install-skill');
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(harness.cwd.path, 'AGENTS.md'), 'utf8')).toBe(incomplete);
+    expect(readFileSync(join(harness.cwd.path, 'CLAUDE.md'), 'utf8')).toBe(incomplete);
+  });
+
+  it('skips instruction cleanup with --global', async () => {
+    harness.cwd.writeFile('CLAUDE.md', LEGACY_BLOCK);
+    harness.userHome.writeFile('AGENTS.md', LEGACY_BLOCK);
+
+    const result = await harness.run('arch install-skill --global');
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(harness.cwd.path, 'CLAUDE.md'), 'utf8')).toBe(LEGACY_BLOCK);
+    expect(readFileSync(join(harness.userHome.path, 'AGENTS.md'), 'utf8')).toBe(LEGACY_BLOCK);
+  });
 });
