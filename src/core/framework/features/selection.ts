@@ -140,7 +140,7 @@ export async function customizeFeatureSelection<TOptions>(
       toRemove.push(application);
     } else if (application.installed) {
       // Recorded in state but no longer present in the agent: drop the stale record only.
-      toRemove.push({ ...application, removeExternal: async () => {} });
+      toRemove.push({ ...application, removeExternal: async () => undefined });
     } else {
       declined.push(feature.id);
     }

@@ -25,7 +25,8 @@ import {
   hasCustomizableChoices,
 } from '@/core/framework/features/selection.ts';
 import type { FeatureApplication, SubfeatureApplication } from '@/core/framework/features/types.ts';
-import { FakeConsole } from '../../../_common/fake-console.ts';
+
+import { FakeConsole } from '../../../../_common/fake-console.ts';
 
 function subfeature(
   id: string,
