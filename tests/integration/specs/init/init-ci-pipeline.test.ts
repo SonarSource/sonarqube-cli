@@ -20,10 +20,14 @@
 
 // Integration tests for the CI pipeline `sonar init` writes on SonarQube Server.
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { type FakeSonarQubeServerBuilder, TestHarness } from '../../harness';
-import { git, initGitRepo } from '../hook/git-test-helpers.ts';
+import { commitFile, git, initGitRepo } from '../hook/git-test-helpers.ts';
 
 const TOKEN = 'init-token';
 const ORG = 'my-org';
@@ -37,7 +41,8 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
   let harness: TestHarness;
 
   beforeEach(async () => {
-    harness = await TestHarness.create();
+    // Local transports only: a test must never ask a real remote for its default branch.
+    harness = (await TestHarness.create()).withExtraEnv({ GIT_ALLOW_PROTOCOL: 'file' });
     initGitRepo(harness.cwd.path);
     git(['symbolic-ref', 'HEAD', 'refs/heads/main'], harness.cwd.path);
   });
@@ -61,6 +66,10 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
   describe('on a GitHub repository', () => {
     beforeEach(() => {
       withRemote('https://github.com/example/repository.git');
+      git(
+        ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'],
+        harness.cwd.path,
+      );
     });
 
     it(
@@ -157,6 +166,24 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         const workflow = harness.cwd.file(WORKFLOW).asText();
         expect(workflow).toContain('- trunk');
         expect(workflow).not.toContain('- feature');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'skips the workflow when origin reports no default branch, whatever branch is checked out',
+      async () => {
+        git(['symbolic-ref', 'HEAD', 'refs/heads/feature'], harness.cwd.path);
+        git(['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD'], harness.cwd.path);
+        await startServer();
+
+        const result = await harness.run(LINK);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain(
+          "No CI pipeline was generated: the default branch of 'origin' could not be determined.",
+        );
+        expect(harness.cwd.file(WORKFLOW).exists()).toBe(false);
       },
       TIMEOUT,
     );
@@ -369,6 +396,34 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
 
       expect(result.exitCode).toBe(0);
       expect(harness.cwd.file(GITLAB_CI).asText()).toContain('sonarqube-analysis:');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'asks origin for its default branch when the clone recorded none',
+    async () => {
+      const remoteDir = mkdtempSync(join(tmpdir(), 'init-ci-origin-'));
+      try {
+        commitFile(harness.cwd.path, 'README.md', '# repository\n');
+        git(['branch', 'trunk'], harness.cwd.path);
+        const bare = join(remoteDir, 'origin.git');
+        git(['clone', '--bare', harness.cwd.path, bare], remoteDir);
+        git(['symbolic-ref', 'HEAD', 'refs/heads/trunk'], bare);
+        withRemote(bare);
+        git(['checkout', '-b', 'feature'], harness.cwd.path);
+        harness.cwd.writeFile('.github/workflows/ci.yml', 'name: CI\non: [push]\n');
+        await startServer();
+
+        const result = await harness.run(LINK);
+
+        expect(result.exitCode).toBe(0);
+        const workflow = harness.cwd.file(WORKFLOW).asText();
+        expect(workflow).toContain('- trunk');
+        expect(workflow).not.toContain('- feature');
+      } finally {
+        rmSync(remoteDir, { recursive: true, force: true });
+      }
     },
     TIMEOUT,
   );

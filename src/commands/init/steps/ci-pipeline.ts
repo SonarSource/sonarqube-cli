@@ -32,9 +32,8 @@ import { TriggerOn } from '@/commands/admin/onboard-ci/gitlab/types.ts';
 import { localRepoFiles, type RepoFiles } from '@/commands/admin/onboard-ci/repo-files.ts';
 import { hasExistingProjectAnalysis } from '@/commands/admin/onboard-ci/shared.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { resolveGitBranchAtRepoRoot } from '@/core/host/git/branch.ts';
+import { resolveRemoteDefaultBranch } from '@/core/host/git/branch.ts';
 import { findGitRoot, getGitRemote } from '@/core/host/git/discover.ts';
-import { tryRunGit } from '@/core/host/git/exec.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import { ComponentsClient } from '@/core/server/components.ts';
 import { stripGitRemoteUrlUserinfo } from '@/core/server/git-remote-url.ts';
@@ -45,7 +44,6 @@ import type { InitOutcome } from '../init-outcome.ts';
 import { classifyRemoteHost } from '../remote-host.ts';
 
 const SONAR_TOKEN = 'SONAR_TOKEN';
-const ORIGIN_HEAD_PREFIX = 'origin/';
 
 const GITLAB_JOB = {
   sonarTokenVarName: SONAR_TOKEN,
@@ -184,22 +182,11 @@ async function planWorkflow(gitRoot: string, files: RepoFiles): Promise<CiPlan> 
   if (filesSkip) {
     return skip(SKIP_REASONS[filesSkip]);
   }
-  const defaultBranch = await resolveDefaultBranch(gitRoot);
+  const defaultBranch = await resolveRemoteDefaultBranch(gitRoot);
   if (!defaultBranch) {
-    return skip('the default branch of the repository could not be determined');
+    return skip("the default branch of 'origin' could not be determined");
   }
   return { kind: 'write', root: gitRoot, platform: 'github', path: WORKFLOW_PATH, defaultBranch };
-}
-
-/** A clone records the remote's default branch; a repository that was never cloned has only its own. */
-async function resolveDefaultBranch(gitRoot: string): Promise<string | undefined> {
-  const remoteHead = (
-    await tryRunGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], gitRoot)
-  )?.trim();
-  if (remoteHead?.startsWith(ORIGIN_HEAD_PREFIX)) {
-    return remoteHead.slice(ORIGIN_HEAD_PREFIX.length);
-  }
-  return resolveGitBranchAtRepoRoot(gitRoot);
 }
 
 async function planGitlabJob(gitRoot: string, files: RepoFiles): Promise<CiPlan> {
