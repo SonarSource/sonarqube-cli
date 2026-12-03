@@ -22,19 +22,18 @@ import type { SpawnResult } from '@/core/process/process.ts';
 
 export const PLUGIN_REPOSITORY = 'SonarSource/sonarqube-agent-plugins';
 export const CHECK_TIMEOUT_MS = 10_000;
+export const INSTALL_TIMEOUT_MS = 60_000;
 export type PluginStatus = 'installed' | 'missing' | 'unknown';
 export type RunAgentCommand = (args: string[], timeout: number) => Promise<SpawnResult>;
+export type PluginInstallOutcome = 'installed' | 'already-installed' | { reason: string };
 
 export interface PluginInstaller {
   command: string;
   list: string[];
   install: string[][];
   status: (output: string) => PluginStatus;
-  listPlugins?: (run: RunAgentCommand) => Promise<SpawnResult>;
-  /** Install commands, a reason not to install, or undefined when the check failed. */
-  resolveInstallCommands?: (
-    run: RunAgentCommand,
-  ) => Promise<string[][] | { reason: string } | undefined>;
+  /** Replaces the list, install and verify steps for agents that need their own flow. */
+  ensureInstalled?: (run: RunAgentCommand) => Promise<PluginInstallOutcome>;
   listFromWorkspace?: boolean;
 }
 

@@ -28,9 +28,12 @@ import { copilotPluginInstaller } from '../copilot/plugin-installer.ts';
 import { devinPluginInstaller } from '../devin/plugin-installer.ts';
 import { openCodePluginInstaller } from '../opencode/plugin-installer.ts';
 import { piPluginInstaller } from '../pi/plugin-installer.ts';
-import { CHECK_TIMEOUT_MS, type PluginInstaller } from './agent-plugin-types.ts';
+import {
+  CHECK_TIMEOUT_MS,
+  INSTALL_TIMEOUT_MS,
+  type PluginInstaller,
+} from './agent-plugin-types.ts';
 
-const INSTALL_TIMEOUT_MS = 60_000;
 const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
   'claude-code': claudePluginInstaller,
   codex: codexPluginInstaller,
@@ -86,7 +89,22 @@ export async function ensureAgentPlugin(
     console.warn(`SonarQube plugin could not be installed: ${reason}`);
   };
   try {
-    const listed = await (installer.listPlugins?.(run) ?? run(installer.list, CHECK_TIMEOUT_MS));
+    if (installer.ensureInstalled) {
+      const outcome = await installer.ensureInstalled(run);
+      if (outcome === 'already-installed') {
+        console.text('     SonarQube plugin already installed');
+        return true;
+      }
+      if (outcome === 'installed') {
+        console.text(
+          '     SonarQube plugin installed. Restart your agent session to load its skills.',
+        );
+        return true;
+      }
+      warn(outcome.reason);
+      return failureReason;
+    }
+    const listed = await run(installer.list, CHECK_TIMEOUT_MS);
     if (listed.exitCode !== 0) {
       warn(
         `Could not list plugins with ${installer.command}. Check its version, sign-in, and network access.`,
@@ -102,18 +120,7 @@ export async function ensureAgentPlugin(
       warn(`Could not recognize the plugin list from ${installer.command}.`);
       return failureReason;
     }
-    const commands = installer.resolveInstallCommands
-      ? await installer.resolveInstallCommands(run)
-      : installer.install;
-    if (!commands) {
-      warn(`Could not check ${installer.command} plugin marketplaces.`);
-      return failureReason;
-    }
-    if (!Array.isArray(commands)) {
-      warn(commands.reason);
-      return failureReason;
-    }
-    for (const args of commands) {
+    for (const args of installer.install) {
       const result = await run(args, INSTALL_TIMEOUT_MS);
       if (result.exitCode !== 0) {
         warn(
@@ -123,7 +130,7 @@ export async function ensureAgentPlugin(
       }
     }
     // Some installers exit successfully after a declined prompt.
-    const verified = await (installer.listPlugins?.(run) ?? run(installer.list, CHECK_TIMEOUT_MS));
+    const verified = await run(installer.list, CHECK_TIMEOUT_MS);
     if (verified.exitCode !== 0 || installer.status(verified.stdout) !== 'installed') {
       warn('Installation could not be verified; the installer may require confirmation.');
       return failureReason;

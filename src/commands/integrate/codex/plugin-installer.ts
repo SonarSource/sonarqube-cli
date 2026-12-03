@@ -18,49 +18,27 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import type { SpawnResult } from '@/core/process/process.ts';
+import { ProcessTimedOutError } from '@/core/process/process.ts';
 
 import {
   CHECK_TIMEOUT_MS,
+  INSTALL_TIMEOUT_MS,
   jsonPluginStatus,
   PLUGIN_REPOSITORY,
   type PluginInstaller,
+  type PluginInstallOutcome,
   type PluginStatus,
   type RunAgentCommand,
 } from '../_common/agent-plugin-types.ts';
 
-// Codex can wait up to 60 seconds for its remote installed-plugin catalog.
-const CODEX_REMOTE_CHECK_TIMEOUT_MS = 75_000;
+const LOCAL_MARKETPLACE = 'sonar';
+const OFFICIAL_PLUGIN = 'sonarqube@openai-curated-remote';
+const LOCAL_PLUGIN = `sonarqube@${LOCAL_MARKETPLACE}`;
+
 function codexStatus(output: string): PluginStatus {
   const parsed: unknown = JSON.parse(output);
   if (!parsed || typeof parsed !== 'object' || !('installed' in parsed)) return 'unknown';
   return jsonPluginStatus(JSON.stringify(parsed.installed), 'pluginId');
-}
-async function listAgentPlugins(
-  installer: PluginInstaller,
-  run: RunAgentCommand,
-): Promise<SpawnResult> {
-  const local = await run([...installer.list, '--marketplace', 'sonar'], CHECK_TIMEOUT_MS);
-  if (local.exitCode === 0 && installedPluginListed(installer, local.stdout)) return local;
-  const listed = await run(
-    [...installer.list, '--marketplace', 'openai-curated-remote'],
-    CODEX_REMOTE_CHECK_TIMEOUT_MS,
-  );
-  if (
-    listed.stderr.includes('failed to list remote marketplace plugins') &&
-    !installedPluginListed(installer, listed.stdout)
-  ) {
-    return { ...listed, exitCode: 1 };
-  }
-  return listed;
-}
-
-function installedPluginListed(installer: PluginInstaller, output: string): boolean {
-  try {
-    return installer.status(output) === 'installed';
-  } catch {
-    return false;
-  }
 }
 
 /** Normalizes GitHub HTTPS/SSH URLs so equivalent spellings of our repository compare equal. */
@@ -91,12 +69,13 @@ function isOurMarketplace(entry: Record<string, unknown>): boolean {
   );
 }
 
-async function resolveInstallCommands(
-  installer: PluginInstaller,
-  run: RunAgentCommand,
-): Promise<string[][] | { reason: string } | undefined> {
+type LocalMarketplace = 'ours' | 'foreign' | 'absent';
+
+/** Classifies the "sonar" marketplace from the local registration list, or undefined if unreadable. */
+async function localMarketplace(run: RunAgentCommand): Promise<LocalMarketplace | undefined> {
   const result = await run(['plugin', 'marketplace', 'list', '--json'], CHECK_TIMEOUT_MS);
-  const catalog: unknown = result.exitCode === 0 ? JSON.parse(result.stdout) : null;
+  if (result.exitCode !== 0) return undefined;
+  const catalog: unknown = JSON.parse(result.stdout);
   if (
     !catalog ||
     typeof catalog !== 'object' ||
@@ -106,24 +85,77 @@ async function resolveInstallCommands(
     return undefined;
   const registered = catalog.marketplaces.find(
     (entry: unknown): entry is Record<string, unknown> =>
-      !!entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
+      !!entry && typeof entry === 'object' && 'name' in entry && entry.name === LOCAL_MARKETPLACE,
   );
-  if (!registered) return installer.install;
-  if (isOurMarketplace(registered)) return installer.install.slice(1);
-  return {
-    reason: `A Codex marketplace named "sonar" is registered from another source, so the SonarQube plugin was not installed from it.`,
-  };
+  if (!registered) return 'absent';
+  return isOurMarketplace(registered) ? 'ours' : 'foreign';
+}
+
+async function listedInLocalMarketplace(run: RunAgentCommand): Promise<boolean> {
+  const result = await run(
+    ['plugin', 'list', '--json', '--marketplace', LOCAL_MARKETPLACE],
+    CHECK_TIMEOUT_MS,
+  );
+  try {
+    return result.exitCode === 0 && codexStatus(result.stdout) === 'installed';
+  } catch {
+    return false;
+  }
+}
+
+async function installOfficial(run: RunAgentCommand): Promise<boolean> {
+  try {
+    // Re-adding an installed plugin is a no-op, so the slow remote catalog is never listed.
+    return (await run(['plugin', 'add', OFFICIAL_PLUGIN], INSTALL_TIMEOUT_MS)).exitCode === 0;
+  } catch (error) {
+    if (error instanceof ProcessTimedOutError) return false;
+    throw error;
+  }
+}
+
+/**
+ * Codex lists the remote catalog slowly, so only the local "sonar" marketplace is inspected. The
+ * plugin installs from the official catalog and falls back to our marketplace, for example when
+ * Codex is not signed in to ChatGPT.
+ */
+async function ensureCodexPlugin(run: RunAgentCommand): Promise<PluginInstallOutcome> {
+  const marketplace = await localMarketplace(run);
+  if (!marketplace) return { reason: 'Could not list Codex plugin marketplaces.' };
+  if (marketplace === 'ours' && (await listedInLocalMarketplace(run))) return 'already-installed';
+  if (await installOfficial(run)) return 'installed';
+
+  if (marketplace === 'foreign') {
+    return {
+      reason:
+        'Codex could not install the plugin from its official marketplace, and a marketplace named "sonar" is registered from another source.',
+    };
+  }
+  const fallback = [
+    ...(marketplace === 'absent' ? [['plugin', 'marketplace', 'add', PLUGIN_REPOSITORY]] : []),
+    ['plugin', 'add', LOCAL_PLUGIN],
+  ];
+  for (const args of fallback) {
+    if ((await run(args, INSTALL_TIMEOUT_MS)).exitCode !== 0) {
+      return {
+        reason:
+          'codex could not install the plugin. Check authentication or confirmation by running it manually.',
+      };
+    }
+  }
+  return (await listedInLocalMarketplace(run))
+    ? 'installed'
+    : { reason: 'Installation could not be verified; the installer may require confirmation.' };
 }
 
 const installer: PluginInstaller = {
   command: 'codex',
   list: ['plugin', 'list', '--json'],
+  // Manual fallback for when the official marketplace is unavailable.
   install: [
     ['plugin', 'marketplace', 'add', PLUGIN_REPOSITORY],
-    ['plugin', 'add', 'sonarqube@sonar'],
+    ['plugin', 'add', LOCAL_PLUGIN],
   ],
   status: codexStatus,
-  listPlugins: (run) => listAgentPlugins(installer, run),
-  resolveInstallCommands: (run) => resolveInstallCommands(installer, run),
+  ensureInstalled: ensureCodexPlugin,
 };
 export const codexPluginInstaller = installer;

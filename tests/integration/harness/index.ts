@@ -68,7 +68,19 @@ function getAgentCliStubDir(): string {
           stdout:
             {
               claude: '[{"id":"sonarqube@claude-plugins-official","scope":"user"}]',
-              codex: '{"installed":[{"pluginId":"sonarqube@sonar"}]}',
+              // One reply serves Codex's marketplace list and its "sonar" plugin list.
+              codex: JSON.stringify({
+                marketplaces: [
+                  {
+                    name: 'sonar',
+                    marketplaceSource: {
+                      sourceType: 'git',
+                      source: 'https://github.com/SonarSource/sonarqube-agent-plugins.git',
+                    },
+                  },
+                ],
+                installed: [{ pluginId: 'sonarqube@sonar' }],
+              }),
               copilot: '[{"name":"sonarqube"}]',
               agy: '[{"name":"sonarqube"}]',
               devin: 'Installed plugins\n\n  • sonarqube v2.7.0',

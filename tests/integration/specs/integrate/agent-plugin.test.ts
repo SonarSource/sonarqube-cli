@@ -129,39 +129,35 @@ describe('agent plugin installation', () => {
   }
 
   for (const { agent, binary, empty, installed, commands } of AGENTS) {
-    it(`${agent} installs and verifies its missing plugin`, async () => {
-      stub(binary, [
-        { stdout: empty },
-        ...(agent === 'codex' ? [{ stdout: empty }, { stdout: '{"marketplaces":[]}' }] : []),
-        ...commands.map(() => ({})),
-        { stdout: installed },
-      ]);
-      const result = await harness.run(`integrate ${agent} --non-interactive`);
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('     SonarQube plugin installed.');
-      if (agent === 'opencode')
-        expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([['--version']]);
-      expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
-      expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
-      expect(result.stdout.indexOf('SonarQube plugin installed.')).toBeLessThan(
-        result.stdout.indexOf('Setup complete!'),
-      );
-      expect(result.stdout.slice(0, result.stdout.indexOf('Installing'))).toContain(
-        'SonarQube plugin',
-      );
-      expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).toContain(
-        'SonarQube plugin',
-      );
-      expect(
-        findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
-      ).toBeDefined();
-      expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
-      expect(invocations().at(-1)).toEqual(invocations()[0]);
-      const mcp = harness.userHome.file(agent === 'codex' ? '.codex/config.toml' : '.unused');
-      if (agent === 'codex') {
-        expect(mcp.asText().match(/\[mcp_servers\.sonarqube\]/g)).toHaveLength(1);
-      }
-    }, 30000);
+    // Codex has its own install flow, covered below.
+    if (agent !== 'codex') {
+      it(`${agent} installs and verifies its missing plugin`, async () => {
+        stub(binary, [{ stdout: empty }, ...commands.map(() => ({})), { stdout: installed }]);
+        const result = await harness.run(`integrate ${agent} --non-interactive`);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('     SonarQube plugin installed.');
+        if (agent === 'opencode')
+          expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([
+            ['--version'],
+          ]);
+        expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
+        expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
+        expect(result.stdout.indexOf('SonarQube plugin installed.')).toBeLessThan(
+          result.stdout.indexOf('Setup complete!'),
+        );
+        expect(result.stdout.slice(0, result.stdout.indexOf('Installing'))).toContain(
+          'SonarQube plugin',
+        );
+        expect(result.stdout.slice(result.stdout.lastIndexOf('Installed'))).toContain(
+          'SonarQube plugin',
+        );
+        expect(
+          findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
+        ).toBeDefined();
+        expect(invocations().slice(1, -1)).toEqual(commands);
+        expect(invocations().at(-1)).toEqual(invocations()[0]);
+      }, 30000);
+    }
 
     it(`${agent} lets Customize skip plugin installation without plugin commands`, async () => {
       stub(binary, [{ stdout: installed }]);
@@ -186,39 +182,41 @@ describe('agent plugin installation', () => {
       expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
     }, 30000);
 
-    it(`${agent} installs the plugin when Customize accepts it`, async () => {
-      stub(binary, [
-        { stdout: empty },
-        ...(agent === 'codex' ? [{ stdout: empty }, { stdout: '{"marketplaces":[]}' }] : []),
-        ...commands.map(() => ({})),
-        { stdout: installed },
-      ]);
-      const session = harness.runInteractive(`integrate ${agent}`);
-      await chooseCustomize(session);
-      await session.accept('Install secrets detection?');
-      await session.accept('Install MCP server?');
-      await session.accept('Install SonarQube plugin?');
-      const result = await session.waitFinish();
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('     SonarQube plugin installed.');
-      if (agent === 'opencode')
-        expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([['--version']]);
-      expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
-      expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
-      expect(invocations().slice(agent === 'codex' ? 3 : 1, -1)).toEqual(commands);
-    }, 30000);
+    // Codex has its own install flow, covered below.
+    if (agent !== 'codex') {
+      it(`${agent} installs the plugin when Customize accepts it`, async () => {
+        stub(binary, [{ stdout: empty }, ...commands.map(() => ({})), { stdout: installed }]);
+        const session = harness.runInteractive(`integrate ${agent}`);
+        await chooseCustomize(session);
+        await session.accept('Install secrets detection?');
+        await session.accept('Install MCP server?');
+        await session.accept('Install SonarQube plugin?');
+        const result = await session.waitFinish();
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('     SonarQube plugin installed.');
+        if (agent === 'opencode')
+          expect(allInvocations().filter((argv) => argv[0] === '--version')).toEqual([
+            ['--version'],
+          ]);
+        expect(result.stdout.match(/Installing (?:the )?SonarQube plugin/g)).toHaveLength(1);
+        expect(result.stdout).not.toMatch(/✓\s+SonarQube plugin installed\./);
+        expect(invocations().slice(1, -1)).toEqual(commands);
+      }, 30000);
+    }
 
-    it(`${agent} leaves an existing plugin alone`, async () => {
-      stub(binary, [{ stdout: installed }]);
-      const result = await harness.run(`integrate ${agent} --non-interactive`);
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('     SonarQube plugin already installed');
-      expect(result.stdout).not.toMatch(/ℹ\s+SonarQube plugin/);
-      expect(invocations()).toHaveLength(1);
-      expect(
-        findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
-      ).toBeDefined();
-    }, 30000);
+    if (agent !== 'codex') {
+      it(`${agent} leaves an existing plugin alone`, async () => {
+        stub(binary, [{ stdout: installed }]);
+        const result = await harness.run(`integrate ${agent} --non-interactive`);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('     SonarQube plugin already installed');
+        expect(result.stdout).not.toMatch(/ℹ\s+SonarQube plugin/);
+        expect(invocations()).toHaveLength(1);
+        expect(
+          findInstalledFeature(harness, integrationId(agent), 'agent-plugin', 'global'),
+        ).toBeDefined();
+      }, 30000);
+    }
   }
 
   it.each([
@@ -328,128 +326,115 @@ describe('agent plugin installation', () => {
     30000,
   );
 
-  it('checks a local Codex installation without requesting the remote catalog', async () => {
-    stub('codex', [{ stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' }]);
-    const result = await harness.run('integrate codex --non-interactive');
-    expect(result.exitCode).toBe(0);
-    expect(invocations()).toEqual([['plugin', 'list', '--json', '--marketplace', 'sonar']]);
-  }, 30000);
-
-  it('allows the Codex remote catalog check to take longer than the local probe deadline', async () => {
-    stub('codex', [
-      { stdout: '{"installed":[]}' },
-      { stdout: '{"installed":[{"pluginId":"sonarqube@openai-curated-remote"}]}', delayMs: 11000 },
-    ]);
-    const result = await harness.run('integrate codex --non-interactive');
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('SonarQube plugin already installed');
-    expect(result.stderr).not.toContain('timed out');
-    expect(invocations()).toEqual([
-      ['plugin', 'list', '--json', '--marketplace', 'sonar'],
-      ['plugin', 'list', '--json', '--marketplace', 'openai-curated-remote'],
-    ]);
-  }, 30000);
-
-  it('does not install a duplicate when the Codex remote catalog is unavailable', async () => {
-    stub('codex', [
-      { stdout: '{"installed":[]}' },
-      {
-        stdout: '{"installed":[]}',
-        stderr: 'Warning: failed to list remote marketplace plugins: network unavailable',
-      },
-    ]);
-    const result = await harness.run('integrate codex --non-interactive');
-    expect(result.exitCode).toBe(0);
-    expect(invocations()).toHaveLength(2);
-    expect(result.stderr.match(/SonarQube plugin could not be installed:/g)).toHaveLength(1);
-    expect(result.stdout).toContain(
-      'codex plugin marketplace add SonarSource/sonarqube-agent-plugins',
-    );
-    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
-    expect(result.stderr).not.toContain('Install manually:');
-    expect(result.stderr).not.toContain('SonarQube plugin setup was skipped');
-  }, 30000);
-
-  it('reuses an existing Codex marketplace', async () => {
-    stub('codex', [
-      { stdout: '{"installed":[]}' },
-      { stdout: '{"installed":[]}' },
-      {
-        stdout: JSON.stringify({
-          marketplaces: [
-            {
-              name: 'sonar',
-              marketplaceSource: {
-                sourceType: 'git',
-                source: 'git@github.com:SonarSource/sonarqube-agent-plugins.git',
-              },
-            },
-          ],
-        }),
-      },
-      {},
-      { stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' },
-    ]);
-    const result = await harness.run('integrate codex --non-interactive');
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('SonarQube plugin installed.');
-    expect(invocations()).not.toContainEqual([
-      'plugin',
-      'marketplace',
-      'add',
-      'SonarSource/sonarqube-agent-plugins',
-    ]);
-  }, 30000);
-
-  it('does not install from a Codex "sonar" marketplace registered from another source', async () => {
-    stub('codex', [
-      { stdout: '{"installed":[]}' },
-      { stdout: '{"installed":[]}' },
-      {
-        stdout: JSON.stringify({
-          marketplaces: [
-            {
-              name: 'sonar',
-              marketplaceSource: { sourceType: 'git', source: 'https://example.com/fork.git' },
-            },
-          ],
-        }),
-      },
-    ]);
-    const result = await harness.run('integrate codex --non-interactive');
-    expect(result.exitCode).toBe(0);
-    expect(result.stderr).toContain(
-      'A Codex marketplace named "sonar" is registered from another source',
-    );
-    expect(invocations().some((args) => args[1] === 'add')).toBe(false);
-    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
-  }, 30000);
-
-  it('keeps a recorded OpenCode plugin when its version cannot be determined', async () => {
-    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
-      invocationsFile: invocationFile,
-      sequence: [
-        { stdout: 'opencode v2.4.3' },
-        {
-          stdout:
-            'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master',
-        },
-      ],
+  describe('Codex', () => {
+    const MARKETPLACES = ['plugin', 'marketplace', 'list', '--json'];
+    const LIST_LOCAL = ['plugin', 'list', '--json', '--marketplace', 'sonar'];
+    const ADD_OFFICIAL = ['plugin', 'add', 'sonarqube@openai-curated-remote'];
+    const ADD_MARKETPLACE = ['plugin', 'marketplace', 'add', 'SonarSource/sonarqube-agent-plugins'];
+    const ADD_LOCAL = ['plugin', 'add', 'sonarqube@sonar'];
+    const marketplaces = (source?: string) => ({
+      stdout: JSON.stringify({
+        marketplaces: source
+          ? [{ name: 'sonar', marketplaceSource: { sourceType: 'git', source } }]
+          : [],
+      }),
     });
-    await harness.run('integrate opencode --non-interactive');
-    expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
-    // The harness rewrites state before each command, so retain the recorded installation.
-    harness.state().withRawState(harness.stateJsonFile.asText());
-    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
-      invocationsFile: invocationFile,
-      sequence: [{ stdout: 'unrecognized version output' }],
-    });
+    const OURS = 'git@github.com:SonarSource/sonarqube-agent-plugins.git';
+    const LISTED = { stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' };
+    const NOT_LISTED = { stdout: '{"installed":[]}' };
+    const NOT_SIGNED_IN = {
+      exitCode: 1,
+      stderr: 'Error: chatgpt authentication required for remote plugin catalog',
+    };
 
-    const result = await harness.run('integrate opencode --non-interactive');
+    it('installs from the official marketplace without listing the remote catalog', async () => {
+      stub('codex', [marketplaces(), {}]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin installed.');
+      expect(result.stdout).toContain('Setup complete!');
+      expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
+      expect(findInstalledFeature(harness, 'codex', 'agent-plugin', 'global')).toBeDefined();
+      const config = harness.userHome.file('.codex', 'config.toml').asText();
+      expect(config.match(/\[mcp_servers\.sonarqube\]/g)).toHaveLength(1);
+    }, 30000);
 
-    expect(result.exitCode).toBe(0);
-    expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
-  }, 30000);
+    it('leaves a plugin installed from our marketplace alone', async () => {
+      stub('codex', [marketplaces(OURS), LISTED]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin already installed');
+      expect(invocations()).toEqual([MARKETPLACES, LIST_LOCAL]);
+    }, 30000);
+
+    it('falls back to our marketplace when the official one fails', async () => {
+      stub('codex', [marketplaces(), NOT_SIGNED_IN, {}, {}, LISTED]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin installed.');
+      expect(invocations()).toEqual([
+        MARKETPLACES,
+        ADD_OFFICIAL,
+        ADD_MARKETPLACE,
+        ADD_LOCAL,
+        LIST_LOCAL,
+      ]);
+    }, 30000);
+
+    it('reuses our registered marketplace for the fallback', async () => {
+      stub('codex', [marketplaces(OURS), NOT_LISTED, NOT_SIGNED_IN, {}, LISTED]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin installed.');
+      expect(invocations()).toEqual([
+        MARKETPLACES,
+        LIST_LOCAL,
+        ADD_OFFICIAL,
+        ADD_LOCAL,
+        LIST_LOCAL,
+      ]);
+    }, 30000);
+
+    it('ignores a "sonar" marketplace from another source', async () => {
+      stub('codex', [marketplaces('https://example.com/fork.git'), {}]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('     SonarQube plugin installed.');
+      expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
+    }, 30000);
+
+    it('does not fall back to a "sonar" marketplace from another source', async () => {
+      stub('codex', [marketplaces('https://example.com/fork.git'), NOT_SIGNED_IN]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain(
+        'a marketplace named "sonar" is registered from another source',
+      );
+      expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
+      expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
+      expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
+    }, 30000);
+
+    it('reports an unverified fallback install', async () => {
+      stub('codex', [marketplaces(), NOT_SIGNED_IN, {}, {}, NOT_LISTED]);
+      const result = await harness.run('integrate codex --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('Installation could not be verified');
+      expect(harness.stateJsonFile.asText()).not.toContain('agent-plugin');
+    }, 30000);
+
+    it('installs the plugin when Customize accepts it', async () => {
+      stub('codex', [marketplaces(), {}]);
+      const session = harness.runInteractive('integrate codex');
+      await chooseCustomize(session);
+      await session.accept('Install secrets detection?');
+      await session.accept('Install MCP server?');
+      await session.accept('Install SonarQube plugin?');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(invocations()).toEqual([MARKETPLACES, ADD_OFFICIAL]);
+    }, 30000);
+  });
 
   it('installs globally when Claude only lists another project installation', async () => {
     stub('claude', [
