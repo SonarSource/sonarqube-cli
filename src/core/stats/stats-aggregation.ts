@@ -35,8 +35,10 @@ import type {
   StatsSinceChoice,
   StatsStoppedBreakdown,
   StatsStopPoint,
+  StatsTopRule,
   StatsTriggerShare,
 } from './stats-summary-types.ts';
+import type { StatsAnalyzer } from './store.ts';
 
 export const DAY_MS = 86_400_000;
 
@@ -83,6 +85,7 @@ export interface AggregateRow {
 export interface RankedRule {
   ruleKey: string;
   count: number;
+  ruleKeys: string[];
 }
 
 export interface WindowDependentFields {
@@ -93,6 +96,7 @@ export interface WindowDependentFields {
   triggers: StatsTriggerShare[];
 }
 
+// Caps how many rules any view can show; a view row setting above it is clamped.
 const TOP_RULES_LIMIT = 5;
 const TOP_RULES_MIN_COUNT = 10;
 const TOP_SECRET_TYPES_LIMIT = 2;
@@ -236,10 +240,14 @@ export function allTimeAgentHitRate(globalAgg: AggregateRow | undefined): StatsA
   return { runsWithFindings: globalAgg.runs_with_findings, totalRuns: globalAgg.runs };
 }
 
-/** Per-rule occurrence counts across every analyzer, ranking input for {@link rankTopRules}. */
-export function windowRuleCounts(rows: readonly ParsedRow[]): Map<string, number> {
+/** Per-rule occurrence counts for one analyzer; rule keys are only comparable within an analyzer. */
+export function windowRuleCounts(
+  rows: readonly ParsedRow[],
+  analyzer: StatsAnalyzer,
+): Map<string, number> {
   const counts = new Map<string, number>();
   for (const row of rows) {
+    if (row.analyzer !== analyzer) continue;
     for (const [ruleKey, count] of Object.entries(row.ruleCounts)) {
       counts.set(ruleKey, (counts.get(ruleKey) ?? 0) + count);
     }
@@ -247,52 +255,73 @@ export function windowRuleCounts(rows: readonly ParsedRow[]): Map<string, number
   return counts;
 }
 
-export function allTimeRuleCounts(aggregates: readonly AggregateRow[]): Map<string, number> {
+export function allTimeRuleCounts(
+  aggregates: readonly AggregateRow[],
+  analyzer: StatsAnalyzer,
+): Map<string, number> {
   const counts = new Map<string, number>();
   for (const a of aggregates) {
     if (a.dimension !== 'rule') continue;
-    const { ruleKey } = splitRuleAggregateKey(a.key);
-    counts.set(ruleKey, (counts.get(ruleKey) ?? 0) + a.findings);
+    const split = splitRuleAggregateKey(a.key);
+    if (split.analyzer !== analyzer) continue;
+    counts.set(split.ruleKey, (counts.get(split.ruleKey) ?? 0) + a.findings);
   }
   return counts;
 }
 
-/** Ranks pre-counted rules, independent of whether the counts came from a window or all-time. */
-export function rankTopRules(counts: ReadonlyMap<string, number>): RankedRule[] {
-  return [...counts.entries()]
-    .filter(([, count]) => count >= TOP_RULES_MIN_COUNT)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, TOP_RULES_LIMIT)
-    .map(([ruleKey, count]) => ({ ruleKey, count }));
+export interface RuleGroup {
+  count: number;
+  /** Full ledger keys merged into the group. */
+  ruleKeys: string[];
 }
 
+export interface RuleMessage {
+  message: string;
+  lastSeenMs: number;
+}
+
+/** Drops the repository prefix of a ledger key ("typescript:S2259" -> "S2259"). */
+export function shortRuleKey(ruleKey: string): string {
+  return splitRuleAggregateKey(ruleKey).ruleKey;
+}
+
+/** Merges the same rule reported under several language repositories, so ranking sees its total. */
+export function groupRulesByShortKey(counts: ReadonlyMap<string, number>): Map<string, RuleGroup> {
+  const groups = new Map<string, RuleGroup>();
+  for (const [ruleKey, count] of counts) {
+    const short = shortRuleKey(ruleKey);
+    const group = groups.get(short) ?? { count: 0, ruleKeys: [] };
+    group.count += count;
+    group.ruleKeys.push(ruleKey);
+    groups.set(short, group);
+  }
+  return groups;
+}
+
+/** Ranks pre-grouped rules, independent of whether the counts came from a window or all-time. */
+export function rankTopRules(groups: ReadonlyMap<string, RuleGroup>): RankedRule[] {
+  return [...groups.entries()]
+    .filter(([, group]) => group.count >= TOP_RULES_MIN_COUNT)
+    .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+    .slice(0, TOP_RULES_LIMIT)
+    .map(([ruleKey, group]) => ({ ruleKey, count: group.count, ruleKeys: group.ruleKeys }));
+}
+
+/** The title is the message most recently reported by any key of the rule. */
 export function attachRuleMessages(
   ranked: readonly RankedRule[],
-  messages: ReadonlyMap<string, string>,
-): Array<RankedRule & { message: string | null }> {
-  return ranked.map((r) => ({ ...r, message: messages.get(r.ruleKey) ?? null }));
-}
-
-/** Per-secrets-rule occurrence counts, ranking input for {@link buildSecretTypeBreakdown}. */
-export function windowSecretRuleCounts(rows: readonly ParsedRow[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (row.analyzer !== 'sonar-secrets') continue;
-    for (const [ruleKey, count] of Object.entries(row.ruleCounts)) {
-      counts.set(ruleKey, (counts.get(ruleKey) ?? 0) + count);
-    }
-  }
-  return counts;
-}
-
-export function allTimeSecretRuleCounts(aggregates: readonly AggregateRow[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const a of aggregates) {
-    if (a.dimension !== 'rule') continue;
-    const { analyzer, ruleKey } = splitRuleAggregateKey(a.key);
-    if (analyzer === 'sonar-secrets') counts.set(ruleKey, a.findings);
-  }
-  return counts;
+  messages: ReadonlyMap<string, RuleMessage>,
+): StatsTopRule[] {
+  return ranked.map(({ ruleKey, count, ruleKeys }) => {
+    const latest = ruleKeys
+      .flatMap((key) => {
+        const entry = messages.get(key);
+        return entry ? [{ key, ...entry }] : [];
+      })
+      .sort((a, b) => b.lastSeenMs - a.lastSeenMs || a.key.localeCompare(b.key))
+      .at(0);
+    return { ruleKey, count, message: latest?.message ?? null };
+  });
 }
 
 export function buildSecretTypeBreakdown(

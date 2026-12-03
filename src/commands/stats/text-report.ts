@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { CLI_COMMAND_NAME, VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { SCA_ANALYZER, UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
 import type {
   StatsAnalyzerTotal,
@@ -35,6 +35,7 @@ import {
   BAR_WIDTH,
   BASE_COLUMN_GAP_WIDTH,
   computeAlignedTotalsLayout,
+  renderBarList,
 } from './text-report-helpers.ts';
 import {
   type PopulatedStatsViewModel,
@@ -46,19 +47,36 @@ import {
   type StatsViewModel,
 } from './view-model.ts';
 
-export function renderTextSummary(viewModel: StatsViewModel, console: Console): void {
+export interface StatsTextOptions {
+  /** Show the full view: every ranked rule and no hint for the full view. */
+  full?: boolean;
+}
+
+export const SHORT_VIEW_TOP_RULES_ROWS = 3;
+
+const ROW_INDENT = '    ';
+
+export function renderTextSummary(
+  viewModel: StatsViewModel,
+  console: Console,
+  options: StatsTextOptions = {},
+): void {
   if (!viewModel.hasHistory) {
     printEmptyState(console);
     return;
   }
 
+  const full = options.full === true;
   const { analyzers, stopped, agents, callerCommands, topRules, triggers } = viewModel;
   printSummaryBox(viewModel, console);
-  if (analyzers) {
-    printAnalyzerBreakdownSection(analyzers, console);
-  }
   if (stopped) {
     printStoppedSection(stopped, console);
+  }
+  if (topRules) {
+    printTopRulesSection(full ? topRules : topRules.slice(0, SHORT_VIEW_TOP_RULES_ROWS), console);
+  }
+  if (analyzers) {
+    printAnalyzerBreakdownSection(analyzers, console);
   }
   if (agents) {
     printAgentBreakdownSection(agents, console);
@@ -66,11 +84,24 @@ export function renderTextSummary(viewModel: StatsViewModel, console: Console): 
   if (callerCommands) {
     printCallerCommandSection(callerCommands, console);
   }
-  if (topRules) {
-    printTopRulesSection(topRules, console);
-  }
   if (triggers) {
     printTriggerLine(triggers, console);
+  }
+  printNextStepHints(console, full);
+}
+
+const LIST_ISSUES_COMMAND = `${CLI_COMMAND_NAME} list issues`;
+const FULL_VIEW_COMMAND = `${CLI_COMMAND_NAME} stats --full`;
+
+function formatHint(label: string, value: string): string {
+  return `${dim(label)} ${softBlue(value)}`;
+}
+
+function printNextStepHints(console: Console, full: boolean): void {
+  console.blank();
+  console.print(`  ${formatHint('→ See open issues in this project:', LIST_ISSUES_COMMAND)}`);
+  if (!full) {
+    console.print(`  ${formatHint('→ More detail:', FULL_VIEW_COMMAND)}`);
   }
 }
 
@@ -123,11 +154,25 @@ function unavailableMessage(
   return null;
 }
 
+function placeholderMessage(
+  entry: SummaryAnalyzer,
+  model: PopulatedStatsViewModel,
+  counts: SummaryCounts,
+): string | null {
+  const unavailable = unavailableMessage(entry, model.entitlement);
+  if (unavailable) {
+    return unavailable;
+  }
+  return counts.runs === 0 ? `no data in the last ${model.window.days} days` : null;
+}
+
 function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void {
   const { window, entitlement, analyzers } = model;
   const countsOf = (entry: SummaryAnalyzer): SummaryCounts =>
     analyzers?.rows.find((row) => row.analyzer === entry.analyzer) ?? NO_ACTIVITY;
-  const available = SUMMARY_ANALYZERS.filter((entry) => !unavailableMessage(entry, entitlement));
+  const placeholderOf = (entry: SummaryAnalyzer): string | null =>
+    placeholderMessage(entry, model, countsOf(entry));
+  const available = SUMMARY_ANALYZERS.filter((entry) => !placeholderOf(entry));
   const [labelWidth] = columnFormatting([SUMMARY_ANALYZERS.map((entry) => entry.label)]);
   const [runsWidth] = columnFormatting([
     available.map((entry) => formatCount(countsOf(entry).runs)),
@@ -141,16 +186,16 @@ function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void
 
   const lines = SUMMARY_ANALYZERS.map((entry) => {
     const label = entry.label.padEnd(labelWidth) + SUMMARY_COLUMN_GAP;
-    const unavailable = unavailableMessage(entry, entitlement);
-    if (unavailable) {
-      return label + dim(unavailable);
+    const placeholder = placeholderOf(entry);
+    if (placeholder) {
+      return label + dim(placeholder);
     }
     const { runs, findings } = countsOf(entry);
     const unit = pluralize(runs, entry.runs).padEnd(unitWidth);
     return `${label}${formatCount(runs).padStart(runsWidth)} ${unit} → ${formatCount(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
   });
   if (entitlement.vortex === 'not_entitled') {
-    lines.push('', `${dim('→ Learn more:')} ${softBlue(VORTEX_PRODUCT_URL)}`);
+    lines.push('', formatHint('→ Learn more:', VORTEX_PRODUCT_URL));
   }
 
   console.note([bold(`◆ sonar stats · last ${window.days} days`), '', ...lines]);
@@ -170,7 +215,7 @@ function printEmptyState(console: Console): void {
   console.print(dim('  stats shows what the CLI catches while you work.'));
   console.print(dim('  Install the hooks and it starts counting from your next commit.'));
   console.blank();
-  console.print(`  ${dim('→ Install them:')} ${softBlue('sonar integrate')}`);
+  console.print(`  ${formatHint('→ Install them:', 'sonar integrate')}`);
 }
 
 const SHARE_PERCENT_WIDTH = 3;
@@ -194,29 +239,26 @@ function toAnalyzerRunsRow({ analyzer, runs }: StatsAnalyzerTotal): RunsRow {
   return { label: analyzerDisplayLabel(analyzer), runs };
 }
 
-const STOP_POINT_COPY: Record<StatsStopPoint, { label: string; detail: string }> = {
-  commit: { label: 'at commit', detail: 'secrets in staged files' },
-  prompt: { label: 'at a prompt', detail: 'secrets in prompt text' },
-  'file-read': { label: 'at a file read', detail: 'an agent tried to read it' },
-  push: { label: 'at push', detail: 'secrets in unpushed commits' },
+// Partial so a stop point added to the ledger before its label falls back to the raw key.
+const STOP_POINT_LABELS: Partial<Record<StatsStopPoint, string>> = {
+  commit: 'at commit',
+  prompt: 'at a prompt',
+  'file-read': 'at a file read',
+  push: 'at push',
 };
+
+const STOPPED_NOTE = 'a block can stop more than one secret';
 
 function printStoppedSection(stopped: StatsStoppedViewModel, console: Console): void {
   const { total, entries, topSecretTypes } = stopped;
+  const rows = entries.map((entry) => ({
+    label: STOP_POINT_LABELS[entry.point] ?? entry.point,
+    count: entry.count,
+  }));
 
   console.blank();
-  console.print(bold(`Secrets blocked · ${total} total`));
-
-  const [pointWidth] = columnFormatting([
-    [...entries.map((entry) => STOP_POINT_COPY[entry.point].label)],
-  ]);
-  const [countWidth] = columnFormatting([[...entries.map((entry) => String(entry.count))]]);
-
-  for (const entry of entries) {
-    const { label, detail } = STOP_POINT_COPY[entry.point];
-    console.print(
-      `    ${label.padEnd(pointWidth)}   ${String(entry.count).padStart(countWidth)}   ${detail}`,
-    );
+  for (const line of renderBarList(rows, total, { title: 'Secrets blocked', note: STOPPED_NOTE })) {
+    console.print(line);
   }
 
   if (topSecretTypes.length > 0) {
@@ -315,31 +357,41 @@ function printRunsSection(
   }
 }
 
-const MAX_MESSAGE_LINE_LENGTH = 42;
-const WRAP_CONTINUATION_EXTRA_INDENT = '  ';
+const TOP_RULES_FOUND_HEADER = 'found';
+const TOP_RULES_RULE_HEADER = 'rule';
+const TOP_RULES_EXAMPLE_HEADER = 'example';
+const MIN_EXAMPLE_WIDTH = 20;
 
-function wrapMessage(message: string): [string, string | null] {
-  if (message.length <= MAX_MESSAGE_LINE_LENGTH) return [message, null];
-  const lastSpace = message.lastIndexOf(' ', MAX_MESSAGE_LINE_LENGTH);
-  if (lastSpace > 0) return [message.slice(0, lastSpace), message.slice(lastSpace + 1)];
-  return [message.slice(0, MAX_MESSAGE_LINE_LENGTH), message.slice(MAX_MESSAGE_LINE_LENGTH)];
-}
+function printTopRulesSection(shown: StatsTopRule[], console: Console): void {
+  if (shown.length === 0) return;
+  const foundCells = shown.map((rule) => formatCount(rule.count));
+  const ruleCells = shown.map((rule) => rule.ruleKey);
+  const [foundWidth, ruleWidth] = columnFormatting([
+    [TOP_RULES_FOUND_HEADER, ...foundCells],
+    [TOP_RULES_RULE_HEADER, ...ruleCells],
+  ]);
+  const prefixWidth =
+    ROW_INDENT.length + foundWidth + BASE_COLUMN_GAP_WIDTH + ruleWidth + BASE_COLUMN_GAP_WIDTH;
+  const exampleWidth = Math.max(MIN_EXAMPLE_WIDTH, console.width() - prefixWidth);
+  const continuationIndent = ' '.repeat(prefixWidth);
+  const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
 
-function printTopRulesSection(topRules: StatsTopRule[], console: Console): void {
   console.blank();
-  console.print(bold('You keep hitting these issues'));
-
-  const wrapped = topRules.map((rule) => wrapMessage(rule.message ?? ''));
-  const [ruleWidth] = columnFormatting([[...topRules.map((rule) => rule.ruleKey)]]);
-  const [countWidth] = columnFormatting([[...topRules.map((rule) => String(rule.count))]]);
-
-  topRules.forEach((rule, i) => {
-    const [firstLine, continuation] = wrapped[i];
-    console.print(
-      `    ${firstLine.padEnd(MAX_MESSAGE_LINE_LENGTH)}   ${rule.ruleKey.padEnd(ruleWidth)}   ${String(rule.count).padStart(countWidth)}`,
+  console.print(bold('Rules you keep hitting · found by Vortex'));
+  console.print(
+    dim(
+      `${ROW_INDENT}${TOP_RULES_FOUND_HEADER.padStart(foundWidth)}${gap}${TOP_RULES_RULE_HEADER.padEnd(ruleWidth)}${gap}${TOP_RULES_EXAMPLE_HEADER}`,
+    ),
+  );
+  shown.forEach((rule, i) => {
+    const [first, ...rest] = Bun.wrapAnsi(rule.message ?? '', exampleWidth, { hard: true }).split(
+      '\n',
     );
-    if (continuation) {
-      console.print(`    ${WRAP_CONTINUATION_EXTRA_INDENT}${continuation}`);
+    console.print(
+      `${ROW_INDENT}${foundCells[i].padStart(foundWidth)}${gap}${ruleCells[i].padEnd(ruleWidth)}${gap}${first}`.trimEnd(),
+    );
+    for (const line of rest) {
+      console.print(`${continuationIndent}${line}`);
     }
   });
 }

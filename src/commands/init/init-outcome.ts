@@ -106,12 +106,13 @@ export type MonorepoRootResult =
   /** `failure` classifies the error for telemetry, which never sees `reason`. */
   | { path: string; kind: 'failed'; reason: string; failure?: InitFailureReason };
 
-/** What a `--dry-run` found it would do on the selected path. */
+/** What a `--dry-run` found it would do on the selected path, for the directory `projectRoot`. */
 export type DryRunAction =
-  | { type: 'link'; projectKey: string }
+  | { type: 'link'; projectKey: string; projectRoot: string }
   /** The project key is only known once the import creates it. */
   | {
       type: 'bind';
+      projectRoot: string;
       repositorySlug: string;
       organization?: string;
       /** Linking the Cloud organization or connecting a Server token takes a browser step. */
@@ -127,10 +128,10 @@ export type InitOutcome =
    * those the remote did not rule out; `issues` are the links it could not confirm.
    */
   | { kind: 'complete'; projectKeys: readonly string[]; issues: readonly LinkedProjectIssue[] }
-  /** The directory was mapped to a project that already existed on the server. */
-  | { kind: 'linked'; projectKey: string }
-  /** A project bound to the repository was created and mapped. */
-  | { kind: 'bound'; projectKey: string }
+  /** The directory `projectRoot` was mapped to a project that already existed on the server. */
+  | { kind: 'linked'; projectKey: string; projectRoot: string }
+  /** A project bound to the repository was created and mapped to the directory `projectRoot`. */
+  | { kind: 'bound'; projectKey: string; projectRoot: string }
   /** Nothing was linked or created: the user declined, or no project could be found or created. */
   | { kind: 'declined' }
   /** The account has no organization and the user declined to create one: nothing was created. */

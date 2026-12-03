@@ -96,6 +96,7 @@ describe('integrate pi — secrets scanning extension', () => {
       await session.decline('secrets detection (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.decline('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result: CliResult = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -343,6 +344,7 @@ describe('integrate pi — MCP server configuration', () => {
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
+      await session.decline('Install SonarQube plugin?');
       const result: CliResult = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);

@@ -22,8 +22,10 @@ import { homedir } from 'node:os';
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
+import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateOpenCode } from '@/commands/integrate/opencode';
+import * as openCodeVersion from '@/commands/integrate/opencode/version.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import * as token from '@/core/auth/token.ts';
 import { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
@@ -48,9 +50,11 @@ beforeEach(() => {
 });
 
 describe('integrateOpenCode', () => {
+  let detectVersionSpy: Mock<typeof openCodeVersion.detectOpenCodeVersion>;
   let checkTokenStatusSpy: Mock<
     Extract<(typeof token)['checkTokenStatus'], (...args: never[]) => unknown>
   >;
+  let ensureAgentPluginSpy: Mock<typeof agentPlugin.ensureAgentPlugin>;
   let installIntegrationSpy: Mock<
     Extract<(typeof registry)['installIntegration'], (...args: never[]) => unknown>
   >;
@@ -59,16 +63,20 @@ describe('integrateOpenCode', () => {
   >;
 
   beforeEach(() => {
+    detectVersionSpy = spyOn(openCodeVersion, 'detectOpenCodeVersion').mockResolvedValue('2.4.3');
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
+    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue(true);
     resolveVortexSetupSpy = spyOn(vortex, 'resolveVortexSetup').mockResolvedValue({
       disposition: { action: 'preserve' },
     });
   });
 
   afterEach(() => {
+    detectVersionSpy.mockRestore();
     checkTokenStatusSpy.mockRestore();
     installIntegrationSpy.mockRestore();
+    ensureAgentPluginSpy.mockRestore();
     resolveVortexSetupSpy.mockRestore();
   });
 
@@ -78,6 +86,7 @@ describe('integrateOpenCode', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateOpenCode({}, SERVER_CTX)).rejects.toThrow('Token is invalid.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('aborts when server is unreachable', async () => {
@@ -86,12 +95,14 @@ describe('integrateOpenCode', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateOpenCode({}, SERVER_CTX)).rejects.toThrow('Server is unreachable.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('validates token against the auth server URL before installing', async () => {
     await integrateOpenCode({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('installs through the declarative installer, always globally', async () => {
@@ -101,10 +112,33 @@ describe('integrateOpenCode', () => {
     expect(installIntegrationSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         integrationId: 'opencode',
+        options: expect.objectContaining({ pluginInstallerAvailable: true }),
         auth: SERVER_AUTH,
         scope: 'global',
         targetRoot: homedir(),
       }),
     );
   });
+  // An undetermined version is unknown, so an installed plugin is preserved rather than dropped.
+  it.each([
+    ['1.19.6', false],
+    [undefined, undefined],
+  ])(
+    'keeps manual plugin setup when the detected version is %s',
+    async (version, pluginInstallerAvailable) => {
+      detectVersionSpy.mockResolvedValue(version);
+      await integrateOpenCode({}, SERVER_CTX);
+      expect(installIntegrationSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          options: expect.objectContaining({ pluginInstallerAvailable }),
+        }),
+      );
+      expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
+      expect(
+        fake.calls.some(
+          (call) => call.method === 'note' && call.args[1] === 'Plugin setup remaining',
+        ),
+      ).toBe(true);
+    },
+  );
 });

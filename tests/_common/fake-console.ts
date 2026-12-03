@@ -80,6 +80,16 @@ export class FakeConsole implements Console {
   private readonly responses: unknown[] = [];
   private promptable = true;
 
+  private columns = 80;
+
+  setWidth(value: number): void {
+    this.columns = value;
+  }
+
+  width(): number {
+    return this.columns;
+  }
+
   setCanPrompt(value: boolean): void {
     this.promptable = value;
   }

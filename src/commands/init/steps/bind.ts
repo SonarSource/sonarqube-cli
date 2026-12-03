@@ -194,6 +194,7 @@ export async function runBoundNew(
       kind: 'dry-run',
       action: {
         type: 'bind',
+        projectRoot,
         repositorySlug,
         organization: org.key,
         authorizationNeeded: !linkedAlmKey,
@@ -243,7 +244,7 @@ async function finishBoundNew(
     console,
     'No analysis results yet: the first analysis of the new project is pending.',
   );
-  return { kind: 'bound', projectKey };
+  return { kind: 'bound', projectKey, projectRoot };
 }
 
 async function runServerBoundNew(
@@ -279,6 +280,7 @@ async function runServerBoundNew(
         kind: 'dry-run',
         action: {
           type: 'bind',
+          projectRoot: path.projectRoot,
           repositorySlug: path.repositorySlug,
           authorizationNeeded: preview.authorizationNeeded,
         },

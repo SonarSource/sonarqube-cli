@@ -142,7 +142,7 @@ describe('integrate copilot', () => {
           copilotIntegration?.features
             .map((feature: { featureId: string }) => feature.featureId)
             .sort(),
-        ).toEqual(['mcp-server', 'secrets-detection']);
+        ).toEqual(['agent-plugin', 'mcp-server', 'secrets-detection']);
         expect(findCopilotFeature(harness, 'secrets-detection')?.scope).toBe('global');
       },
       { timeout: 30000 },
@@ -445,6 +445,7 @@ describe('integrate copilot', () => {
         await session.decline('secrets detection (currently installed)  Keep?');
         await session.accept('Proceed with removal?');
         await session.accept('MCP server (currently installed)  Keep?');
+        await session.accept('SonarQube plugin (currently installed)  Keep?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
@@ -465,6 +466,7 @@ describe('integrate copilot', () => {
         await chooseCustomize(session);
         await session.accept('Install secrets detection?');
         await session.accept('Install MCP server?');
+        await session.decline('Install SonarQube plugin?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
@@ -501,6 +503,7 @@ describe('integrate copilot', () => {
           await chooseCustomize(session);
           await session.accept('Install secrets detection?');
           await session.accept('Install MCP server?');
+          await session.decline('Install SonarQube plugin?');
           result = await session.waitFinish();
         } else {
           result = await harness.run('integrate copilot --non-interactive', { extraEnv });
@@ -524,6 +527,7 @@ describe('integrate copilot', () => {
         await chooseCustomize(session);
         await session.decline('Install secrets detection?');
         await session.accept('Install MCP server?');
+        await session.decline('Install SonarQube plugin?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);

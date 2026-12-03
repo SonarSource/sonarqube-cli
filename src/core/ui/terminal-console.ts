@@ -255,6 +255,13 @@ interface TerminalOutputState {
   waitedMs: number;
 }
 
+const DEFAULT_TERMINAL_WIDTH = 80;
+
+function positiveInteger(value: unknown): number | null {
+  const columns = Math.floor(Number(value));
+  return Number.isFinite(columns) && columns > 0 ? columns : null;
+}
+
 /** Production {@link Console}: writes to stdout/stderr. */
 export class TerminalConsole implements Console {
   constructor(
@@ -268,6 +275,14 @@ export class TerminalConsole implements Console {
 
   unmeasured(): Console {
     return new TerminalConsole(this.output, false);
+  }
+
+  width(): number {
+    return (
+      positiveInteger(process.env.COLUMNS || undefined) ??
+      positiveInteger(process.stdout.columns) ??
+      DEFAULT_TERMINAL_WIDTH
+    );
   }
 
   userWaitMs(): number {
@@ -319,7 +334,7 @@ export class TerminalConsole implements Console {
   }
 
   warn(message: string): void {
-    this.write(process.stderr, `⚠️ ${yellow(message)}`);
+    this.write(process.stderr, `⚠️  ${yellow(message)}`);
   }
 
   error(message: string): void {

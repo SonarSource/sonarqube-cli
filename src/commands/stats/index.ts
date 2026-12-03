@@ -28,6 +28,7 @@ import { buildStatsViewModel, STATS_WINDOW } from './view-model.ts';
 
 export interface StatsOptions {
   json?: boolean;
+  full?: boolean;
 }
 
 const DO_NOT_TRACK_DISCLAIMER =
@@ -45,5 +46,5 @@ export async function stats(options: StatsOptions, ctx: CommandInvocationContext
     return;
   }
 
-  renderTextSummary(viewModel, ctx.console);
+  renderTextSummary(viewModel, ctx.console, { full: options.full });
 }

@@ -97,7 +97,7 @@ export const SCA_SCANNER_CACHE_DIR = join(CLI_DIR, 'sca-scanner-cache');
 
 export const BIN_DIR = join(CLI_DIR, 'bin');
 
-/** Directory used for global git hooks when core.hooksPath is set via sonar integrate git --global. */
+/** Directory used for global git hooks when core.hooksPath is set via `sonar integrate git`. */
 export const GLOBAL_HOOKS_DIR = join(CLI_DIR, 'hooks');
 
 // ---------------------------------------------------------------------------
@@ -121,12 +121,12 @@ export const ANTIGRAVITY_PROJECT_SONAR_HOOKS_DIR = join(
 export const ANTIGRAVITY_PROJECT_SONAR_HOOKS_DIR_FROM_AGENTS = join('sonar', 'hooks');
 
 /**
- * Global Antigravity config root (`sonar integrate antigravity --global`).
+ * Global Antigravity config root (`sonar integrate antigravity`).
  * Hook scripts and config patches live under this tree (not a plugin bundle).
  */
 export const ANTIGRAVITY_GLOBAL_CONFIG_DIR = join(homedir(), '.gemini', 'config');
 
-/** Global Antigravity hooks config (`sonar integrate antigravity --global`). */
+/** Global Antigravity hooks config (`sonar integrate antigravity`). */
 export const ANTIGRAVITY_GLOBAL_HOOKS_JSON = join(ANTIGRAVITY_GLOBAL_CONFIG_DIR, 'hooks.json');
 
 /** Global Antigravity MCP config (Antigravity only supports a single user-level file). */
@@ -135,17 +135,17 @@ export const ANTIGRAVITY_GLOBAL_MCP_CONFIG_JSON = join(
   'mcp_config.json',
 );
 
-/** Global Sonar hook scripts directory (`sonar integrate antigravity --global`). */
+/** Global Sonar hook scripts directory (`sonar integrate antigravity`). */
 export const ANTIGRAVITY_GLOBAL_SONAR_HOOKS_DIR = join(
   ANTIGRAVITY_GLOBAL_CONFIG_DIR,
   'sonar',
   'hooks',
 );
 
-/** Global Antigravity skills directory (`sonar integrate antigravity --global` CAG skill). */
+/** Global Antigravity skills directory (`sonar integrate antigravity` CAG skill). */
 export const ANTIGRAVITY_GLOBAL_SKILLS_DIR = join(ANTIGRAVITY_GLOBAL_CONFIG_DIR, 'skills');
 
-/** Antigravity global rules file (`sonar integrate antigravity --global`). */
+/** Antigravity global rules file (`sonar integrate antigravity`). */
 export const ANTIGRAVITY_GLOBAL_GEMINI_MD = join(homedir(), '.gemini', 'GEMINI.md');
 
 /** Project Antigravity rules directory (relative to the project root). */

@@ -109,8 +109,8 @@ describe('sonar stats', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('sonar stats · last 30 days');
       expect(result.stdout).toMatch(/Secrets +1 scan +→ +1 unique secret detected/);
-      expect(result.stdout).toMatch(/Vortex +0 analyses +→ +0 issues found/);
-      expect(result.stdout).toMatch(/Dependencies +0 scans +→ +0 newly introduced risks/);
+      expect(result.stdout).toMatch(/Vortex +no data in the last 30 days/);
+      expect(result.stdout).toMatch(/Dependencies +no data in the last 30 days/);
       expect(result.stdout).toContain('Analyses run by scanner');
     },
     { timeout: 30000 },
@@ -267,7 +267,7 @@ describe('sonar stats', () => {
   );
 
   it(
-    'renders the Secrets blocked breakdown by stop point when a hook blocks a commit',
+    'renders the blocked total, note and an at-commit bar row when a hook blocks a commit',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -282,18 +282,19 @@ describe('sonar stats', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Secrets blocked');
       expect(result.stdout).toContain('at commit');
-      expect(result.stdout).toContain('secrets in staged files');
+      expect(result.stdout).toMatch(/Secrets blocked +1 +a block can stop more than one secret/);
+      expect(result.stdout).toMatch(/at commit +1 +▓{18}/);
       expect(result.stdout).toMatch(/\d+ .+ token/i);
     },
     { timeout: 30000 },
   );
 
   it.each([
-    { daysAgo: 29, expectedRuns: 1 },
-    { daysAgo: 30, expectedRuns: 0 },
+    { daysAgo: 29, expectedRuns: 1, expectedSecretsRow: /Secrets +1 scan +→/ },
+    { daysAgo: 30, expectedRuns: 0, expectedSecretsRow: /Secrets +no data in the last 30 days/ },
   ])(
     'limits text and JSON to 30 UTC days for an event $daysAgo days ago',
-    async ({ daysAgo, expectedRuns }) => {
+    async ({ daysAgo, expectedRuns, expectedSecretsRow }) => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
       harness.cwd.writeFile('clean.js', 'const value = 1;');
@@ -317,7 +318,7 @@ describe('sonar stats', () => {
       const text = await harness.run('stats');
       expect(text.exitCode).toBe(0);
       expect(text.stdout).toContain('sonar stats · last 30 days');
-      expect(text.stdout).toMatch(new RegExp(`Secrets +${expectedRuns} scans? +→`));
+      expect(text.stdout).toMatch(expectedSecretsRow);
     },
     { timeout: 30000 },
   );
@@ -331,6 +332,64 @@ describe('sonar stats', () => {
       expect(result.stderr).toContain("unknown option '--since'");
     },
     { timeout: 15000 },
+  );
+
+  it('lists --full in help', async () => {
+    const result = await harness.run('stats --help');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('--full');
+  });
+
+  it(
+    'accepts --full and prints no hints in the empty state',
+    async () => {
+      const result = await harness.run('stats --full');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('nothing recorded yet');
+      expect(result.stdout).not.toContain('sonar list issues');
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'prints the short-view hints for a recorded run and only the list-issues hint with --full',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+      const scan = await harness.run('analyze secrets secrets.js');
+      expect(scan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+
+      const short = await harness.run('stats');
+      const full = await harness.run('stats --full');
+
+      expect(short.stdout).toContain('→ See open issues in this project: sonar list issues');
+      expect(short.stdout).toContain('→ More detail: sonar stats --full');
+      expect(full.stdout).toContain('→ See open issues in this project: sonar list issues');
+      expect(full.stdout).not.toContain('More detail');
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    '--json prints the same view-model with and without --full and no hints',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+      const scan = await harness.run('analyze secrets secrets.js');
+      expect(scan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+
+      const plain = await harness.run('stats --json');
+      const full = await harness.run('stats --json --full');
+
+      expect(full.exitCode).toBe(0);
+      expect(full.stdout).toBe(plain.stdout);
+      expect(full.stdout).not.toContain('sonar list issues');
+    },
+    { timeout: 30000 },
   );
 
   it('omits --since from help', async () => {

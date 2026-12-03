@@ -18,13 +18,14 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import type { RiskVM } from '../view-model';
-
-const SEVERITY_WIDTH = 9;
-const STATUS_WIDTH = 8;
-
-export function genericRiskInfo(risk: RiskVM, body: string): string {
-  const severity = risk.severity.padEnd(SEVERITY_WIDTH);
-  const status = risk.status.padEnd(STATUS_WIDTH);
-  return `${severity} ${status} ${body}`;
-}
+import {
+  jsonPluginStatus,
+  PLUGIN_REPOSITORY,
+  type PluginInstaller,
+} from '../_common/agent-plugin-types.ts';
+export const antigravityPluginInstaller: PluginInstaller = {
+  command: 'agy',
+  list: ['plugin', 'list', '--json'],
+  install: [['plugin', 'install', `https://github.com/${PLUGIN_REPOSITORY}`]],
+  status: (output) => jsonPluginStatus(output, 'name'),
+};

@@ -23,8 +23,9 @@ import type { GitHubClient, GitHubRepo } from '@/core/github/client.ts';
 import type { ComponentsClient } from '@/core/server/components.ts';
 
 import { deleteBranchUnlessRequestOpen } from '../branch-guard.ts';
-import { hasSonarAnalysis } from '../ci-detection.ts';
+import type { RepoFiles } from '../repo-files.ts';
 import { hasExistingProjectAnalysis } from '../shared.ts';
+import { assessWorkflowFiles } from './assessment.ts';
 import type { WorkflowOptions } from './templates.ts';
 import {
   generatePrContent,
@@ -65,37 +66,11 @@ async function retrieveOpenPrUrl(
   return prs[0]?.html_url;
 }
 
-async function assessWorkflows(
-  ctx: ProcessRepoContext,
-  repo: GitHubRepo,
-): Promise<SkippedResult | undefined> {
-  const workflows = await ctx.github.listRepoTree(
-    repo.full_name,
-    '.github/workflows',
-    repo.default_branch,
-  );
-  if (workflows.some((entry) => entry.path === WORKFLOW_PATH)) {
-    return { outcome: 'skip', reason: 'WORKFLOW_COLLISION' };
-  }
-  for (const entry of workflows.filter((entry) => /\.ya?ml$/i.test(entry.name))) {
-    if (entry.type !== 'file') {
-      return { outcome: 'skip', reason: 'UNSUPPORTED_WORKFLOW' };
-    }
-    const content = await ctx.github.getFileContent(
-      repo.full_name,
-      entry.path,
-      repo.default_branch,
-    );
-    if (content === null) {
-      throw new CommandFailedError(
-        `Workflow '${entry.path}' disappeared during assessment; run onboarding again.`,
-      );
-    }
-    if (hasSonarAnalysis(content)) {
-      return { outcome: 'skip', reason: 'ALREADY_CONFIGURED' };
-    }
-  }
-  return undefined;
+function defaultBranchFiles(github: GitHubClient, repo: GitHubRepo): RepoFiles {
+  return {
+    listDirectory: (dir) => github.listRepoTree(repo.full_name, dir, repo.default_branch),
+    readFile: (path) => github.getFileContent(repo.full_name, path, repo.default_branch),
+  };
 }
 
 export async function assessRepo(
@@ -121,18 +96,9 @@ export async function assessRepo(
   if (prUrl) {
     return { outcome: 'skip', reason: 'PR_ALREADY_OPEN', prUrl };
   }
-  if (
-    (await ctx.github.getFileContent(
-      repo.full_name,
-      'sonar-project.properties',
-      repo.default_branch,
-    )) !== null
-  ) {
-    return { outcome: 'skip', reason: 'ALREADY_CONFIGURED' };
-  }
-  const workflowAssessment = await assessWorkflows(ctx, repo);
-  if (workflowAssessment) {
-    return workflowAssessment;
+  const filesSkip = await assessWorkflowFiles(defaultBranchFiles(ctx.github, repo));
+  if (filesSkip) {
+    return { outcome: 'skip', reason: filesSkip };
   }
   validateWorkflowOptions(ctx.options, ctx.workflowTemplate);
   if (ctx.workflowTemplate !== undefined) {

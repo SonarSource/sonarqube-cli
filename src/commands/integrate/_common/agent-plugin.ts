@@ -1,0 +1,154 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
+import type { Console } from '@/core/ui/console.ts';
+
+import { antigravityPluginInstaller } from '../antigravity/plugin-installer.ts';
+import { claudePluginInstaller } from '../claude/plugin-installer.ts';
+import { codexPluginInstaller } from '../codex/plugin-installer.ts';
+import { copilotPluginInstaller } from '../copilot/plugin-installer.ts';
+import { devinPluginInstaller } from '../devin/plugin-installer.ts';
+import { openCodePluginInstaller } from '../opencode/plugin-installer.ts';
+import { piPluginInstaller } from '../pi/plugin-installer.ts';
+import {
+  CHECK_TIMEOUT_MS,
+  INSTALL_TIMEOUT_MS,
+  type PluginInstaller,
+} from './agent-plugin-types.ts';
+
+const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
+  'claude-code': claudePluginInstaller,
+  codex: codexPluginInstaller,
+  'copilot-cli': copilotPluginInstaller,
+  antigravity: antigravityPluginInstaller,
+  devin: devinPluginInstaller,
+  opencode: openCodePluginInstaller,
+  pi: piPluginInstaller,
+};
+
+export function agentPluginManualInstructions(integrationId: string): string[] {
+  if (integrationId === 'cursor') return ['In Cursor, run:', '/add-plugin sonarqube'];
+  const installer = INSTALLERS[integrationId];
+  if (!installer) return [];
+  return [
+    'Install manually:',
+    ...(installer.manualInstructions ??
+      installer.install.map((args) => `${installer.command} ${args.join(' ')}`)),
+  ];
+}
+
+/** Plugin ownership stays with the agent; the CLI only owns its existing MCP entry and hooks. */
+export async function ensureAgentPlugin(
+  integrationId: string,
+  installRoot: string,
+  console: Console,
+): Promise<boolean | string> {
+  if (integrationId === 'cursor') {
+    console.note(agentPluginManualInstructions(integrationId), 'Plugin setup remaining');
+    return false;
+  }
+  const installer = INSTALLERS[integrationId];
+  if (!installer) return false;
+  const run = (args: string[], timeout: number) =>
+    spawnProcessWithTimeout(
+      installer.command,
+      args,
+      {
+        cwd:
+          installer.listFromWorkspace && args[0] === 'plugin' && args[1] === 'list'
+            ? process.cwd()
+            : installRoot,
+        stdin: 'ignore',
+        killProcessTree: true,
+        env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+      },
+      timeout,
+      `"${installer.command} ${args.join(' ')}" timed out after ${timeout / 1000}s.`,
+    );
+  let failureReason = '';
+  const warn = (reason: string): void => {
+    failureReason = reason;
+    console.warn(`SonarQube plugin could not be installed: ${reason}`);
+  };
+  try {
+    if (installer.ensureInstalled) {
+      const outcome = await installer.ensureInstalled(run);
+      if (outcome === 'already-installed') {
+        console.text('     SonarQube plugin already installed');
+        return true;
+      }
+      if (outcome === 'installed') {
+        console.text(
+          '     SonarQube plugin installed. Restart your agent session to load its skills.',
+        );
+        return true;
+      }
+      warn(outcome.reason);
+      return failureReason;
+    }
+    const listed = await run(installer.list, CHECK_TIMEOUT_MS);
+    if (listed.exitCode !== 0) {
+      warn(
+        `Could not list plugins with ${installer.command}. Check its version, sign-in, and network access.`,
+      );
+      return failureReason;
+    }
+    const status = installer.status(listed.stdout);
+    if (status === 'installed') {
+      console.text('     SonarQube plugin already installed');
+      return true;
+    }
+    if (status === 'unknown') {
+      warn(`Could not recognize the plugin list from ${installer.command}.`);
+      return failureReason;
+    }
+    for (const args of installer.install) {
+      const result = await run(args, INSTALL_TIMEOUT_MS);
+      if (result.exitCode !== 0) {
+        warn(
+          `${installer.command} could not install the plugin. Check authentication or confirmation by running it manually.`,
+        );
+        return failureReason;
+      }
+    }
+    // Some installers exit successfully after a declined prompt.
+    const verified = await run(installer.list, CHECK_TIMEOUT_MS);
+    if (verified.exitCode !== 0 || installer.status(verified.stdout) !== 'installed') {
+      warn('Installation could not be verified; the installer may require confirmation.');
+      return failureReason;
+    }
+    console.text('     SonarQube plugin installed. Restart your agent session to load its skills.');
+    return true;
+  } catch (error) {
+    reportPluginError(error, installer.command, warn);
+    return failureReason;
+  }
+}
+
+function reportPluginError(error: unknown, command: string, warn: (reason: string) => void): void {
+  if (error instanceof ProcessTimedOutError) {
+    warn(error.message);
+  } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    warn(`'${command}' command not found on PATH.`);
+  } else {
+    warn(`Could not check or install the plugin with ${command}.`);
+  }
+}

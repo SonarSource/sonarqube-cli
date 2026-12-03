@@ -282,7 +282,13 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
 
       expect(login.exitCode, login.stderr).toBe(0);
       expect(integrate.exitCode, integrate.stderr).toBe(0);
-      expect(integrate.stdout).toContain('Setup complete!');
+      const installed = integrate.stdout.split('Installed\n')[1]?.split('Not installed')[0] ?? '';
+      expect(installed).toContain('secrets detection');
+      expect(installed).toContain('MCP server');
+      if (!integrate.stdout.includes('Setup complete!')) {
+        expect(integrate.stdout).toContain('Not installed');
+        expect(integrate.stderr).toContain('SonarQube plugin could not be installed');
+      }
     }
 
     function claudeInstallEnv(

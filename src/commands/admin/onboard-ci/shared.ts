@@ -129,6 +129,7 @@ export async function runRepos<Repo>(
   console: Console,
   telemetry: OnboardingTelemetry | null = null,
 ): Promise<RepoRunResults> {
+  telemetry?.setSelectedCount(repos.length);
   const results: RepoRunResults = { opened: [], wouldOpen: [], skipped: [], failed: [] };
   const progress = new ConcurrentProgress({
     console,

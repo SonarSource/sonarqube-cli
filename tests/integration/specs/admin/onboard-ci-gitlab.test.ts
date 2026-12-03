@@ -450,6 +450,32 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(gitlabServer.createdMrs).toHaveLength(0);
     });
 
+    it('skips repo with sonar-project.properties and a CI file without analysis (ALREADY_CONFIGURED)', async () => {
+      const { gitlabServer } = await startServers(harness, {
+        gitlabProjects: [
+          {
+            id: 9,
+            name: 'props-and-ci-repo',
+            path_with_namespace: `${GROUP}/props-and-ci-repo`,
+            default_branch: 'main',
+            rootFiles: [
+              { name: 'sonar-project.properties' },
+              { name: '.gitlab-ci.yml', content: 'build:\n  stage: test\n  script: make\n' },
+            ],
+          },
+        ],
+        bindings: [
+          { projectKey: 'props-and-ci-repo-key', repository: '9', dopSettingId: DOP_SETTING_ID },
+        ],
+      });
+
+      const result = await harness.run(`admin onboard-ci gitlab --group ${GROUP}`);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('already configured');
+      expect(gitlabServer.createdMrs).toHaveLength(0);
+    });
+
     it('skips repos not bound in SonarQube (NOT_IN_SONARQUBE)', async () => {
       const { gitlabServer, sqsServer } = await startServers(harness, {
         gitlabProjects: [
@@ -503,6 +529,9 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(events).toHaveLength(1);
       expect(events[0].event_payload).toMatchObject({
         platform: 'GitLab',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 0,
         failed_count: 0,
       });
@@ -743,7 +772,17 @@ describe('sonar admin onboard-ci gitlab', () => {
         ],
       });
 
+      harness.state().withTelemetryEnabled();
       await harness.run(`admin onboard-ci gitlab --group ${GROUP} --trigger-on mr`);
+
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events[0].event_payload).toMatchObject({
+        workflow_mode: 'generated',
+        trigger_mode: 'mr',
+      });
 
       const ciYml = gitlabServer.committedFiles.find((f) => f.path === '.gitlab-ci.yml');
       expect(ciYml).toBeDefined();
@@ -771,7 +810,17 @@ describe('sonar admin onboard-ci gitlab', () => {
         ],
       });
 
+      harness.state().withTelemetryEnabled();
       await harness.run(`admin onboard-ci gitlab --group ${GROUP} --trigger-on main`);
+
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events[0].event_payload).toMatchObject({
+        workflow_mode: 'generated',
+        trigger_mode: 'main',
+      });
 
       const ciYml = gitlabServer.committedFiles.find((f) => f.path === '.gitlab-ci.yml');
       expect(ciYml).toBeDefined();
@@ -904,6 +953,7 @@ describe('sonar admin onboard-ci gitlab', () => {
       });
 
       harness.cwd.writeFile('repos.txt', `repo-one\nrepo-three\n`);
+      harness.state().withTelemetryEnabled();
 
       const result = await harness.run(
         `admin onboard-ci gitlab --group ${GROUP} --repos-file repos.txt`,
@@ -911,6 +961,11 @@ describe('sonar admin onboard-ci gitlab', () => {
 
       expect(result.exitCode).toBe(0);
       expect(gitlabServer.createdMrs).toHaveLength(2);
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events[0].event_payload.selected_count).toBe(2);
       const openedRepos = gitlabServer.createdMrs.map((mr) => mr.projectId);
       expect(openedRepos).toContain(40);
       expect(openedRepos).toContain(42);
@@ -1002,6 +1057,7 @@ describe('sonar admin onboard-ci gitlab', () => {
         ],
       });
       harness.cwd.writeFile('template.yml', JOB_TEMPLATE);
+      harness.state().withTelemetryEnabled();
 
       const result = await harness.run(
         `admin onboard-ci gitlab --group ${GROUP} --job-template template.yml`,
@@ -1009,6 +1065,15 @@ describe('sonar admin onboard-ci gitlab', () => {
 
       expect(result.exitCode).toBe(0);
       expect(gitlabServer.createdMrs).toHaveLength(1);
+      const events = readTelemetryEvents(
+        harness.sonarUserHome.path,
+        'Analytics.Cli.CliCiOnboarding',
+      );
+      expect(events[0].event_payload).toMatchObject({
+        workflow_mode: 'template',
+        trigger_mode: 'template',
+        selected_count: 1,
+      });
       const ciYml = gitlabServer.committedFiles.find((f) => f.path === '.gitlab-ci.yml');
       expect(ciYml).toBeDefined();
       expect(ciYml!.content).toContain('security-scan:');
@@ -1286,6 +1351,9 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(events).toHaveLength(1);
       expect(events[0].event_payload).toMatchObject({
         platform: 'GitLab',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 1,
         created_count: 1,
         failed_count: 0,
       });
@@ -1544,6 +1612,9 @@ describe('sonar admin onboard-ci gitlab', () => {
       expect(events).toHaveLength(1);
       expect(events[0].event_payload).toMatchObject({
         platform: 'GitLab',
+        workflow_mode: 'generated',
+        trigger_mode: 'both',
+        selected_count: 2,
         created_count: 1,
         failed_count: 1,
       });

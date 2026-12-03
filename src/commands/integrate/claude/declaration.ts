@@ -35,6 +35,7 @@ import type { IntegrationStateAttribute } from '@/core/state/state.ts';
 
 import { isCagHookOrgAllowed } from '../_common/context-augmentation.ts';
 import { contextAugmentationBinaryDependency } from '../_common/context-augmentation-dependency.ts';
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createCompletionAnalysisHookSubfeature } from '../_common/features/completion-analysis-hook-feature.ts';
 import {
   createContextAugmentationSubfeature,
@@ -166,6 +167,7 @@ export const claudeIntegration: IntegrationDeclaration<ClaudeIntegrationOptions>
     createMcpServerFeature<ClaudeIntegrationOptions>({
       resolveConfigPath: resolveClaudeMcpConfigPath,
     }),
+    createAgentPluginFeature(CLAUDE_INTEGRATION_ID),
   ],
 };
 

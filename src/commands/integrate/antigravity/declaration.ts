@@ -42,6 +42,7 @@ import {
   wholeFileRemover,
 } from '@/core/framework/features';
 
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
 import {
@@ -132,6 +133,7 @@ export const antigravityIntegration: IntegrationDeclaration<AntigravityIntegrati
       resolveConfigPath: () => ANTIGRAVITY_GLOBAL_MCP_CONFIG_JSON,
       alwaysGlobal: true,
     }),
+    createAgentPluginFeature(ANTIGRAVITY_INTEGRATION_ID),
   ],
 };
 

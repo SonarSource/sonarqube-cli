@@ -241,10 +241,13 @@ describe('analyze container', () => {
     );
 
     expect(result.exitCode).toBe(51);
-    expect(result.stdout).toContain('example@1.0 (2 findings)');
+    expect(result.stdout).toContain('example@1.0 (2 risks)');
     expect(result.stdout).toContain('CVE-2025-0001');
     expect(result.stdout).toContain('CVE-2025-0002');
-    expect(result.stdout).toContain('1 finding reached the threshold');
+    expect(result.stdout).toContain('1 affected package · 2 risks found · 1 at or above HIGH');
+    expect(result.stdout.trimEnd()).toEndWith(
+      `→ View in SonarQube Cloud: ${cloudUrl}/organizations/${ORGANIZATION}/container-images`,
+    );
     expect(result.stdout).toContain('Results are incomplete.');
     expect(result.stderr).toContain(warning);
     expect(result.stderr).not.toContain(summary);
@@ -294,7 +297,7 @@ describe('analyze container', () => {
 
     const table = await harness.run('analyze container ./my-image.tar --format table');
     expect(table.exitCode).toBe(51);
-    expect(table.stdout).toContain('example@1.0 (1 finding)');
+    expect(table.stdout).toContain('example@1.0 (1 risk)');
     expect(table.stdout).toContain('CVE-2025-0002');
     expect(table.stderr).toContain('Scanner warning\nAnother line [redacted]');
     expect(table.stderr).not.toContain(TOKEN);
@@ -327,6 +330,7 @@ describe('analyze container', () => {
     const tableFailure = await harness.run('analyze container ./my-image.tar --format table');
     expect(tableFailure.exitCode).toBe(1);
     expect(tableFailure.stdout).toContain('Container scan failed.');
+    expect(tableFailure.stdout).not.toContain('View in SonarQube Cloud');
     expect(tableFailure.stderr).toContain('Scan failed [redacted]');
     expect(tableFailure.stderr).not.toContain(TOKEN);
   });

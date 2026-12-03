@@ -122,6 +122,9 @@ export interface Console {
    */
   canPrompt(): boolean;
 
+  /** Columns of the terminal: `COLUMNS`, else the stdout width, else 80. Always positive. */
+  width(): number;
+
   /** Time spent waiting on the user so far, in whole milliseconds: prompts and `measureWait` steps. */
   userWaitMs(): number;
 

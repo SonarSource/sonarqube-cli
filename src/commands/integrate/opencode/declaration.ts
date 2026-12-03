@@ -28,6 +28,10 @@ import type {
 } from '@/core/framework/features';
 import { wholeFile } from '@/core/framework/features';
 
+import {
+  createAgentPluginFeature,
+  isAgentPluginRecorded,
+} from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationSkillSubfeature } from '../_common/features/context-augmentation-feature.ts';
 import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
@@ -57,7 +61,9 @@ const CONFIG_FILE = 'opencode.json';
 export const OPENCODE_INTEGRATION_ID = 'opencode';
 const OPENCODE_DISPLAY_NAME = 'OpenCode';
 
-export type OpenCodeIntegrationOptions = IntegrateAgentOptions;
+export interface OpenCodeIntegrationOptions extends IntegrateAgentOptions {
+  pluginInstallerAvailable?: boolean;
+}
 
 function resolvePluginFilePath(context: IntegrationContext, fileName: string): string {
   return context.scope === 'global'
@@ -135,6 +141,16 @@ export const openCodeIntegration: IntegrationDeclaration<OpenCodeIntegrationOpti
       resolveConfigPath: resolveOpenCodeMcpConfigPath,
       format: 'opencode',
     }),
+    {
+      ...createAgentPluginFeature<OpenCodeIntegrationOptions>(OPENCODE_INTEGRATION_ID),
+      // An undetermined version is unknown only when it could drop a recorded plugin; otherwise the
+      // feature is simply unavailable and the manual note explains why.
+      isAvailable: ({ options, state }) => ({
+        available:
+          options.pluginInstallerAvailable ??
+          (isAgentPluginRecorded(state, OPENCODE_INTEGRATION_ID) ? undefined : false),
+      }),
+    },
   ],
 };
 
