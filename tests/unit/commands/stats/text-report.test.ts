@@ -443,7 +443,7 @@ describe('stats optional sections', () => {
     expect(text).toMatch(/^ {4}analyze +12,345$/m);
     expect(text).toMatch(/^ {4}hook +6$/m);
     const countEnds = [
-      ...text.matchAll(/^ {4}(?:vortex analysis|secrets|dependency risks|analyze|hook) .*$/gm),
+      ...text.matchAll(/^ {4}(?:vortex analysis|secrets|dependency risks|analyze|hook) +[\d,]+$/gm),
     ];
     expect(new Set(countEnds.slice(0, 3).map((m) => m[0].length)).size).toBe(1);
     expect(new Set(countEnds.slice(3).map((m) => m[0].length)).size).toBe(1);
