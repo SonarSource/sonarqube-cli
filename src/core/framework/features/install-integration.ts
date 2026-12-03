@@ -122,6 +122,7 @@ export async function installIntegration<TOptions>({
   );
   console.text('');
 
+  const skippedFeatures: { name: string; reason: string; instructions: string[] }[] = [];
   try {
     const installedFeatures = await integrationInstaller.applyAndRecordFeatures(
       state,
@@ -146,6 +147,13 @@ export async function installIntegration<TOptions>({
         },
         executionMode: 'install',
         console,
+        onFeatureSkipped: ({ feature }, result) => {
+          skippedFeatures.push({
+            name: feature.displayName,
+            reason: result.reason,
+            instructions: result.instructions ?? feature.postFailureExample?.lines ?? [],
+          });
+        },
       },
     );
 
@@ -163,7 +171,13 @@ export async function installIntegration<TOptions>({
       },
     );
 
-    renderCompletionSummary(integration, installedFeatures, removedFeatures, console);
+    renderCompletionSummary(
+      integration,
+      installedFeatures,
+      removedFeatures,
+      console,
+      skippedFeatures,
+    );
 
     // Publish the project for command-executed telemetry. Project scope only:
     // `--global` installs have no project key recorded, which is why they report null.

@@ -1645,7 +1645,7 @@ describe('auth login — organization validation', () => {
       );
       expectVisibleLine(
         result.stderr,
-        `⚠️ You are not a member of organization 'stale-org' from ${propertiesFile}.`,
+        `⚠️  You are not a member of organization 'stale-org' from ${propertiesFile}.`,
       );
       expectVisibleLine(result.stdout, 'Using organization (only member): my-org');
     },
@@ -2159,7 +2159,7 @@ describe('auth login — server selection', () => {
 
       const propertiesFile = join(harness.cwd.path, 'sonar-project.properties');
       expect(result.exitCode).toBe(0);
-      expectVisibleLine(result.stderr, '⚠️ Only connect to servers you trust.');
+      expectVisibleLine(result.stderr, '⚠️  Only connect to servers you trust.');
       expectVisibleLine(
         result.stdout,
         `Found sonar-project.properties (${propertiesFile}): server=${server.baseUrl()}`,
@@ -2183,7 +2183,7 @@ describe('auth login — server selection', () => {
 
       const propertiesFile = join(harness.cwd.path, 'sonar-project.properties');
       expect(result.exitCode).toBe(1);
-      expectVisibleLine(result.stderr, '⚠️ Only connect to servers you trust.');
+      expectVisibleLine(result.stderr, '⚠️  Only connect to servers you trust.');
       expectVisibleLine(
         result.stdout,
         `Found sonar-project.properties (${propertiesFile}): server=${server.baseUrl()}`,
@@ -2204,7 +2204,7 @@ describe('auth login — server selection', () => {
 
       const propertiesFile = join(harness.cwd.path, 'sonar-project.properties');
       expect(result.exitCode).toBe(1);
-      expectVisibleLine(result.stderr, '⚠️ Only connect to servers you trust.');
+      expectVisibleLine(result.stderr, '⚠️  Only connect to servers you trust.');
       expectVisibleLine(
         result.stdout,
         `Found sonar-project.properties (${propertiesFile}): server=${server.baseUrl()}`,
@@ -2230,7 +2230,7 @@ describe('auth login — server selection', () => {
 
       const sonarlintFile = join(harness.cwd.path, '.sonarlint', 'connectedMode.json');
       expect(result.exitCode).toBe(0);
-      expectVisibleLine(result.stderr, '⚠️ Only connect to servers you trust.');
+      expectVisibleLine(result.stderr, '⚠️  Only connect to servers you trust.');
       expectVisibleLine(
         result.stdout,
         `Found .sonarlint/connectedMode.json (${sonarlintFile}): project=my-project, server=${server.baseUrl()}`,
@@ -2275,7 +2275,7 @@ describe('auth login — connection source', () => {
       const result = await confirmTrust(harness, 'auth login', { browserToken: 'my-token' });
 
       expect(result.exitCode).toBe(0);
-      expectVisibleLine(result.stderr, '⚠️ Only connect to servers you trust.');
+      expectVisibleLine(result.stderr, '⚠️  Only connect to servers you trust.');
       expectVisibleLine(
         result.stdout,
         `Found .sonar-config.json (${configFile}): project=sample, server=${server.baseUrl()}`,

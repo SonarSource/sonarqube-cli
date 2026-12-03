@@ -43,6 +43,7 @@ import type {
   FeatureApplication,
   FeatureDeclaration,
   FeatureOperation,
+  FeatureSkipped,
   InstalledDependency,
   IntegrationContext,
   IntegrationDeclaration,
@@ -103,6 +104,7 @@ interface ApplyAndRecordFeaturesOptions<TOptions = Record<string, unknown>> {
   callbacks?: ApplyFeatureCallbacks<TOptions>;
   continueOnFeatureError?: boolean;
   executionMode?: IntegrationExecutionMode;
+  onFeatureSkipped?: (application: FeatureApplication<TOptions>, result: FeatureSkipped) => void;
   onFeatureError?: (application: FeatureApplication<TOptions>, error: Error) => void;
 }
 
@@ -214,6 +216,10 @@ export class IntegrationInstaller {
           preparedDependencies,
           options.callbacks ?? {},
         );
+        if ('reason' in applied) {
+          options.onFeatureSkipped?.(execution.application, applied);
+          continue;
+        }
         installedFeatures.push(
           recordInstalledFeature(
             state,
@@ -391,7 +397,7 @@ export class IntegrationInstaller {
     execution: PreparedFeatureExecution<TOptions>,
     preparedDependencies: PreparedDependencies,
     callbacks: ApplyFeatureCallbacks<TOptions> = {},
-  ): Promise<AppliedFeature> {
+  ): Promise<AppliedFeature | FeatureSkipped> {
     const { application, context, installedFeature } = execution;
     const { feature } = application;
     const subfeatures = activeSubfeatures(application);
@@ -435,7 +441,8 @@ export class IntegrationInstaller {
       if (operation.shouldApply && !(await operation.shouldApply(featureContext))) {
         continue;
       }
-      await operation.apply(featureContext);
+      const outcome = await operation.apply(featureContext);
+      if (outcome) return outcome;
       operations.push({ id: operation.id, version: operation.version });
       callbacks.onOperationApplied?.(operation);
     }

@@ -611,6 +611,7 @@ describe('integrate codex', () => {
         await chooseCustomize(session);
         await session.accept('Install secrets detection?');
         await session.accept('Install MCP server?');
+        await session.decline('Install SonarQube plugin?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
@@ -652,6 +653,7 @@ describe('integrate codex', () => {
           await chooseCustomize(session);
           await session.accept('Install secrets detection?');
           await session.accept('Install MCP server?');
+          await session.decline('Install SonarQube plugin?');
           result = await session.waitFinish();
         } else {
           result = await harness.run('integrate codex --non-interactive', { extraEnv });
@@ -674,6 +676,7 @@ describe('integrate codex', () => {
         await chooseCustomize(session);
         await session.decline('Install secrets detection?');
         await session.accept('Install MCP server?');
+        await session.decline('Install SonarQube plugin?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
@@ -715,6 +718,7 @@ describe('integrate codex', () => {
         await session.accept('Install secrets detection?');
         await session.accept('Install Vortex?');
         await session.accept('Install MCP server?');
+        await session.decline('Install SonarQube plugin?');
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);

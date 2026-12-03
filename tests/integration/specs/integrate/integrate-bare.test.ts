@@ -102,6 +102,7 @@ describe('integrate (bare command)', () => {
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await session.decline('Install SonarQube plugin?');
       const result = await session.waitFinish();
       const output = result.stdout + result.stderr;
 

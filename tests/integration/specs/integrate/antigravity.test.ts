@@ -197,6 +197,7 @@ describe('integrate antigravity', () => {
           await chooseCustomize(session);
           await session.accept('Install secrets detection?');
           await session.accept('Install MCP server?');
+          await session.decline('Install SonarQube plugin?');
           result = await session.waitFinish();
         } else {
           result = await harness.run('integrate antigravity --non-interactive', { extraEnv });

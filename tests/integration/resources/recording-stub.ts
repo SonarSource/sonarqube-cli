@@ -19,7 +19,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 import type { RecordingStubConfig } from '../harness/recording-stub.ts';
 
@@ -30,6 +30,10 @@ const args = process.argv.slice(2);
 const env = config.captureEnv?.length
   ? Object.fromEntries(config.captureEnv.map((key) => [key, process.env[key]]))
   : undefined;
+const invocationIndex =
+  config.sequence && existsSync(config.invocationsFile)
+    ? readFileSync(config.invocationsFile, 'utf-8').trim().split('\n').filter(Boolean).length
+    : 0;
 appendFileSync(config.invocationsFile, JSON.stringify({ argv: args, env }) + '\n');
 
 if (config.delegate) {
@@ -37,7 +41,8 @@ if (config.delegate) {
   process.exit(result.status ?? 1);
 }
 
-const response = config.responses?.[args[0] ?? ''] ?? config.fallback ?? {};
+const response =
+  config.sequence?.[invocationIndex] ?? config.responses?.[args[0] ?? ''] ?? config.fallback ?? {};
 if (response.delayMs) await Bun.sleep(response.delayMs);
 if (response.stdout) process.stdout.write(response.stdout);
 if (response.stderr) process.stderr.write(response.stderr);
