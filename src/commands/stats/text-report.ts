@@ -47,7 +47,20 @@ import {
   type StatsViewModel,
 } from './view-model.ts';
 
-export function renderTextSummary(viewModel: StatsViewModel, console: Console): void {
+export interface StatsTextOptions {
+  /** Rule rows shown in the top-rules table. */
+  topRulesRows?: number;
+}
+
+export const SHORT_VIEW_TOP_RULES_ROWS = 3;
+
+const ROW_INDENT = '    ';
+
+export function renderTextSummary(
+  viewModel: StatsViewModel,
+  console: Console,
+  options: StatsTextOptions = {},
+): void {
   if (!viewModel.hasHistory) {
     printEmptyState(console);
     return;
@@ -68,7 +81,7 @@ export function renderTextSummary(viewModel: StatsViewModel, console: Console): 
     printCallerCommandSection(callerCommands, console);
   }
   if (topRules) {
-    printTopRulesSection(topRules, console);
+    printTopRulesSection(topRules, options.topRulesRows ?? SHORT_VIEW_TOP_RULES_ROWS, console);
   }
   if (triggers) {
     printTriggerLine(triggers, console);
@@ -327,31 +340,46 @@ function printRunsSection(
   }
 }
 
-const MAX_MESSAGE_LINE_LENGTH = 42;
-const WRAP_CONTINUATION_EXTRA_INDENT = '  ';
+const TOP_RULES_FOUND_HEADER = 'found';
+const TOP_RULES_RULE_HEADER = 'rule';
+const TOP_RULES_EXAMPLE_HEADER = 'example';
+const MIN_EXAMPLE_WIDTH = 20;
 
-function wrapMessage(message: string): [string, string | null] {
-  if (message.length <= MAX_MESSAGE_LINE_LENGTH) return [message, null];
-  const lastSpace = message.lastIndexOf(' ', MAX_MESSAGE_LINE_LENGTH);
-  if (lastSpace > 0) return [message.slice(0, lastSpace), message.slice(lastSpace + 1)];
-  return [message.slice(0, MAX_MESSAGE_LINE_LENGTH), message.slice(MAX_MESSAGE_LINE_LENGTH)];
-}
+function printTopRulesSection(
+  topRules: StatsTopRule[],
+  topRulesRows: number,
+  console: Console,
+): void {
+  const shown = topRulesRows > 0 ? topRules.slice(0, topRulesRows) : [];
+  if (shown.length === 0) return;
+  const foundCells = shown.map((rule) => formatCount(rule.count));
+  const ruleCells = shown.map((rule) => rule.ruleKey);
+  const [foundWidth, ruleWidth] = columnFormatting([
+    [TOP_RULES_FOUND_HEADER, ...foundCells],
+    [TOP_RULES_RULE_HEADER, ...ruleCells],
+  ]);
+  const prefixWidth =
+    ROW_INDENT.length + foundWidth + BASE_COLUMN_GAP_WIDTH + ruleWidth + BASE_COLUMN_GAP_WIDTH;
+  const exampleWidth = Math.max(MIN_EXAMPLE_WIDTH, console.width() - prefixWidth);
+  const continuationIndent = ' '.repeat(prefixWidth);
+  const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
 
-function printTopRulesSection(topRules: StatsTopRule[], console: Console): void {
   console.blank();
-  console.print(bold('You keep hitting these issues'));
-
-  const wrapped = topRules.map((rule) => wrapMessage(rule.message ?? ''));
-  const [ruleWidth] = columnFormatting([[...topRules.map((rule) => rule.ruleKey)]]);
-  const [countWidth] = columnFormatting([[...topRules.map((rule) => String(rule.count))]]);
-
-  topRules.forEach((rule, i) => {
-    const [firstLine, continuation] = wrapped[i];
-    console.print(
-      `    ${firstLine.padEnd(MAX_MESSAGE_LINE_LENGTH)}   ${rule.ruleKey.padEnd(ruleWidth)}   ${String(rule.count).padStart(countWidth)}`,
+  console.print(bold('Rules you keep hitting · found by Vortex'));
+  console.print(
+    dim(
+      `${ROW_INDENT}${TOP_RULES_FOUND_HEADER.padStart(foundWidth)}${gap}${TOP_RULES_RULE_HEADER.padEnd(ruleWidth)}${gap}${TOP_RULES_EXAMPLE_HEADER}`,
+    ),
+  );
+  shown.forEach((rule, i) => {
+    const [first, ...rest] = Bun.wrapAnsi(rule.message ?? '', exampleWidth, { hard: true }).split(
+      '\n',
     );
-    if (continuation) {
-      console.print(`    ${WRAP_CONTINUATION_EXTRA_INDENT}${continuation}`);
+    console.print(
+      `${ROW_INDENT}${foundCells[i].padStart(foundWidth)}${gap}${ruleCells[i].padEnd(ruleWidth)}${gap}${first}`.trimEnd(),
+    );
+    for (const line of rest) {
+      console.print(`${continuationIndent}${line}`);
     }
   });
 }

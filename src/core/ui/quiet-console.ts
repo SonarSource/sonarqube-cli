@@ -96,6 +96,10 @@ export class QuietConsole implements Console {
     return this.delegate.canPrompt();
   }
 
+  width(): number {
+    return this.delegate.width();
+  }
+
   unmeasured(): Console {
     return new QuietConsole(this.delegate.unmeasured());
   }

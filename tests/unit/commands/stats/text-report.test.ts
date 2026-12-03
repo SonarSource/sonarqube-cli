@@ -21,11 +21,11 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { StatsEntitlement } from '@/commands/stats/entitlement.ts';
-import { renderTextSummary } from '@/commands/stats/text-report.ts';
+import { renderTextSummary, type StatsTextOptions } from '@/commands/stats/text-report.ts';
 import { buildPopulatedStatsViewModel } from '@/commands/stats/view-model.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { HOOKS_TRIGGER } from '@/core/stats/stats-constants.ts';
-import type { StatsAnalyzerTotal, StatsSummary } from '@/core/stats/stats-queries.ts';
+import type { StatsAnalyzerTotal, StatsSummary, StatsTopRule } from '@/core/stats/stats-queries.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
 
@@ -390,7 +390,7 @@ describe('stats optional sections', () => {
       withData: { callerCommandBreakdown: [{ command: 'analyze secrets', runs: 1 }] },
     },
     {
-      heading: 'You keep hitting these issues',
+      heading: 'Rules you keep hitting · found by Vortex',
       withData: { topRules: [{ ruleKey: 'js:S1', count: 1, message: 'A message' }] },
     },
     {
@@ -400,5 +400,131 @@ describe('stats optional sections', () => {
   ])('prints the "$heading" section only when it has data', ({ heading, withData }) => {
     expect(printedText({})).not.toContain(heading);
     expect(printedText(withData)).toContain(heading);
+  });
+});
+
+const TOP_RULE_WIDTH = 70;
+
+function topRulesLines(
+  topRules: StatsTopRule[],
+  { width = TOP_RULE_WIDTH, ...options }: StatsTextOptions & { width?: number } = {},
+): string[] {
+  const console = new FakeConsole();
+  console.setWidth(width);
+  const model = buildPopulatedStatsViewModel({ ...summaryWith([]), topRules }, ENTITLED);
+  renderTextSummary(model, console, options);
+  const printed = console.calls
+    .filter((call) => call.method === 'print')
+    .map((call) => Bun.stripANSI(String(call.args[0])));
+  const start = printed.indexOf('Rules you keep hitting · found by Vortex');
+  return start === -1 ? [] : printed.slice(start);
+}
+
+describe('stats top rules table', () => {
+  it('lists found, rule and example columns', () => {
+    const lines = topRulesLines([
+      {
+        ruleKey: 'S2259',
+        count: 67,
+        message: 'Null pointers should not be dereferenced',
+      },
+      {
+        ruleKey: 'S2589',
+        count: 64,
+        message: 'Boolean expressions should not be gratuitous',
+      },
+    ]);
+
+    expect(lines).toEqual([
+      'Rules you keep hitting · found by Vortex',
+      '    found   rule    example',
+      '       67   S2259   Null pointers should not be dereferenced',
+      '       64   S2589   Boolean expressions should not be gratuitous',
+    ]);
+  });
+
+  it('wraps a long example under the example column', () => {
+    const lines = topRulesLines([
+      {
+        ruleKey: 'S4325',
+        count: 61,
+        message: 'Redundant casts and non-null assertions should be avoided',
+      },
+    ]);
+
+    const exampleColumn = lines[1].indexOf('example');
+    expect(lines.slice(2)).toEqual([
+      '       61   S4325   Redundant casts and non-null assertions should be',
+      '                    avoided',
+    ]);
+    expect(lines[2].indexOf('Redundant')).toBe(exampleColumn);
+    expect(lines[3].indexOf('avoided')).toBe(exampleColumn);
+  });
+
+  it('right-aligns thousands-formatted counts and widens the rule column to the longest key', () => {
+    const lines = topRulesLines([
+      { ruleKey: 'S1', count: 12_345, message: 'First' },
+      { ruleKey: 'S123456', count: 7, message: 'Second' },
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      '     found   rule      example',
+      '    12,345   S1        First',
+      '         7   S123456   Second',
+    ]);
+  });
+
+  it('shows only the configured number of rows, three in the short view', () => {
+    const rules = [1, 2, 3, 4, 5].map((n) => ({
+      ruleKey: `S${n}`,
+      count: 100 - n,
+      message: `Message ${n}`,
+    }));
+
+    expect(topRulesLines(rules)).toHaveLength(2 + 3);
+    expect(topRulesLines(rules, { topRulesRows: 5 })).toHaveLength(2 + 5);
+  });
+
+  it('prints an empty example for a rule without a recorded message', () => {
+    const lines = topRulesLines([{ ruleKey: 'S1', count: 10, message: null }]);
+
+    expect(lines[2]).toBe('       10   S1');
+  });
+
+  it('omits the section when the configured row count is zero or negative', () => {
+    const rules = [{ ruleKey: 'S1', count: 10, message: 'First' }];
+
+    expect(topRulesLines(rules, { topRulesRows: 0 })).toEqual([]);
+    expect(topRulesLines(rules, { topRulesRows: -1 })).toEqual([]);
+  });
+
+  it('omits the section when there are no rules', () => {
+    expect(topRulesLines([])).toEqual([]);
+  });
+
+  describe('console width', () => {
+    const longRule = [
+      {
+        ruleKey: 'S4325',
+        count: 61,
+        message: 'Redundant casts and non-null assertions should be avoided',
+      },
+    ];
+
+    it('wraps the example to the width the console reports', () => {
+      const lines = topRulesLines(longRule, { width: 50 });
+
+      expect(lines.slice(2)).toEqual([
+        '       61   S4325   Redundant casts and non-null',
+        '                    assertions should be avoided',
+      ]);
+      expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(50);
+    });
+
+    it('keeps the example on one line when the console is wide enough', () => {
+      expect(topRulesLines(longRule, { width: 120 }).slice(2)).toEqual([
+        '       61   S4325   Redundant casts and non-null assertions should be avoided',
+      ]);
+    });
   });
 });
