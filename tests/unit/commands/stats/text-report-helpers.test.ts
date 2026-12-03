@@ -222,7 +222,7 @@ describe('sparkline', () => {
     const rendered = plain([0, 1, 2, 50, 999, 1000]);
 
     expect(rendered).not.toContain('█');
-    expect(rendered).toBe('▁▂▂▂▇▇'.replace('▂▂▂▇▇', '▂▂▂▇▇'));
+    expect(rendered).toBe('▁▂▂▂▇▇');
     expect([...rendered].slice(1).every((glyph) => glyph !== '▁')).toBe(true);
   });
 
