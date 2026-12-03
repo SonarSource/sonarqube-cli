@@ -379,7 +379,8 @@ function printByDaySection(model: PopulatedStatsViewModel, console: Console): vo
   const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
 
   console.blank();
-  console.print(`${bold('By day')}${dim(` · last ${days} days, one bar per day`)}`);
+  const note = dim(` · last ${days} days, one bar per day`);
+  console.print(`${bold('By day')}${note}`);
   for (const { metric, label } of BY_DAY_ROWS) {
     const daily = model.metrics.find((row) => row.metric === metric)?.daily ?? [];
     const bars = sparkline(

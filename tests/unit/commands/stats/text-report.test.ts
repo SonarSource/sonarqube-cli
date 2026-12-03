@@ -750,9 +750,9 @@ describe('stats By day chart', () => {
     return start === -1 ? [] : lines.slice(start, start + 4);
   }
 
-  const secrets = [0, 1, 0, 4, 2, ...Array<number>(25).fill(0)];
-  const vortex = Array<number>(WINDOW_DAYS).fill(0).fill(8, 29);
-  const sca = Array<number>(WINDOW_DAYS).fill(0);
+  const secrets = [0, 1, 0, 4, 2, ...new Array<number>(25).fill(0)];
+  const vortex = new Array<number>(WINDOW_DAYS).fill(0).fill(8, 29);
+  const sca = new Array<number>(WINDOW_DAYS).fill(0);
 
   const data: Partial<StatsSummary> = {
     dailySecretsDetected: dailyOf(secrets),

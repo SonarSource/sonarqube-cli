@@ -41,7 +41,7 @@ const TOP_SPARK_LEVEL = SPARK_GLYPHS.length - 1;
  * Series longer than `width` keep the newest days; shorter ones are left-padded with zero days.
  */
 export function sparkline(values: readonly number[], width: number): string {
-  const days = [...Array<number>(Math.max(width - values.length, 0)).fill(0), ...values].slice(
+  const days = [...new Array<number>(Math.max(width - values.length, 0)).fill(0), ...values].slice(
     -width,
   );
   const max = Math.max(...days);
