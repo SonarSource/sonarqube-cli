@@ -129,6 +129,8 @@ export class TestHarness {
       const val = process.env[key];
       if (val !== undefined) this.systemEnvVars[key] = val;
     }
+    // The CLI's git reaches local repositories only, never a real remote such as github.com.
+    this.systemEnvVars['GIT_ALLOW_PROTOCOL'] = 'file';
   }
 
   static create(options: { homeName?: string } = {}): Promise<TestHarness> {

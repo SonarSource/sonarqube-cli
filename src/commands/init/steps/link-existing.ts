@@ -121,7 +121,7 @@ async function linkProject(
   unbound = false,
 ): Promise<InitOutcome> {
   if (dryRun) {
-    return { kind: 'dry-run', action: { type: 'link', projectKey } };
+    return { kind: 'dry-run', action: { type: 'link', projectKey, projectRoot } };
   }
   await writeMapping(auth, projectKey, projectRoot, console, 'found');
 
@@ -134,7 +134,7 @@ async function linkProject(
     );
   }
   await showAnalysisResults(http, projectKey, console);
-  return { kind: 'linked', projectKey };
+  return { kind: 'linked', projectKey, projectRoot };
 }
 
 async function confirmAnotherProject(console: DetectDeps['console']): Promise<boolean> {

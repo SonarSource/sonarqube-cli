@@ -191,6 +191,23 @@ describe('GitLabClient', () => {
       await client.listRepoTree(1, 'feature/my-branch');
       expect(lastFetchUrl(fetchSpy)).toContain('ref=feature%2Fmy-branch');
     });
+
+    it('lists the root without a path parameter', async () => {
+      fetchSpy = mockFetch([]);
+      await client.listRepoTree(1, 'main');
+      expect(lastFetchUrl(fetchSpy)).not.toContain('path=');
+    });
+
+    it('returns no entries when the directory does not exist', async () => {
+      fetchSpy = mockFetch({ message: '404 Tree Not Found' }, { ok: false, status: 404 });
+      expect(await client.listRepoTree(1, 'main', '.gitlab')).toEqual([]);
+    });
+
+    it('lists a subdirectory through an encoded path parameter', async () => {
+      fetchSpy = mockFetch([]);
+      await client.listRepoTree(1, 'main', '.gitlab/ci jobs');
+      expect(lastFetchUrl(fetchSpy)).toContain('path=.gitlab%2Fci%20jobs');
+    });
   });
 
   // -------------------------------------------------------------------------

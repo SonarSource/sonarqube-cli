@@ -49,6 +49,7 @@ import { renderInitOutcome } from './output.ts';
 import { classifyRemoteHost } from './remote-host.ts';
 import { resolveInitAuth } from './steps/auth.ts';
 import { runBoundNew } from './steps/bind.ts';
+import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath, resolveProjectRoot } from './steps/detect.ts';
 import { pickFolders } from './steps/folder-selection.ts';
 import { offerIntegrate } from './steps/integrate.ts';
@@ -148,6 +149,10 @@ async function onboard(
     }
   }
   renderInitOutcome(outcome, auth, console, dryRun);
+  if (auth) {
+    const http = new SonarHttpClient(auth.serverUrl, auth.token);
+    await generateCiPipeline(outcome, auth, http, console, dryRun);
+  }
   if (dryRun) {
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');
     return;

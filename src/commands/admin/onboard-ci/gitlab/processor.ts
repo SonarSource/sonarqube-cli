@@ -18,17 +18,16 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import * as yaml from 'js-yaml';
-
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import type { GitLabClient, GitLabRepo, GitLabTreeEntry } from '@/core/gitlab/client.ts';
+import type { GitLabClient, GitLabRepo } from '@/core/gitlab/client.ts';
 import { GitLabApiError } from '@/core/gitlab/client.ts';
 import { HTTP_STATUS_BAD_REQUEST } from '@/core/server/http-constants.ts';
 
 import { deleteBranchUnlessRequestOpen } from '../branch-guard.ts';
-import { hasSonarAnalysis } from '../ci-detection.ts';
+import type { RepoFiles } from '../repo-files.ts';
 import { hasExistingProjectAnalysis } from '../shared.ts';
 import type { OnboardCiSqsClient } from '../sqs-api.ts';
+import { classifyCiFiles, DEFAULT_CI_FILE } from './assessment.ts';
 import {
   buildUpdatedCiYml,
   generateCiYml,
@@ -37,17 +36,9 @@ import {
   renderJobTemplate,
 } from './templates.ts';
 import type { OnboardCiGitlabOptions } from './types.ts';
-import { GITLAB_DEFAULT_STAGES, GITLAB_IMPLICIT_STAGES, SkipReason } from './types.ts';
+import { SkipReason } from './types.ts';
 
-const DEFAULT_CI_FILE = '.gitlab-ci.yml';
 const CI_BRANCH = 'sonar/add-sonar-analysis-job';
-
-enum OtherCiMarker {
-  Jenkinsfile = 'Jenkinsfile',
-  AzurePipelines = 'azure-pipelines.yml',
-  CircleCi = '.circleci',
-  TravisCi = '.travis.yml',
-}
 
 export type RepoWithBranch = GitLabRepo & { default_branch: string };
 
@@ -82,81 +73,16 @@ function isBranchAlreadyExistsError(err: unknown): boolean {
   );
 }
 
-function stageConflicts(existingCiContent: string, requestedStage: string): boolean {
-  if (GITLAB_IMPLICIT_STAGES.has(requestedStage)) return false;
-  try {
-    const parsed = yaml.load(existingCiContent);
-    if (parsed == null || typeof parsed !== 'object') return false;
-    const stages = (parsed as Record<string, unknown>).stages;
-    if (!Array.isArray(stages)) return !GITLAB_DEFAULT_STAGES.has(requestedStage);
-    return !stages.includes(requestedStage);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Skip checks that apply when the repo already has a CI config file. Returns null when none
- * of them apply, meaning classification should continue.
- */
-function classifyExistingCiFile(
-  ctx: ProcessRepoContext,
-  existingCi: string,
-  ciFilePath: string,
-): RepoClassification | null {
-  if (hasSonarAnalysis(existingCi)) {
-    return {
-      outcome: 'skip',
-      reason: SkipReason.AlreadyConfigured,
-    };
-  }
-
-  // In --job-template mode, the job's stage (and everything else about its shape) is the
-  // customer's own responsibility, so we don't pre-flight-check it against the repo's
-  // existing pipeline — an MR gets opened and any conflict is caught in review, same as
-  // any hand-written CI change would be.
-  if (ctx.jobTemplateContent) {
-    return null;
-  }
-
-  const effectiveStage = ctx.options.stage ?? 'test';
-  if (stageConflicts(existingCi, effectiveStage)) {
-    return {
-      outcome: 'skip',
-      reason: SkipReason.StageNotInCi,
-      message: `skipped (stage '${effectiveStage}' not defined in ${ciFilePath})`,
-    };
-  }
-
-  return null;
-}
-
-/**
- * Skip checks that apply when the repo has no CI config file yet. Returns null when none of
- * them apply, meaning classification should continue.
- */
-async function classifyNewRepo(
-  ctx: ProcessRepoContext,
-  repo: RepoWithBranch,
-): Promise<RepoClassification | null> {
-  const treeEntries = await ctx.gitlab.listRepoTree(repo.id, repo.default_branch);
-  const rootFiles = new Set<string>(treeEntries.map((f: GitLabTreeEntry) => f.name));
-
-  if (Object.values(OtherCiMarker).some((f) => rootFiles.has(f))) {
-    return {
-      outcome: 'skip',
-      reason: SkipReason.OtherCiDetected,
-    };
-  }
-
-  if (rootFiles.has('sonar-project.properties')) {
-    return {
-      outcome: 'skip',
-      reason: SkipReason.AlreadyConfigured,
-    };
-  }
-
-  return null;
+function defaultBranchFiles(gitlab: GitLabClient, repo: RepoWithBranch): RepoFiles {
+  return {
+    listDirectory: async (dir) =>
+      (await gitlab.listRepoTree(repo.id, repo.default_branch, dir)).map((entry) => ({
+        name: entry.name,
+        path: entry.path,
+        type: entry.type === 'tree' ? 'dir' : 'file',
+      })),
+    readFile: (path) => gitlab.getFileContent(repo.id, path, repo.default_branch),
+  };
 }
 
 export async function assessRepo(
@@ -199,12 +125,12 @@ export async function assessRepo(
   const rawCi = await ctx.gitlab.getFileContent(repo.id, ciFilePath, repo.default_branch);
   const existingCi = rawCi === '' ? null : rawCi;
 
-  const skip =
-    existingCi !== null
-      ? classifyExistingCiFile(ctx, existingCi, ciFilePath)
-      : await classifyNewRepo(ctx, repo);
+  const skip = await classifyCiFiles(defaultBranchFiles(ctx.gitlab, repo), existingCi, ciFilePath, {
+    stage: ctx.options.stage,
+    fromTemplate: Boolean(ctx.jobTemplateContent),
+  });
   if (skip) {
-    return skip;
+    return { outcome: 'skip', ...skip };
   }
 
   const openMrs = await ctx.gitlab.listOpenMergeRequests(repo.id, CI_BRANCH);

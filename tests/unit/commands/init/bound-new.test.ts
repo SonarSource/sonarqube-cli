@@ -71,6 +71,7 @@ describe('runBoundNew without preflight metadata', () => {
       kind: 'dry-run',
       action: {
         type: 'bind',
+        projectRoot: PATH.projectRoot,
         repositorySlug: 'example/repository',
         organization: 'org',
         authorizationNeeded: false,
