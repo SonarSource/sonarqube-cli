@@ -45,8 +45,10 @@ export async function integrateOpenCode(
 
   await displayAgentIntegratePrelude('OpenCode', auth, console);
   const version = await detectOpenCodeVersion();
-  const pluginInstallerAvailable = version !== undefined && Number(version.split('.')[0]) >= 2;
-  const legacyVersion = version !== undefined && !pluginInstallerAvailable ? version : undefined;
+  // An undetermined version is unknown, so a failed check keeps an already installed plugin.
+  const pluginInstallerAvailable =
+    version === undefined ? undefined : Number(version.split('.')[0]) >= 2;
+  const legacyVersion = pluginInstallerAvailable === false ? version : undefined;
 
   await finalizeAgentInstall<OpenCodeIntegrationOptions>({
     integrationId: OPENCODE_INTEGRATION_ID,

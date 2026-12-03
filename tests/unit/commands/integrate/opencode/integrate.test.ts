@@ -119,14 +119,18 @@ describe('integrateOpenCode', () => {
       }),
     );
   });
-  it.each(['1.19.6', undefined])(
+  // An undetermined version is unknown, so an installed plugin is preserved rather than dropped.
+  it.each([
+    ['1.19.6', false],
+    [undefined, undefined],
+  ])(
     'keeps manual plugin setup when the detected version is %s',
-    async (version) => {
+    async (version, pluginInstallerAvailable) => {
       detectVersionSpy.mockResolvedValue(version);
       await integrateOpenCode({}, SERVER_CTX);
       expect(installIntegrationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          options: expect.objectContaining({ pluginInstallerAvailable: false }),
+          options: expect.objectContaining({ pluginInstallerAvailable }),
         }),
       );
       expect(ensureAgentPluginSpy).not.toHaveBeenCalled();

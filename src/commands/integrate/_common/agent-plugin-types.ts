@@ -31,7 +31,10 @@ export interface PluginInstaller {
   install: string[][];
   status: (output: string) => PluginStatus;
   listPlugins?: (run: RunAgentCommand) => Promise<SpawnResult>;
-  resolveInstallCommands?: (run: RunAgentCommand) => Promise<string[][] | undefined>;
+  /** Install commands, a reason not to install, or undefined when the check failed. */
+  resolveInstallCommands?: (
+    run: RunAgentCommand,
+  ) => Promise<string[][] | { reason: string } | undefined>;
   listFromWorkspace?: boolean;
 }
 

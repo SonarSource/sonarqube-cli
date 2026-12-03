@@ -63,10 +63,38 @@ function installedPluginListed(installer: PluginInstaller, output: string): bool
   }
 }
 
+/** Normalizes GitHub HTTPS/SSH URLs so equivalent spellings of our repository compare equal. */
+function normalizeRepositoryUrl(url: string): string {
+  return url
+    .trim()
+    .toLowerCase()
+    .replace(/^git@github\.com:/, 'https://github.com/')
+    .replace(/^ssh:\/\/git@github\.com\//, 'https://github.com/')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/, '');
+}
+
+const EXPECTED_MARKETPLACE_SOURCE = normalizeRepositoryUrl(
+  `https://github.com/${PLUGIN_REPOSITORY}`,
+);
+
+function isOurMarketplace(entry: Record<string, unknown>): boolean {
+  const source: unknown = entry.marketplaceSource;
+  return (
+    !!source &&
+    typeof source === 'object' &&
+    'sourceType' in source &&
+    'source' in source &&
+    source.sourceType === 'git' &&
+    typeof source.source === 'string' &&
+    normalizeRepositoryUrl(source.source) === EXPECTED_MARKETPLACE_SOURCE
+  );
+}
+
 async function resolveInstallCommands(
   installer: PluginInstaller,
   run: RunAgentCommand,
-): Promise<string[][] | undefined> {
+): Promise<string[][] | { reason: string } | undefined> {
   const result = await run(['plugin', 'marketplace', 'list', '--json'], CHECK_TIMEOUT_MS);
   const catalog: unknown = result.exitCode === 0 ? JSON.parse(result.stdout) : null;
   if (
@@ -76,11 +104,15 @@ async function resolveInstallCommands(
     !Array.isArray(catalog.marketplaces)
   )
     return undefined;
-  const registered = catalog.marketplaces.some(
-    (entry: unknown) =>
-      entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
+  const registered = catalog.marketplaces.find(
+    (entry: unknown): entry is Record<string, unknown> =>
+      !!entry && typeof entry === 'object' && 'name' in entry && entry.name === 'sonar',
   );
-  return registered ? installer.install.slice(1) : installer.install;
+  if (!registered) return installer.install;
+  if (isOurMarketplace(registered)) return installer.install.slice(1);
+  return {
+    reason: `A Codex marketplace named "sonar" is registered from another source, so the SonarQube plugin was not installed from it.`,
+  };
 }
 
 const installer: PluginInstaller = {

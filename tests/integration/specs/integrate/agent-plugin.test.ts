@@ -54,7 +54,7 @@ const AGENTS = [
     binary: 'copilot',
     empty: '[]',
     installed: '[{"name":"sonarqube","enabled":false}]',
-    commands: [['plugin', 'install', 'SonarSource/sonarqube-agent-plugins']],
+    commands: [['plugin', 'install', 'sonarqube@awesome-copilot']],
   },
   {
     agent: 'antigravity',
@@ -374,7 +374,19 @@ describe('agent plugin installation', () => {
     stub('codex', [
       { stdout: '{"installed":[]}' },
       { stdout: '{"installed":[]}' },
-      { stdout: '{"marketplaces":[{"name":"sonar"}]}' },
+      {
+        stdout: JSON.stringify({
+          marketplaces: [
+            {
+              name: 'sonar',
+              marketplaceSource: {
+                sourceType: 'git',
+                source: 'git@github.com:SonarSource/sonarqube-agent-plugins.git',
+              },
+            },
+          ],
+        }),
+      },
       {},
       { stdout: '{"installed":[{"pluginId":"sonarqube@sonar"}]}' },
     ]);
@@ -387,6 +399,56 @@ describe('agent plugin installation', () => {
       'add',
       'SonarSource/sonarqube-agent-plugins',
     ]);
+  }, 30000);
+
+  it('does not install from a Codex "sonar" marketplace registered from another source', async () => {
+    stub('codex', [
+      { stdout: '{"installed":[]}' },
+      { stdout: '{"installed":[]}' },
+      {
+        stdout: JSON.stringify({
+          marketplaces: [
+            {
+              name: 'sonar',
+              marketplaceSource: { sourceType: 'git', source: 'https://example.com/fork.git' },
+            },
+          ],
+        }),
+      },
+    ]);
+    const result = await harness.run('integrate codex --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      'A Codex marketplace named "sonar" is registered from another source',
+    );
+    expect(invocations().some((args) => args[1] === 'add')).toBe(false);
+    expect(result.stdout).toContain('codex plugin add sonarqube@sonar');
+  }, 30000);
+
+  it('keeps a recorded OpenCode plugin when its version cannot be determined', async () => {
+    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
+      invocationsFile: invocationFile,
+      sequence: [
+        { stdout: 'opencode v2.4.3' },
+        {
+          stdout:
+            'ID  VERSION  SOURCE\nsonarqube  2.7.0  github:SonarSource/sonarqube-agent-plugins#master',
+        },
+      ],
+    });
+    await harness.run('integrate opencode --non-interactive');
+    expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
+    // The harness rewrites state before each command, so retain the recorded installation.
+    harness.state().withRawState(harness.stateJsonFile.asText());
+    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
+      invocationsFile: invocationFile,
+      sequence: [{ stdout: 'unrecognized version output' }],
+    });
+
+    const result = await harness.run('integrate opencode --non-interactive');
+
+    expect(result.exitCode).toBe(0);
+    expect(findInstalledFeature(harness, 'opencode', 'agent-plugin', 'global')).toBeDefined();
   }, 30000);
 
   it('installs globally when Claude only lists another project installation', async () => {

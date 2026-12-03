@@ -109,6 +109,10 @@ export async function ensureAgentPlugin(
       warn(`Could not check ${installer.command} plugin marketplaces.`);
       return failureReason;
     }
+    if (!Array.isArray(commands)) {
+      warn(commands.reason);
+      return failureReason;
+    }
     for (const args of commands) {
       const result = await run(args, INSTALL_TIMEOUT_MS);
       if (result.exitCode !== 0) {

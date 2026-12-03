@@ -140,7 +140,7 @@ export const openCodeIntegration: IntegrationDeclaration<OpenCodeIntegrationOpti
     }),
     {
       ...createAgentPluginFeature<OpenCodeIntegrationOptions>(OPENCODE_INTEGRATION_ID),
-      isAvailable: ({ options }) => ({ available: options.pluginInstallerAvailable === true }),
+      isAvailable: ({ options }) => ({ available: options.pluginInstallerAvailable }),
     },
   ],
 };

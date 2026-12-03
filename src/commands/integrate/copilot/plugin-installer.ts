@@ -18,14 +18,11 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import {
-  jsonPluginStatus,
-  PLUGIN_REPOSITORY,
-  type PluginInstaller,
-} from '../_common/agent-plugin-types.ts';
+import { jsonPluginStatus, type PluginInstaller } from '../_common/agent-plugin-types.ts';
 export const copilotPluginInstaller: PluginInstaller = {
   command: 'copilot',
   list: ['plugin', 'list', '--json'],
-  install: [['plugin', 'install', PLUGIN_REPOSITORY]],
+  // awesome-copilot is Copilot's default marketplace; direct repository installs are deprecated.
+  install: [['plugin', 'install', 'sonarqube@awesome-copilot']],
   status: (output) => jsonPluginStatus(output, 'name'),
 };
