@@ -174,7 +174,7 @@ function drawPast() {
   host.innerHTML = data.former.length === 0 ? '' : `Past references ${data.former.map((f) => `<a href="references/${esc(f.runId)}.json">${esc(f.version)}</a>`).join('')}`;
 }
 
-function drawRuns() {
+function buildRuns() {
   const host = document.getElementById('runs');
   if (runs.length === 0) {
     host.innerHTML = '<p class="none">No other run yet.</p>';
@@ -183,7 +183,7 @@ function drawRuns() {
   host.innerHTML = runs.map((run, i) => {
     const [passed, total] = totals(run);
     const tasks = sameTasks(run) ? '<div class="same">Same tasks as the reference</div>' : chips(run);
-    return `<div class="run ${i === selected ? 'on' : ''}" data-i="${i}" role="button" tabindex="0"><div><div class="version">${esc(run.version)}</div><div class="date">${dayOf(run, false)}</div></div>${tasks}<div class="n"><b>${passed}</b> of ${total}</div></div>`;
+    return `<div class="run" data-i="${i}" role="button" tabindex="0"><div><div class="version">${esc(run.version)}</div><div class="date">${dayOf(run, false)}</div></div>${tasks}<div class="n"><b>${passed}</b> of ${total}</div></div>`;
   }).join('');
   host.querySelectorAll('.run').forEach((el) => {
     const pick = () => { selected = Number(el.dataset.i); draw(); };
@@ -192,10 +192,18 @@ function drawRuns() {
   });
 }
 
-function drawMeasures() {
+function markRuns() {
+  document.querySelectorAll('#runs .run').forEach((el, i) => el.classList.toggle('on', i === selected));
+}
+
+function buildMeasures() {
   const host = document.getElementById('measures');
-  host.innerHTML = MEASURES.map((m) => `<button type="button" class="${m === measure ? 'on' : ''}" data-id="${m.id}">${m.name}</button>`).join('');
+  host.innerHTML = MEASURES.map((m) => `<button type="button" data-id="${m.id}">${m.name}</button>`).join('');
   host.querySelectorAll('button').forEach((b) => { b.onclick = () => { measure = MEASURES.find((m) => m.id === b.dataset.id); draw(); }; });
+}
+
+function markMeasures() {
+  document.querySelectorAll('#measures button').forEach((b) => b.classList.toggle('on', b.dataset.id === measure.id));
 }
 
 function niceTicks(maxValue) {
@@ -305,15 +313,17 @@ function drawChart() {
 function draw() {
   drawReference();
   drawPast();
-  drawRuns();
+  markRuns();
   const compare = document.getElementById('compare');
   compare.hidden = !ref || runs.length === 0;
   if (compare.hidden) return;
-  drawMeasures();
+  markMeasures();
   drawChart();
 }
 
 document.getElementById('view').onclick = () => { asTable = !asTable; draw(); };
+buildRuns();
+buildMeasures();
 draw();
 addEventListener('resize', draw);
 </script>
