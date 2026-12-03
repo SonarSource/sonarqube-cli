@@ -192,6 +192,7 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
 
   architecture
     .command('install-skill')
+    .rootHelp({ hidden: true })
     .stage(Stage.Deprecated({ sinceVersion: '1.14.0', replacement: 'sonar integrate <agent>' }))
     .description('Show how to get the architecture skill from the SonarQube plugin')
     .addOption(new SonarOption('--global').hideHelp())
@@ -199,7 +200,8 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
     .anonymousAction(async (ctx, { global }: { global?: boolean }) => {
       ctx.console.print(
         'The sonar-architecture skill is now part of the SonarQube plugin. ' +
-          'Install the plugin in your agent or run sonar integrate <agent>. ' +
+          'Install or update the plugin in your agent. ' +
+          'Run sonar integrate <agent> to set up the integration. ' +
           'See https://github.com/SonarSource/sonarqube-agent-plugins#readme.',
       );
       if (!global) {
@@ -209,7 +211,16 @@ export function registerArchitectureCommands(parent: SonarCommand): void {
         const marker = 'sonarqube-architecture-coding';
         await Promise.all(
           ['CLAUDE.md', 'AGENTS.md'].map((file) =>
-            removeTextSnippet(join(root, file), sonarBeginMarker(marker), sonarEndMarker(marker)),
+            removeTextSnippet(
+              join(root, file),
+              sonarBeginMarker(marker),
+              sonarEndMarker(marker),
+            ).catch((error: unknown) => {
+              const reason = error instanceof Error ? error.message : String(error);
+              ctx.console.warn(
+                `Could not clean up legacy architecture instructions in '${file}': ${reason}. Remove the '${marker}' block manually if present.`,
+              );
+            }),
           ),
         );
       }

@@ -49,6 +49,31 @@ describe('sonar architecture install-skill', () => {
     expect(result.stdout).toContain('SonarQube plugin');
   });
 
+  it('hides the compatibility command from root help', async () => {
+    const result = await harness.run('--help');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).not.toContain('install-skill');
+  });
+
+  it('warns and continues cleanup when one instruction file cannot be read', async () => {
+    harness.cwd.writeFile('CLAUDE.md/keep.txt', 'Leave this directory alone.');
+    harness.cwd.writeFile('AGENTS.md', LEGACY_BLOCK);
+
+    const result = await harness.run('architecture install-skill');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Install or update the plugin in your agent.');
+    expect(result.stderr).toContain(
+      "Could not clean up legacy architecture instructions in 'CLAUDE.md'",
+    );
+    expect(result.stderr).toContain('Remove the');
+    expect(harness.cwd.exists('AGENTS.md')).toBe(false);
+    expect(readFileSync(join(harness.cwd.path, 'CLAUDE.md/keep.txt'), 'utf8')).toBe(
+      'Leave this directory alone.',
+    );
+  });
+
   it.each(['architecture install-skill', 'arch install-skill --global --force'])(
     'guides unauthenticated callers to the plugin without changing skill files: %s',
     async (command) => {
