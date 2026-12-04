@@ -20,12 +20,7 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import {
-  bar,
-  computeAlignedTotalsLayout,
-  renderBarList,
-  sparkline,
-} from '@/commands/stats/text-report-helpers.ts';
+import { bar, renderBarList, sparkline } from '@/commands/stats/text-report-helpers.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 
 describe('stats rendering helpers', () => {
@@ -33,17 +28,6 @@ describe('stats rendering helpers', () => {
     const expected = percent <= 0 ? [0, 18] : percent >= 100 ? [18, 0] : [9, 9];
     expect(bar(percent)).toBe(softBlue('▓'.repeat(expected[0])) + dim('░'.repeat(expected[1])));
   });
-  it('aligns totals to natural rows or extends them for a long heading', () => {
-    expect(computeAlignedTotalsLayout('Runs', 1234, 15)).toEqual({
-      headingLine: `${bold('Runs')}      1,234 total`,
-      rowGap: '   ',
-    });
-    expect(computeAlignedTotalsLayout('Analyses run by scanner', 1, 8)).toEqual({
-      headingLine: `${bold('Analyses run by scanner')}  1 total`,
-      rowGap: ' '.repeat(21),
-    });
-  });
-
   describe('renderBarList', () => {
     const firstChars = (lines: string[]) => lines.map((line) => line.trim()[0]);
 

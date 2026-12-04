@@ -28,7 +28,6 @@ import {
 } from '@/commands/stats/text-report.ts';
 import { buildPopulatedStatsViewModel } from '@/commands/stats/view-model.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
-import { HOOKS_TRIGGER } from '@/core/stats/stats-constants.ts';
 import type { StatsAnalyzerTotal, StatsSummary, StatsTopRule } from '@/core/stats/stats-queries.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
@@ -396,29 +395,14 @@ describe('stats optional sections', () => {
 
   it.each<{ heading: string; withData: Partial<StatsSummary>; fullOnly: boolean }>([
     {
-      heading: 'Analyses run by scanner',
-      withData: { analyzers: [{ analyzer: 'sonar-secrets', runs: 1, findings: 0 }] },
-      fullOnly: FULL_ONLY,
-    },
-    {
       heading: 'Runs by source',
       withData: { agentBreakdown: [{ agent: 'claude', runs: 1, findings: 2 }] },
-      fullOnly: FULL_ONLY,
-    },
-    {
-      heading: 'Runs by command',
-      withData: { callerCommandBreakdown: [{ command: 'analyze secrets', runs: 1 }] },
       fullOnly: FULL_ONLY,
     },
     {
       heading: 'Rules you keep hitting · found by Vortex',
       withData: { topRules: [{ ruleKey: 'js:S1', count: 1, message: 'A message' }] },
       fullOnly: SHORT_AND_FULL,
-    },
-    {
-      heading: 'ran from hooks',
-      withData: { triggers: [{ trigger: HOOKS_TRIGGER, runs: 1 }] },
-      fullOnly: FULL_ONLY,
     },
   ])('prints the "$heading" section only when it has data', ({ heading, withData, fullOnly }) => {
     expect(printedText({}, true)).not.toContain(heading);
@@ -428,34 +412,6 @@ describe('stats optional sections', () => {
     } else {
       expect(printedText(withData)).toContain(heading);
     }
-  });
-
-  it('groups digits and right-aligns the counts of the scanner and command rows', () => {
-    const text = printedText(
-      {
-        analyzers: [
-          { analyzer: 'sqaa', runs: 12_501, findings: 0 },
-          { analyzer: 'sonar-secrets', runs: 1234, findings: 0 },
-          { analyzer: 'sca-scanner-cli', runs: 2, findings: 0 },
-        ],
-        callerCommandBreakdown: [
-          { command: 'analyze', runs: 12_345 },
-          { command: 'hook', runs: 6 },
-        ],
-      },
-      true,
-    );
-
-    expect(text).toMatch(/^ {4}vortex analysis +12,501$/m);
-    expect(text).toMatch(/^ {4}secrets +1,234$/m);
-    expect(text).toMatch(/^ {4}dependency risks +2$/m);
-    expect(text).toMatch(/^ {4}analyze +12,345$/m);
-    expect(text).toMatch(/^ {4}hook +6$/m);
-    const countEnds = [
-      ...text.matchAll(/^ {4}(?:vortex analysis|secrets|dependency risks|analyze|hook) +[\d,]+$/gm),
-    ];
-    expect(new Set(countEnds.slice(0, 3).map((m) => m[0].length)).size).toBe(1);
-    expect(new Set(countEnds.slice(3).map((m) => m[0].length)).size).toBe(1);
   });
 });
 
@@ -680,9 +636,6 @@ describe('stats section order', () => {
     'By day',
     'Since you installed',
     'Runs by source',
-    'Analyses run by scanner',
-    'Runs by command',
-    'ran from hooks',
     'See open issues in this project',
   ];
 
@@ -692,11 +645,6 @@ describe('stats section order', () => {
       stopped: [{ point: 'commit', count: 2 }],
       topRules: [{ ruleKey: 'js:S1', count: 12, message: 'Remove this unused import' }],
       agentBreakdown: [{ agent: 'claude', runs: 20, findings: 12 }],
-      callerCommandBreakdown: [{ command: 'analyze', runs: 20 }],
-      triggers: [
-        { trigger: 'hook', runs: 15 },
-        { trigger: 'manual', runs: 5 },
-      ],
     };
     const console = new FakeConsole();
     renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, { full });
@@ -709,14 +657,7 @@ describe('stats section order', () => {
     );
   }
 
-  const FULL_ONLY_MARKERS = [
-    'By day',
-    'Since you installed',
-    'Runs by source',
-    'Analyses run by scanner',
-    'Runs by command',
-    'ran from hooks',
-  ];
+  const FULL_ONLY_MARKERS = ['By day', 'Since you installed', 'Runs by source'];
 
   it('renders every section in the ticket order, then the unlisted ones, then hints, in the full view', () => {
     expect(sectionOrder(true)).toEqual(SECTION_MARKERS);
