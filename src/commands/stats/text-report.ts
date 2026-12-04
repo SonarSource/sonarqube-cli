@@ -35,6 +35,7 @@ import {
   BASE_COLUMN_GAP_WIDTH,
   computeAlignedTotalsLayout,
   renderBarList,
+  sparkline,
 } from './text-report-helpers.ts';
 import {
   type PopulatedStatsViewModel,
@@ -42,13 +43,14 @@ import {
   type StatsAgentsViewModel,
   type StatsAnalyzersViewModel,
   type StatsCallerCommandsViewModel,
+  type StatsMetric,
   type StatsStoppedViewModel,
   type StatsTriggersViewModel,
   type StatsViewModel,
 } from './view-model.ts';
 
 export interface StatsTextOptions {
-  /** Show the full view: every ranked rule and the scanner, command and trigger sections, without the hint for the full view. */
+  /** Show the full view: every ranked rule, the By day chart and the scanner, command and trigger sections, without the hint for the full view. */
   full?: boolean;
 }
 
@@ -74,6 +76,9 @@ export function renderTextSummary(
   }
   if (topRules) {
     printTopRulesSection(full ? topRules : topRules.slice(0, SHORT_VIEW_TOP_RULES_ROWS), console);
+  }
+  if (full) {
+    printByDaySection(viewModel, console);
   }
   if (full && agents) {
     printRunsBySourceSection(agents, console);
@@ -360,6 +365,30 @@ function printTopRulesSection(shown: StatsTopRule[], console: Console): void {
       console.print(`${continuationIndent}${line}`);
     }
   });
+}
+
+const BY_DAY_ROWS: readonly { metric: StatsMetric; label: string }[] = [
+  { metric: 'secrets-detected', label: 'secrets detected' },
+  { metric: 'vortex-issues-found', label: 'Vortex issues found' },
+  { metric: 'dependency-risks', label: 'dependency risks' },
+];
+
+function printByDaySection(model: PopulatedStatsViewModel, console: Console): void {
+  const { days } = model.window;
+  const [labelWidth] = columnFormatting([BY_DAY_ROWS.map((row) => row.label)]);
+  const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
+
+  console.blank();
+  const note = dim(` · last ${days} days, one bar per day`);
+  console.print(`${bold('By day')}${note}`);
+  for (const { metric, label } of BY_DAY_ROWS) {
+    const daily = model.metrics.find((row) => row.metric === metric)?.daily ?? [];
+    const bars = sparkline(
+      daily.map((day) => day.value),
+      days,
+    );
+    console.print(`${ROW_INDENT}${label.padEnd(labelWidth)}${gap}${bars}`);
+  }
 }
 
 function printTriggerLine(triggers: StatsTriggersViewModel, console: Console): void {

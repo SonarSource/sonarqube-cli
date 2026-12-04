@@ -62,6 +62,8 @@ export interface StatsAllTimeTotals {
   totalFindings: number;
   secretsBlockedTotal: number;
   dependencyRisksTotal: number;
+  secretsDetectedTotal: number;
+  vortexIssuesTotal: number;
 }
 export interface StatsSecretTypeBreakdown {
   label: string;
@@ -88,5 +90,7 @@ export interface StatsSummary {
   daily: StatsDailyPoint[];
   dailySecretsBlocked: StatsDailyCount[];
   dailyDependencyRisks: StatsDailyCount[];
+  dailySecretsDetected: StatsDailyCount[];
+  dailyVortexIssues: StatsDailyCount[];
   firstSeenMs: number | null;
 }

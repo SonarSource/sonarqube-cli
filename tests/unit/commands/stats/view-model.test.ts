@@ -35,6 +35,8 @@ const summary: StatsSummary = {
     totalFindings: 5678,
     secretsBlockedTotal: 9,
     dependencyRisksTotal: 10,
+    secretsDetectedTotal: 11,
+    vortexIssuesTotal: 12,
   },
   analyzers: [
     { analyzer: 'sonar-secrets', runs: 3, findings: 4 },
@@ -73,6 +75,14 @@ const summary: StatsSummary = {
   dailyDependencyRisks: [
     { dayEpoch: 20454, count: 0 },
     { dayEpoch: 20455, count: 2 },
+  ],
+  dailySecretsDetected: [
+    { dayEpoch: 20454, count: 3 },
+    { dayEpoch: 20455, count: 1 },
+  ],
+  dailyVortexIssues: [
+    { dayEpoch: 20454, count: 0 },
+    { dayEpoch: 20455, count: 5 },
   ],
 };
 
@@ -169,6 +179,24 @@ describe('buildStatsViewModel', () => {
           { dayEpoch: 20455, value: 2 },
         ],
       },
+      {
+        metric: 'secrets-detected',
+        windowValue: 4,
+        allTimeValue: 11,
+        daily: [
+          { dayEpoch: 20454, value: 3 },
+          { dayEpoch: 20455, value: 1 },
+        ],
+      },
+      {
+        metric: 'vortex-issues-found',
+        windowValue: 0,
+        allTimeValue: 12,
+        daily: [
+          { dayEpoch: 20454, value: 0 },
+          { dayEpoch: 20455, value: 5 },
+        ],
+      },
     ]);
   });
 
@@ -189,6 +217,8 @@ describe('buildStatsViewModel', () => {
       'findings',
       'secrets-blocked',
       'dependency-risks',
+      'secrets-detected',
+      'vortex-issues-found',
     ]);
   });
 

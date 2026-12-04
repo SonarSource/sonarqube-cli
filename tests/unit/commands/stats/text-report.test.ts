@@ -42,7 +42,14 @@ function summaryWith(analyzers: StatsAnalyzerTotal[]): StatsSummary {
     firstSeenMs: Date.UTC(2026, 0, 1),
     totalRuns: 0,
     totalFindings: 0,
-    allTime: { totalRuns: 1, totalFindings: 0, secretsBlockedTotal: 0, dependencyRisksTotal: 0 },
+    allTime: {
+      totalRuns: 1,
+      totalFindings: 0,
+      secretsBlockedTotal: 0,
+      dependencyRisksTotal: 0,
+      secretsDetectedTotal: 0,
+      vortexIssuesTotal: 0,
+    },
     analyzers,
     stopped: [],
     topSecretTypes: [],
@@ -54,6 +61,8 @@ function summaryWith(analyzers: StatsAnalyzerTotal[]): StatsSummary {
     daily: [],
     dailySecretsBlocked: [],
     dailyDependencyRisks: [],
+    dailySecretsDetected: [],
+    dailyVortexIssues: [],
   };
 }
 
@@ -668,6 +677,7 @@ describe('stats section order', () => {
     '◆ sonar stats',
     'Secrets blocked',
     'Rules you keep hitting',
+    'By day',
     'Runs by source',
     'Analyses run by scanner',
     'Runs by command',
@@ -699,6 +709,7 @@ describe('stats section order', () => {
   }
 
   const FULL_ONLY_MARKERS = [
+    'By day',
     'Runs by source',
     'Analyses run by scanner',
     'Runs by command',
@@ -713,5 +724,91 @@ describe('stats section order', () => {
     expect(sectionOrder(false)).toEqual(
       SECTION_MARKERS.filter((marker) => !FULL_ONLY_MARKERS.includes(marker)),
     );
+  });
+});
+
+describe('stats By day chart', () => {
+  const TODAY = 20_000;
+  const WINDOW_DAYS = 30;
+
+  function dailyOf(counts: readonly number[]): { dayEpoch: number; count: number }[] {
+    return counts.map((count, i) => ({ dayEpoch: TODAY - counts.length + 1 + i, count }));
+  }
+
+  function printedLines(overrides: Partial<StatsSummary>, options?: StatsTextOptions): string[] {
+    const console = new FakeConsole();
+    const summary = { ...summaryWith([]), ...overrides };
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, options);
+    return console.calls
+      .filter((call) => call.method === 'print')
+      .map((call) => Bun.stripANSI(String(call.args[0])));
+  }
+
+  function chartLines(overrides: Partial<StatsSummary>, options?: StatsTextOptions): string[] {
+    const lines = printedLines(overrides, options);
+    const start = lines.indexOf('By day · last 30 days, one bar per day');
+    return start === -1 ? [] : lines.slice(start, start + 4);
+  }
+
+  const secrets = [0, 1, 0, 4, 2, ...new Array<number>(25).fill(0)];
+  const vortex = new Array<number>(WINDOW_DAYS).fill(0).fill(8, 29);
+  const sca = new Array<number>(WINDOW_DAYS).fill(0);
+
+  const data: Partial<StatsSummary> = {
+    dailySecretsDetected: dailyOf(secrets),
+    dailyVortexIssues: dailyOf(vortex),
+    dailyDependencyRisks: dailyOf(sca),
+  };
+
+  it('prints the heading and the three rows with 30 bars each in the full view', () => {
+    expect(chartLines(data, { full: true })).toEqual([
+      'By day · last 30 days, one bar per day',
+      `    secrets detected      ▁▃▁▇▄${'▁'.repeat(25)}`,
+      `    Vortex issues found   ${'▁'.repeat(29)}▇`,
+      `    dependency risks      ${'▁'.repeat(30)}`,
+    ]);
+  });
+
+  it('keeps every row 30 glyphs wide and inside 80 columns', () => {
+    const rows = chartLines(data, { full: true }).slice(1);
+    expect(rows).toHaveLength(3);
+
+    for (const row of rows) {
+      expect(row.length).toBeLessThanOrEqual(80);
+      expect(row.slice(-WINDOW_DAYS)).toMatch(/^[▁▂▃▄▅▆▇]{30}$/);
+    }
+  });
+
+  it('pads a short daily series with empty days on the old side so today stays last', () => {
+    const rows = chartLines({ ...data, dailySecretsDetected: dailyOf([2, 4]) }, { full: true });
+
+    expect(rows[1]).toBe(`    secrets detected      ${'▁'.repeat(28)}▄▇`);
+  });
+
+  it('renders 30 empty bars when the ledger has no daily entries', () => {
+    const rows = chartLines(
+      { dailySecretsDetected: [], dailyVortexIssues: [], dailyDependencyRisks: [] },
+      { full: true },
+    );
+
+    expect(rows.slice(1).map((row) => row.slice(-WINDOW_DAYS))).toEqual([
+      '▁'.repeat(30),
+      '▁'.repeat(30),
+      '▁'.repeat(30),
+    ]);
+  });
+
+  it('scales each row to its own maximum', () => {
+    const rows = chartLines(
+      { ...data, dailySecretsDetected: dailyOf([1000]), dailyVortexIssues: dailyOf([1]) },
+      { full: true },
+    );
+
+    expect(rows[1].endsWith('▇')).toBe(true);
+    expect(rows[2].endsWith('▇')).toBe(true);
+  });
+
+  it('is absent from the short view', () => {
+    expect(printedLines(data).join('\n')).not.toContain('By day');
   });
 });

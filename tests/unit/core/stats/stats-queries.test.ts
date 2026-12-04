@@ -398,6 +398,44 @@ describe('queryStatsSummary', () => {
     expect(runsByDay.reduce((sum, runs) => sum + runs, 0)).toBe(2);
   });
 
+  it('charts the same totals the summary box shows for secrets, Vortex issues and dependency risks', () => {
+    const db = openStatsDb();
+    const at = (daysAgo: number): number => Date.now() - daysAgo * DAY_MS;
+    insertEvent(db, baseEvent({ timestampMs: at(0), analyzer: 'sonar-secrets', findingsCount: 2 }));
+    insertEvent(db, baseEvent({ timestampMs: at(3), analyzer: 'sonar-secrets', findingsCount: 3 }));
+    insertEvent(db, baseEvent({ timestampMs: at(3), analyzer: 'sonar-secrets', findingsCount: 0 }));
+    insertEvent(db, baseEvent({ timestampMs: at(5), analyzer: 'sqaa', findingsCount: 7 }));
+    insertEvent(db, baseEvent({ timestampMs: at(1), analyzer: 'sqaa', findingsCount: 4 }));
+    insertEvent(
+      db,
+      baseEvent({ timestampMs: at(2), analyzer: 'sca-scanner-cli', findingsCount: 9 }),
+    );
+    insertEvent(db, baseEvent({ timestampMs: at(40), analyzer: 'sqaa', findingsCount: 100 }));
+    db.close();
+
+    const summary = queryStatsSummary('30d');
+
+    const found = (analyzer: string): number =>
+      summary.analyzers.find((row) => row.analyzer === analyzer)?.findings ?? 0;
+    const total = (days: { count: number }[]): number => days.reduce((sum, d) => sum + d.count, 0);
+    expect(total(summary.dailySecretsDetected)).toBe(found('sonar-secrets'));
+    expect(total(summary.dailyVortexIssues)).toBe(found('sqaa'));
+    expect(total(summary.dailyDependencyRisks)).toBe(found('sca-scanner-cli'));
+    expect([found('sonar-secrets'), found('sqaa'), found('sca-scanner-cli')]).toEqual([5, 11, 9]);
+  });
+
+  it('keeps the all-time secrets and Vortex totals from the analyzer aggregates', () => {
+    const db = openStatsDb();
+    insertAggregate(db, 'global', '', { runs: 3, findings: 30 });
+    insertAggregate(db, 'analyzer', 'sonar-secrets', { runs: 1, findings: 12 });
+    insertAggregate(db, 'analyzer', 'sqaa', { runs: 2, findings: 18 });
+    db.close();
+
+    const { allTime } = queryStatsSummary('30d');
+
+    expect([allTime.secretsDetectedTotal, allTime.vortexIssuesTotal]).toEqual([12, 18]);
+  });
+
   it('derives a secret type label by stripping the disclosure suffix, bucketing the rest as "others"', () => {
     const db = openStatsDb();
     insertRuleMessage(db, 'secrets:aws-key', 'AWS access keys should not be disclosed');

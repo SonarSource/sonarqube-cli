@@ -32,6 +32,25 @@ export function bar(percent: number): string {
   return softBlue(BAR_FILLED.repeat(filled)) + dim(BAR_EMPTY.repeat(BAR_WIDTH - filled));
 }
 
+const SPARK_GLYPHS = '▁▂▃▄▅▆▇';
+const TOP_SPARK_LEVEL = SPARK_GLYPHS.length - 1;
+
+/**
+ * One block glyph per value, scaled to the series' own max: level = round(value / max * 6), but never
+ * below 1 for a non-zero value, so zero is the only ▁ and the busiest day is ▇; the full block is avoided
+ * because it would touch the row above.
+ * Series longer than `width` keep the newest days; shorter ones are left-padded with zero days.
+ */
+export function sparkline(values: readonly number[], width: number): string {
+  const days = [...new Array<number>(Math.max(width - values.length, 0)).fill(0), ...values].slice(
+    -width,
+  );
+  const max = Math.max(...days);
+  const level = (value: number): number =>
+    value <= 0 ? 0 : Math.max(1, Math.round((value * TOP_SPARK_LEVEL) / max));
+  return softBlue(days.map((value) => SPARK_GLYPHS[level(value)]).join(''));
+}
+
 const MIN_HEADING_GAP_WIDTH = 2;
 
 export const BASE_COLUMN_GAP_WIDTH = 3;

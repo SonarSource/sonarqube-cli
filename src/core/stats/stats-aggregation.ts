@@ -23,7 +23,7 @@ import {
   SECRETS_STOP_POINT_BY_CALLER_COMMAND,
 } from '@/core/config-constants.ts';
 
-import { SCA_ANALYZER } from './stats-constants.ts';
+import { SCA_ANALYZER, SECRETS_ANALYZER, VORTEX_ANALYZER } from './stats-constants.ts';
 import type {
   StatsAgentHitRate,
   StatsAllTimeTotals,
@@ -372,17 +372,43 @@ export function windowDailySecretsBlocked(
   return fillDailyGaps(grouped, startDayEpoch, endDayEpoch, (dayEpoch) => ({ dayEpoch, count: 0 }));
 }
 
+/** Per-day sum of the findings one analyzer reported, zero-filled between the range bounds. */
+function windowDailyFindings(
+  rows: readonly ParsedRow[],
+  analyzer: StatsAnalyzer,
+  startDayEpoch: number,
+  endDayEpoch: number,
+): StatsDailyCount[] {
+  const matching = rows.filter((r) => r.analyzer === analyzer);
+  const grouped = [...groupCounts(matching, (r) => String(r.dayEpoch))].map(([, group]) => ({
+    dayEpoch: group[0].dayEpoch,
+    count: sumBy(group, (r) => r.findingsCount),
+  }));
+  return fillDailyGaps(grouped, startDayEpoch, endDayEpoch, (dayEpoch) => ({ dayEpoch, count: 0 }));
+}
+
 export function windowDailyDependencyRisks(
   rows: readonly ParsedRow[],
   startDayEpoch: number,
   endDayEpoch: number,
 ): StatsDailyCount[] {
-  const sca = rows.filter((r) => r.analyzer === SCA_ANALYZER);
-  const grouped = [...groupCounts(sca, (r) => String(r.dayEpoch))].map(([, group]) => ({
-    dayEpoch: group[0].dayEpoch,
-    count: sumBy(group, (r) => r.findingsCount),
-  }));
-  return fillDailyGaps(grouped, startDayEpoch, endDayEpoch, (dayEpoch) => ({ dayEpoch, count: 0 }));
+  return windowDailyFindings(rows, SCA_ANALYZER, startDayEpoch, endDayEpoch);
+}
+
+export function windowDailySecretsDetected(
+  rows: readonly ParsedRow[],
+  startDayEpoch: number,
+  endDayEpoch: number,
+): StatsDailyCount[] {
+  return windowDailyFindings(rows, SECRETS_ANALYZER, startDayEpoch, endDayEpoch);
+}
+
+export function windowDailyVortexIssues(
+  rows: readonly ParsedRow[],
+  startDayEpoch: number,
+  endDayEpoch: number,
+): StatsDailyCount[] {
+  return windowDailyFindings(rows, VORTEX_ANALYZER, startDayEpoch, endDayEpoch);
 }
 
 export function resolveSinceMs(since: StatsSinceChoice): number {

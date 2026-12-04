@@ -24,7 +24,7 @@ import type { PopulatedStatsViewModel, StatsMetricRow } from '@/commands/stats/v
 import { ALPHA_ENV_VAR } from '@/core/commands/stage.ts';
 import { ENV_DO_NOT_TRACK } from '@/core/config-constants.ts';
 
-import { backdateStatsEvents } from '../../../_common/stats-helpers';
+import { backdateStatsEvents, insertAnalyzerStatsEvent } from '../../../_common/stats-helpers';
 import { TestHarness } from '../../harness';
 import { initGitRepo, stageFile } from '../hook/git-test-helpers';
 
@@ -428,6 +428,42 @@ describe('sonar stats', () => {
       });
     },
     { timeout: 45000 },
+  );
+
+  it(
+    'draws the By day chart in --full only, one bar per day over the last 30 days',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+      const scan = await harness.run('analyze secrets secrets.js');
+      expect(scan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+      // Midday UTC of whole days ago, so the seeded events stay on their day unless the run crosses midnight.
+      const middayMsAgo = (daysAgo: number): number =>
+        Math.floor(Date.now() / DAY_MS) * DAY_MS + DAY_MS / 2 - daysAgo * DAY_MS;
+      const seed = (analyzer: string, daysAgo: number, findingsCount: number): void =>
+        insertAnalyzerStatsEvent(harness.sonarUserHome.path, {
+          timestampMs: middayMsAgo(daysAgo),
+          analyzer,
+          findingsCount,
+        });
+      seed('sonar-secrets', 3, 3);
+      seed('sqaa', 1, 4);
+      seed('sqaa', 2, 2);
+      seed('sca-scanner-cli', 6, 10);
+      seed('sqaa', 40, 99);
+
+      const full = await harness.run('stats --full');
+      const short = await harness.run('stats');
+
+      expect(full.exitCode).toBe(0);
+      expect(full.stdout).toContain('By day · last 30 days, one bar per day');
+      expect(full.stdout).toMatch(new RegExp(`secrets detected {6}▁{26}▇▁▁▃\n`));
+      expect(full.stdout).toMatch(new RegExp(`Vortex issues found {3}▁{27}▄▇▁\n`));
+      expect(full.stdout).toMatch(new RegExp(`dependency risks {6}▁{23}▇▁{6}\n`));
+      expect(short.stdout).not.toContain('By day');
+    },
+    { timeout: 30000 },
   );
 
   it('omits --since from help', async () => {
