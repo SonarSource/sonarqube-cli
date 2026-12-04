@@ -95,7 +95,7 @@ describe('sonar stats', () => {
   );
 
   it(
-    'shows a manual analyze secrets run in the summary box and, in the full view, the scanner section',
+    'shows a manual analyze secrets run in the summary box and, in the full view, the runs by source',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
