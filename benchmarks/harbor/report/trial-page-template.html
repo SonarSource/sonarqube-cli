@@ -236,6 +236,7 @@ const IGNORED_CHECKS = new Set(['trajectory_present', 'trajectory_ok']);
 const params = new URLSearchParams(location.search);
 const runId = params.get('run'), trialId = params.get('trial');
 
+const refLabel = (ref, commit) => /^[0-9a-f]{40}$/.test(ref) ? 'commit ' + ref.slice(0, 7) : ref + (commit ? ' @ ' + commit.slice(0, 7) : '');
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -283,7 +284,7 @@ function render(app, ctx) {
 
   app.append(el('ol', { class: 'crumbs', 'aria-label': 'You are here' },
     el('li', {}, el('a', { href: './', text: 'Home' })),
-    el('li', {}, el('a', { href: runHref(run.run.runId), text: (run.run.isReference ? 'Reference ' : 'Run ') + 'CLI ' + run.run.cliVersion + ', ' + date(run.run.date) })),
+    el('li', {}, el('a', { href: runHref(run.run.runId), text: (run.run.isReference ? 'Reference ' : 'Run ') + 'CLI ' + run.run.cliVersion + (run.run.cliRef ? ' · from ' + refLabel(run.run.cliRef, run.run.cliCommit) : '') + ', ' + date(run.run.date) })),
     el('li', {}, el('a', { href: taskHref(trial.task), text: trial.task })),
     el('li', { 'aria-current': 'page', text: 'trial ' + (k + 1) + ' of ' + sameTask.length })));
   app.append(el('h1', { text: task ? task.question : trial.task }));
@@ -394,7 +395,7 @@ function render(app, ctx) {
       el('dt', { text: 'Trial' }), el('dd', { class: 'mono', text: trial.id }),
       el('dt', { text: 'Task' }), el('dd', {}, el('a', { href: taskHref(trial.task), class: 'mono', text: trial.task })),
       el('dt', { text: 'Run' }), el('dd', {}, el('a', { href: 'https://github.com/SonarSource/sonarqube-cli/actions/runs/' + encodeURIComponent(run.run.runId), text: run.run.runId + ' on GitHub' })),
-      el('dt', { text: 'CLI' }), el('dd', { text: run.run.cliVersion }),
+      el('dt', { text: 'CLI' }), el('dd', { text: run.run.cliVersion + (run.run.cliRef ? ' · from ' + refLabel(run.run.cliRef, run.run.cliCommit) : '') }),
       el('dt', { text: 'Agent' }), el('dd', { text: sum ? [sum.agent, sum.model].filter(Boolean).join(', ') || '–' : '–' }),
       el('dt', { text: 'Note from Harbor' }), el('dd', { text: trial.error || 'none' }),
       el('dt', { text: 'Every check' }), el('dd', { class: 'mono', text: (trial.checks || []).map(c => c.name + ': ' + (c.passed ? 'met' : 'not met')).join(', ') || 'none' })))));

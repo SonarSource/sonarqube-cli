@@ -8,7 +8,7 @@ WORKDIR="${RUN_ROOT}/work"
 SOURCE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT_PATH="${WORKDIR}/harbor/scripts/run-isolated.sh"
 AGENT_PATH="${AGENT_HOME}/.local/bin:${AGENT_HOME}/.local/share/sonarqube-cli/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-INSTALL_ENV=ARTIFACTORY_USER,ARTIFACTORY_ACCESS_TOKEN,HARBOR_VERSION,HARBOR_PYTHON_VERSION,UV_VERSION,AGENT,CODEX_VERSION,AGENT_PLUGIN,AGENT_PLUGIN_REF
+INSTALL_ENV=ARTIFACTORY_USER,ARTIFACTORY_ACCESS_TOKEN,HARBOR_VERSION,HARBOR_PYTHON_VERSION,UV_VERSION,AGENT,CODEX_VERSION,AGENT_PLUGIN,AGENT_PLUGIN_REF,CLI_UNDER_TEST
 RUN_ENV=AGENT,MODEL,JOB_NAME,TASK,HB_SONAR_TOKEN,HB_SONAR_ORG,HB_SONAR_SERVER,HB_SONAR_API_URL,HB_AGENT_PLUGIN_DIR,HB_AGENT_PLUGIN_REF,HARBOR_HOST_ENVIRONMENT_ALLOW
 AGENT_PLUGIN_REPO=https://github.com/SonarSource/sonarqube-agent-plugins.git
 AGENT_PLUGIN_DIR="${AGENT_HOME}/sonarqube-agent-plugins"
@@ -89,6 +89,12 @@ install_agent_plugin() {
   echo "SonarQube agent plugin: ${AGENT_PLUGIN_REF} ($(git -C "${AGENT_PLUGIN_DIR}" rev-parse --short HEAD))"
 }
 
+copy_cli_under_test() {
+  [[ -n "${CLI_BINARY:-}" ]] || return 0
+  sudo install -m 755 "${CLI_BINARY}" "${RUN_ROOT}/sonar-under-test"
+  export CLI_UNDER_TEST="${RUN_ROOT}/sonar-under-test"
+}
+
 install_tools() {
   if [[ -n "${ARTIFACTORY_USER:-}" ]]; then
     export PIP_INDEX_URL="https://${ARTIFACTORY_USER}:${ARTIFACTORY_ACCESS_TOKEN}@repox.jfrog.io/artifactory/api/pypi/sonarsource-pypi/simple"
@@ -97,7 +103,11 @@ install_tools() {
   python3 -m venv "${HOME}/uv-venv"
   "${HOME}/uv-venv/bin/pip" install --quiet "uv==${UV_VERSION}"
   "${HOME}/uv-venv/bin/uv" tool install --python "${HARBOR_PYTHON_VERSION}" "harbor==${HARBOR_VERSION}"
-  curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/SonarSource/sonarqube-cli/master/user-scripts/install.sh | bash
+  if [[ -n "${CLI_UNDER_TEST:-}" ]]; then
+    install -D -m 755 "${CLI_UNDER_TEST}" "${HOME}/.local/share/sonarqube-cli/bin/sonar"
+  else
+    curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/SonarSource/sonarqube-cli/master/user-scripts/install.sh | bash
+  fi
   install_agent
   install_agent_plugin
   command -v jq >/dev/null || { echo "jq is required by the task verifiers" >&2; exit 1; }
@@ -218,6 +228,7 @@ main() {
   export HARBOR_HOST_ENVIRONMENT_ALLOW=1
   select_agent_plugin
   prepare
+  copy_cli_under_test
   trap stop_and_collect EXIT
   assert_agent_cannot_sudo
   as_agent "${INSTALL_ENV}" bash "${SCRIPT_PATH}" install
