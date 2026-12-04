@@ -95,7 +95,7 @@ describe('sonar stats', () => {
   );
 
   it(
-    'shows a manual analyze secrets run in the summary box and the scanner section',
+    'shows a manual analyze secrets run in the summary box and, in the full view, the scanner section',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -111,7 +111,10 @@ describe('sonar stats', () => {
       expect(result.stdout).toMatch(/Secrets +1 scan +→ +1 unique secret detected/);
       expect(result.stdout).toMatch(/Vortex +no data in the last 30 days/);
       expect(result.stdout).toMatch(/Dependencies +no data in the last 30 days/);
-      expect(result.stdout).toContain('Analyses run by scanner');
+      expect(result.stdout).not.toContain('Analyses run by scanner');
+
+      const full = await harness.run('stats --full');
+      expect(full.stdout).toContain('Analyses run by scanner');
     },
     { timeout: 30000 },
   );

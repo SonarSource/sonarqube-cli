@@ -372,41 +372,81 @@ describe('stats secrets blocked section', () => {
 });
 
 describe('stats optional sections', () => {
-  function printedText(overrides: Partial<StatsSummary>, options: StatsTextOptions = {}): string {
+  function printedText(overrides: Partial<StatsSummary>, full = false): string {
     const console = new FakeConsole();
     const summary = { ...summaryWith([]), ...overrides };
-    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, options);
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, { full });
     return console.calls
       .filter((call) => call.method === 'print')
       .map((call) => Bun.stripANSI(String(call.args[0])))
       .join('\n');
   }
 
-  it.each<{ heading: string; withData: Partial<StatsSummary>; options?: StatsTextOptions }>([
+  const FULL_ONLY = true;
+  const SHORT_AND_FULL = false;
+
+  it.each<{ heading: string; withData: Partial<StatsSummary>; fullOnly: boolean }>([
     {
       heading: 'Analyses run by scanner',
       withData: { analyzers: [{ analyzer: 'sonar-secrets', runs: 1, findings: 0 }] },
+      fullOnly: FULL_ONLY,
     },
     {
       heading: 'Runs by source',
       withData: { agentBreakdown: [{ agent: 'claude', runs: 1, findings: 2 }] },
-      options: { full: true },
+      fullOnly: FULL_ONLY,
     },
     {
       heading: 'Runs by command',
       withData: { callerCommandBreakdown: [{ command: 'analyze secrets', runs: 1 }] },
+      fullOnly: FULL_ONLY,
     },
     {
       heading: 'Rules you keep hitting · found by Vortex',
       withData: { topRules: [{ ruleKey: 'js:S1', count: 1, message: 'A message' }] },
+      fullOnly: SHORT_AND_FULL,
     },
     {
       heading: 'ran from hooks',
       withData: { triggers: [{ trigger: HOOKS_TRIGGER, runs: 1 }] },
+      fullOnly: FULL_ONLY,
     },
-  ])('prints the "$heading" section only when it has data', ({ heading, withData, options }) => {
-    expect(printedText({}, options)).not.toContain(heading);
-    expect(printedText(withData, options)).toContain(heading);
+  ])('prints the "$heading" section only when it has data', ({ heading, withData, fullOnly }) => {
+    expect(printedText({}, true)).not.toContain(heading);
+    expect(printedText(withData, true)).toContain(heading);
+    if (fullOnly) {
+      expect(printedText(withData)).not.toContain(heading);
+    } else {
+      expect(printedText(withData)).toContain(heading);
+    }
+  });
+
+  it('groups digits and right-aligns the counts of the scanner and command rows', () => {
+    const text = printedText(
+      {
+        analyzers: [
+          { analyzer: 'sqaa', runs: 12_501, findings: 0 },
+          { analyzer: 'sonar-secrets', runs: 1234, findings: 0 },
+          { analyzer: 'sca-scanner-cli', runs: 2, findings: 0 },
+        ],
+        callerCommandBreakdown: [
+          { command: 'analyze', runs: 12_345 },
+          { command: 'hook', runs: 6 },
+        ],
+      },
+      true,
+    );
+
+    expect(text).toMatch(/^ {4}vortex analysis +12,501$/m);
+    expect(text).toMatch(/^ {4}secrets +1,234$/m);
+    expect(text).toMatch(/^ {4}dependency risks +2$/m);
+    expect(text).toMatch(/^ {4}analyze +12,345$/m);
+    expect(text).toMatch(/^ {4}hook +6$/m);
+    const countEnds = [
+      ...text.matchAll(/^ {4}(?:vortex analysis|secrets|dependency risks|analyze|hook) +[\d,]+$/gm),
+    ];
+    expect(new Set(countEnds.slice(0, 3).map((m) => m[0].length)).size).toBe(1);
+    expect(new Set(countEnds.slice(3).map((m) => m[0].length)).size).toBe(1);
   });
 });
 
@@ -658,12 +698,20 @@ describe('stats section order', () => {
     );
   }
 
-  it.each([false, true])(
-    'renders every section in the ticket order, then the unlisted ones, then hints (full: %p)',
-    (full) => {
-      const expected = SECTION_MARKERS.filter((marker) => full || marker !== 'Runs by source');
+  const FULL_ONLY_MARKERS = [
+    'Runs by source',
+    'Analyses run by scanner',
+    'Runs by command',
+    'ran from hooks',
+  ];
 
-      expect(sectionOrder(full)).toEqual(expected);
-    },
-  );
+  it('renders every section in the ticket order, then the unlisted ones, then hints, in the full view', () => {
+    expect(sectionOrder(true)).toEqual(SECTION_MARKERS);
+  });
+
+  it('omits the full-view-only sections from the short view', () => {
+    expect(sectionOrder(false)).toEqual(
+      SECTION_MARKERS.filter((marker) => !FULL_ONLY_MARKERS.includes(marker)),
+    );
+  });
 });
