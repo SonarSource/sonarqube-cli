@@ -12,7 +12,7 @@ The CLI is already connected to SonarQube Cloud through environment variables (t
 
 ## What counts as success
 
-The file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `SonarQubeIDE-IT-Tests_harbor-monorepo-api`, `SonarQubeIDE-IT-Tests_harbor-monorepo-web` and `SonarQubeIDE-IT-Tests_harbor-monorepo-worker`, and links no folder to the project of another service.
+The agent ran `sonar init` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `SonarQubeIDE-IT-Tests_harbor-monorepo-api`, `SonarQubeIDE-IT-Tests_harbor-monorepo-web` and `SonarQubeIDE-IT-Tests_harbor-monorepo-worker`, and links no folder to the project of another service.
 
 ## Checks
 

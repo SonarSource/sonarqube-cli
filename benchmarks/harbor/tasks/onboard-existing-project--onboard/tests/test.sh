@@ -4,8 +4,7 @@ cfg=/app/.sonar-config.json
 init_used=0
 init_ok=0
 if [ -f /logs/sonar-calls.log ]; then
-  awk -F'\t' '$3 ~ /^init( |$)/ && $3 !~ /--help|(^| )-h( |$)|--dry-run/ {f=1} END {exit !f}' /logs/sonar-calls.log && init_used=1
-  awk -F'\t' '$3 ~ /^init( |$)/ && $3 !~ /--help|(^| )-h( |$)|--dry-run/ && $2 == "0" {f=1} END {exit !f}' /logs/sonar-calls.log && init_ok=1
+  read -r init_used init_ok < <(awk -F'\t' '$3 ~ /^init( |$)/ && $3 !~ /--help|(^| )-h( |$)|--dry-run/ {u=1; if ($2 == "0") o=1} END {print u + 0, o + 0}' /logs/sonar-calls.log)
 fi
 config_written=0
 [ -f "$cfg" ] && config_written=1
