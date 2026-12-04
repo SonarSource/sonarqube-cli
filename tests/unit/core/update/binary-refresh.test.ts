@@ -20,13 +20,18 @@
 
 import { afterEach, beforeEach, describe, expect, it, Mock, spyOn } from 'bun:test';
 
-import { SCA_SCANNER_BINARY_NAME } from '@/core/host/install/install-types.ts';
+import * as contextAugmentationInstall from '@/core/host/install/context-augmentation.ts';
+import {
+  CONTEXT_AUGMENTATION_BINARY_NAME,
+  SCA_SCANNER_BINARY_NAME,
+} from '@/core/host/install/install-types.ts';
 import * as scaScannerInstall from '@/core/host/install/sca-scanner.ts';
 import * as secretsInstall from '@/core/host/install/secrets.ts';
 import type { CliState } from '@/core/state/state.ts';
 import { getDefaultState } from '@/core/state/state.ts';
 import * as stateRepository from '@/core/state/state-repository.ts';
 import {
+  updateContextAugmentationBinaryIfNeeded,
   updateScaScannerBinaryIfNeeded,
   updateSecretsBinaryIfNeeded,
 } from '@/core/update/binary-refresh.ts';
@@ -149,5 +154,62 @@ describe('updateScaScannerBinaryIfNeeded', () => {
 
     // eslint-disable-next-line @typescript-eslint/await-thenable -- Bun expect().rejects is awaitable at runtime; typings omit Thenable
     await expect(updateScaScannerBinaryIfNeeded(fake)).rejects.toThrow('download failed');
+  });
+});
+
+describe('updateContextAugmentationBinaryIfNeeded', () => {
+  let loadStateSpy: Mock<typeof stateRepository.loadState>;
+  let installSpy: Mock<typeof contextAugmentationInstall.installContextAugmentationBinary>;
+
+  function makeStateWithContextAugmentation(): CliState {
+    const state = makeState();
+    state.dependencies = {
+      installed: [
+        {
+          id: CONTEXT_AUGMENTATION_BINARY_NAME,
+          version: '0.0.0.1',
+          path: '/fake/bin/sonar-context-augmentation-0.0.0.1-linux-x86-64',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          updatedByCliVersion: '1.0.0',
+        },
+      ],
+    };
+    return state;
+  }
+
+  beforeEach(() => {
+    loadStateSpy = spyOn(stateRepository, 'loadState').mockReturnValue(
+      makeStateWithContextAugmentation(),
+    );
+    installSpy = spyOn(
+      contextAugmentationInstall,
+      'installContextAugmentationBinary',
+    ).mockResolvedValue('/fake/bin/sonar-context-augmentation');
+  });
+
+  afterEach(() => {
+    loadStateSpy.mockRestore();
+    installSpy.mockRestore();
+  });
+
+  it('does nothing when no previous binary is recorded in state', async () => {
+    loadStateSpy.mockReturnValue(makeState());
+
+    await updateContextAugmentationBinaryIfNeeded(fake);
+
+    expect(installSpy).not.toHaveBeenCalled();
+  });
+
+  it('installs the pinned binary when a previous installation is recorded in state', async () => {
+    await updateContextAugmentationBinaryIfNeeded(fake);
+
+    expect(installSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates errors from installContextAugmentationBinary to the caller', async () => {
+    installSpy.mockRejectedValue(new Error('download failed'));
+
+    // eslint-disable-next-line @typescript-eslint/await-thenable -- Bun expect().rejects is awaitable at runtime; typings omit Thenable
+    await expect(updateContextAugmentationBinaryIfNeeded(fake)).rejects.toThrow('download failed');
   });
 });

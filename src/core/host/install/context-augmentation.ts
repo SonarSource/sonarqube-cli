@@ -41,7 +41,7 @@ import {
 } from '@/core/host/install/sonarsource-releases.ts';
 import { extractFileFromTarGz } from '@/core/io/tar.ts';
 import { recordInstalledDependency } from '@/core/state/state-manager.ts';
-import type { Console } from '@/core/ui/console.ts';
+import type { Console, OutputChannel } from '@/core/ui/console.ts';
 
 import { cleanupStagingDirectory, publishBinary } from './binary.ts';
 import {
@@ -55,6 +55,7 @@ export interface ContextAugmentationInstallOptions {
   console: Console;
   force?: boolean;
   binDir?: string;
+  channel?: OutputChannel;
 }
 
 export interface ContextAugmentationInstallResult {
@@ -74,10 +75,11 @@ export function buildLocalCagBinaryName(platform: PlatformInfo): string {
 
 /**
  * Install sonar-context-augmentation when not already present. Returns the
- * binary path.
+ * binary path. Progress goes to stderr because this can run implicitly (e.g. post-update before
+ * any command), and stdout must stay clean for the command's own output.
  */
 export async function installContextAugmentationBinary(console: Console): Promise<string> {
-  const { binaryPath } = await resolveContextAugmentationBinary({ console });
+  const { binaryPath } = await resolveContextAugmentationBinary({ console, channel: 'stderr' });
   return binaryPath;
 }
 
@@ -107,9 +109,13 @@ export async function resolveContextAugmentationBinary(
     return { binaryPath, freshlyInstalled: false };
   }
 
-  const { console } = options;
-  console.text(`     Installing sonar-context-augmentation ${SONAR_CONTEXT_AUGMENTATION_VERSION}`);
-  console.text(`     Platform: ${platform.os}-${platform.arch}`);
+  const { console, channel } = options;
+  console.text(
+    `     Installing sonar-context-augmentation ${SONAR_CONTEXT_AUGMENTATION_VERSION}`,
+    undefined,
+    channel,
+  );
+  console.text(`     Platform: ${platform.os}-${platform.arch}`, undefined, channel);
 
   const stagingDir = mkdtempSync(join(resolvedBinDir, '.install-'));
   const stagedPath = join(stagingDir, localName);
@@ -132,18 +138,25 @@ export async function resolveContextAugmentationBinary(
           if (download.status === 'rejected') throw download.reason;
         }
       },
+      channel,
     );
 
     const archiveBytes = readFileSync(archivePath);
     const armoredSignature = readFileSync(ascPath, 'utf-8');
-    await console.withSpinner('Verifying signature', () =>
-      verifySignatureForPlatform(archiveBytes, armoredSignature, platform),
+    await console.withSpinner(
+      'Verifying signature',
+      () => verifySignatureForPlatform(archiveBytes, armoredSignature, platform),
+      channel,
     );
     extractCagBinary(archiveBytes, stagedPath, platform);
     if (platform.os !== 'windows') {
       await makeExecutable(stagedPath);
     }
-    await console.withSpinner('Verifying installation', () => verifyInstallation(stagedPath));
+    await console.withSpinner(
+      'Verifying installation',
+      () => verifyInstallation(stagedPath),
+      channel,
+    );
     published = publishBinary(stagedPath, binaryPath, options.force ?? false);
   } finally {
     cleanupStagingDirectory(stagingDir);
