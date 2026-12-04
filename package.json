@@ -106,7 +106,7 @@
       ]
     },
     "sonar-context-augmentation": {
-      "version": "0.28.0.8184",
+      "version": "0.29.0.9021",
       "binaryPath": "Distribution/sonar-context-augmentation",
       "archive": "tar.gz",
       "platformNaming": "x64",
