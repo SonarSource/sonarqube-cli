@@ -391,8 +391,10 @@ function printSinceInstalledSection(model: PopulatedStatsViewModel, console: Con
     return `${formatCount(count)} ${pluralize(count, unit)}`;
   });
 
+  const note = dim(` · ${firstSeenDate}`);
+
   console.blank();
-  console.print(`${bold('Since you installed')}${dim(` · ${firstSeenDate}`)}`);
+  console.print(`${bold('Since you installed')}${note}`);
   console.print(`${ROW_INDENT}${totals.join('  ·  ')}`);
 }
 
