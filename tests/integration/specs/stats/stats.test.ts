@@ -466,6 +466,32 @@ describe('sonar stats', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'shows all-time totals since the first run in --full only, even when the window is empty',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('secrets.js', `const token = "${GITHUB_TEST_TOKEN}";`);
+      const scan = await harness.run('analyze secrets secrets.js');
+      expect(scan.exitCode).toBe(EXIT_CODE_SECRETS_FOUND);
+      backdateStatsEvents(harness.sonarUserHome.path, Date.now() - 35 * DAY_MS);
+
+      const short = await harness.run('stats');
+      const full = await harness.run('stats --full');
+      const { firstSeenMs } = parseStatsJson((await harness.run('stats --json')).stdout);
+      const firstSeenDate = new Date(firstSeenMs ?? 0).toISOString().slice(0, 10);
+
+      expect(full.exitCode).toBe(0);
+      expect(full.stdout).toContain('Secrets        no data in the last 30 days');
+      expect(full.stdout).toContain(`Since you installed · ${firstSeenDate}`);
+      expect(full.stdout).toMatch(
+        / {4}1 secret detected {2}· {2}0 code issues {2}· {2}0 dependency risks\n/,
+      );
+      expect(short.stdout).not.toContain('Since you installed');
+    },
+    { timeout: 30000 },
+  );
+
   it('omits --since from help', async () => {
     const result = await harness.run('stats --help');
 
