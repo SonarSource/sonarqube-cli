@@ -10,20 +10,20 @@ on:
         options:
           - without
           - with
-      task_integrate_happy:
-        description: "Task: integrate--happy"
-        type: boolean
-        default: true
-      task_auth_missing_org:
-        description: "Task: auth--missing-org"
-        type: boolean
-        default: true
       task_secrets_context_prompt:
         description: "Task: secrets-context--prompt"
         type: boolean
         default: true
-      task_secrets_context_file_read:
-        description: "Task: secrets-context--file-read"
+      task_onboard_new_project_set_up:
+        description: "Task: onboard-new-project--set-up"
+        type: boolean
+        default: true
+      task_onboard_new_project_onboard:
+        description: "Task: onboard-new-project--onboard"
+        type: boolean
+        default: true
+      task_broken_connection_invalid_token:
+        description: "Task: broken-connection--invalid-token"
         type: boolean
         default: true
       attempts:
