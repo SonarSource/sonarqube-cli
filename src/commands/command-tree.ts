@@ -1096,7 +1096,6 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .addArgument(new Argument('<key>', 'Config key to unset').choices(CONFIG_KEY_NAMES))
     .anonymousAction((ctx, key: ConfigKey) => unsetConfig(key, ctx));
 
-  // CLI-848/CLI-1113: local usage/value ledger.
   COMMAND_TREE.command('stats')
     .stage(Stage.Beta())
     .description('Show what the CLI has caught or prevented for you')
