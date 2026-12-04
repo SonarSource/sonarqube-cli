@@ -33,7 +33,6 @@ import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
 import {
   type BarListRow,
   BASE_COLUMN_GAP_WIDTH,
-  computeAlignedTotalsLayout,
   renderBarList,
   sparkline,
 } from './text-report-helpers.ts';
@@ -41,16 +40,13 @@ import {
   type PopulatedStatsViewModel,
   type StatsAgentRow,
   type StatsAgentsViewModel,
-  type StatsAnalyzersViewModel,
-  type StatsCallerCommandsViewModel,
   type StatsMetric,
   type StatsStoppedViewModel,
-  type StatsTriggersViewModel,
   type StatsViewModel,
 } from './view-model.ts';
 
 export interface StatsTextOptions {
-  /** Show the full view: every ranked rule, the By day chart and the scanner, command and trigger sections, without the hint for the full view. */
+  /** Show the full view: every ranked rule, the By day chart, the totals since install and the runs by source, without the hint for the full view. */
   full?: boolean;
 }
 
@@ -69,7 +65,7 @@ export function renderTextSummary(
   }
 
   const full = options.full === true;
-  const { analyzers, stopped, agents, callerCommands, topRules, triggers } = viewModel;
+  const { stopped, agents, topRules } = viewModel;
   printSummaryBox(viewModel, console);
   if (stopped) {
     printStoppedSection(stopped, console);
@@ -83,15 +79,6 @@ export function renderTextSummary(
   }
   if (full && agents) {
     printRunsBySourceSection(agents, console);
-  }
-  if (full && analyzers) {
-    printAnalyzerBreakdownSection(analyzers, console);
-  }
-  if (full && callerCommands) {
-    printCallerCommandSection(callerCommands, console);
-  }
-  if (full && triggers) {
-    printTriggerLine(triggers, console);
   }
   printNextStepHints(console, full);
 }
@@ -224,25 +211,6 @@ function printEmptyState(console: Console): void {
   console.print(`  ${formatHint('→ Install them:', 'sonar integrate')}`);
 }
 
-const ANALYZER_DISPLAY_LABELS: Partial<Record<string, string>> = {
-  'sonar-secrets': 'secrets',
-  sqaa: 'vortex analysis',
-  'sca-scanner-cli': 'dependency risks',
-};
-
-function analyzerDisplayLabel(analyzer: string): string {
-  return ANALYZER_DISPLAY_LABELS[analyzer] ?? analyzer;
-}
-
-function printAnalyzerBreakdownSection(analyzers: StatsAnalyzersViewModel, console: Console): void {
-  const rows = analyzers.rows.map(toAnalyzerRunsRow);
-  printRunsSection('Analyses run by scanner', analyzers.totalRuns, rows, console);
-}
-
-function toAnalyzerRunsRow({ analyzer, runs }: StatsAnalyzerTotal): RunsRow {
-  return { label: analyzerDisplayLabel(analyzer), runs };
-}
-
 // Partial so a stop point added to the ledger before its label falls back to the raw key.
 const STOP_POINT_LABELS: Partial<Record<StatsStopPoint, string>> = {
   commit: 'at commit',
@@ -289,43 +257,6 @@ function printRunsBySourceSection(agents: StatsAgentsViewModel, console: Console
   const heading = { title: 'Runs by source', note: RUNS_BY_SOURCE_NOTE };
   for (const line of renderBarList(rows, agents.totalRuns, heading, { percent: true })) {
     console.print(line);
-  }
-}
-
-function printCallerCommandSection(
-  callerCommands: StatsCallerCommandsViewModel,
-  console: Console,
-): void {
-  const rows = callerCommands.rows.map((row) => ({ label: row.command, runs: row.runs }));
-  printRunsSection('Runs by command', callerCommands.total, rows, console);
-}
-
-interface RunsRow {
-  label: string;
-  runs: number;
-}
-
-function printRunsSection(
-  heading: string,
-  totalRuns: number,
-  rows: RunsRow[],
-  console: Console,
-): void {
-  const [labelWidth] = columnFormatting([[...rows.map((row) => row.label)]]);
-  const [runsWidth] = columnFormatting([[...rows.map((row) => formatCount(row.runs))]]);
-  const naturalRowEndColumn = 4 + labelWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
-  const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    heading,
-    totalRuns,
-    naturalRowEndColumn,
-  );
-
-  console.blank();
-  console.print(headingLine);
-  for (const row of rows) {
-    console.print(
-      `    ${row.label.padEnd(labelWidth)}${rowGap}${formatCount(row.runs).padStart(runsWidth)}`,
-    );
   }
 }
 
@@ -414,11 +345,4 @@ function printByDaySection(model: PopulatedStatsViewModel, console: Console): vo
     );
     console.print(`${ROW_INDENT}${label.padEnd(labelWidth)}${gap}${bars}`);
   }
-}
-
-function printTriggerLine(triggers: StatsTriggersViewModel, console: Console): void {
-  console.blank();
-  console.print(
-    `    ${triggers.hooksPercent}% ran from hooks  ·  ${triggers.manualPercent}% ran directly`,
-  );
 }

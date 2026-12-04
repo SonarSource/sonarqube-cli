@@ -111,10 +111,10 @@ describe('sonar stats', () => {
       expect(result.stdout).toMatch(/Secrets +1 scan +→ +1 unique secret detected/);
       expect(result.stdout).toMatch(/Vortex +no data in the last 30 days/);
       expect(result.stdout).toMatch(/Dependencies +no data in the last 30 days/);
-      expect(result.stdout).not.toContain('Analyses run by scanner');
+      expect(result.stdout).not.toContain('Runs by source');
 
       const full = await harness.run('stats --full');
-      expect(full.stdout).toContain('Analyses run by scanner');
+      expect(full.stdout).toContain('Runs by source');
     },
     { timeout: 30000 },
   );

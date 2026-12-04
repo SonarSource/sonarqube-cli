@@ -55,29 +55,6 @@ const MIN_HEADING_GAP_WIDTH = 2;
 
 export const BASE_COLUMN_GAP_WIDTH = 3;
 
-interface AlignedTotalsLayout {
-  headingLine: string;
-  rowGap: string;
-}
-
-export function computeAlignedTotalsLayout(
-  heading: string,
-  totalCount: number,
-  naturalRowEndColumn: number,
-): AlignedTotalsLayout {
-  const numberLabel = totalCount.toLocaleString('en-US');
-  const desiredRowEndColumn = Math.max(
-    naturalRowEndColumn,
-    heading.length + MIN_HEADING_GAP_WIDTH + numberLabel.length,
-  );
-  const headingGapWidth = desiredRowEndColumn - heading.length - numberLabel.length;
-  const rowGapWidth = BASE_COLUMN_GAP_WIDTH + (desiredRowEndColumn - naturalRowEndColumn);
-  return {
-    headingLine: `${bold(heading)}${' '.repeat(headingGapWidth)}${numberLabel} total`,
-    rowGap: ' '.repeat(rowGapWidth),
-  };
-}
-
 export interface BarListRow {
   label: string;
   count: number;
