@@ -18,13 +18,14 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-const REPORT_DIR = join(import.meta.dir, '..', '..', '..', '..', 'benchmarks', 'harbor', 'report');
+import { reduceTrial } from '../../../../benchmarks/harbor/report/reduce-trial.ts';
+
 const INIT_WITH_PLUGIN = { type: 'system', subtype: 'init', plugins: [{ name: 'sonarqube' }] };
 const INIT_WITHOUT_PLUGIN = { type: 'system', subtype: 'init', plugins: [] };
 
@@ -75,11 +76,11 @@ const CASES: TrialFixture[] = [
   },
 ];
 
-function writeTrial(jobDir: string, fixture: TrialFixture): void {
-  const agentDir = join(jobDir, 'trial__abc', 'agent');
+function writeTrial(trialDir: string, fixture: TrialFixture): void {
+  const agentDir = join(trialDir, 'agent');
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(
-    join(jobDir, 'trial__abc', 'result.json'),
+    join(trialDir, 'result.json'),
     JSON.stringify({
       task_name: 'org/task-a',
       agent_info: { name: 'claude-code', model_info: { name: 'model' } },
@@ -93,12 +94,7 @@ function writeTrial(jobDir: string, fixture: TrialFixture): void {
   if (fixture.init) writeFileSync(join(agentDir, 'claude-code.txt'), JSON.stringify(fixture.init));
 }
 
-function runScript(script: string, args: string[]): { stdout: string; exitCode: number } {
-  const result = Bun.spawnSync([process.execPath, join(REPORT_DIR, script), ...args]);
-  return { stdout: result.stdout.toString(), exitCode: result.exitCode };
-}
-
-describe('trial status in run-json.ts and summarize-job.ts', () => {
+describe('reduceTrial() status', () => {
   let workDir: string;
 
   beforeEach(() => {
@@ -111,32 +107,13 @@ describe('trial status in run-json.ts and summarize-job.ts', () => {
 
   for (const fixture of CASES) {
     it(fixture.name, () => {
-      const runDir = join(workDir, 'run');
-      const jobDir = join(runDir, 'job');
-      const outDir = join(workDir, 'out');
-      writeTrial(jobDir, fixture);
+      const trialDir = join(workDir, 'trial__abc');
+      writeTrial(trialDir, fixture);
 
-      const runJson = runScript('run-json.ts', [
-        '--cli-version',
-        '1.0.0',
-        '--run-id',
-        'test',
-        '--date',
-        '2026-12-04',
-        '--attempts',
-        '1',
-        '--out',
-        outDir,
-        runDir,
-      ]);
-      const summary = runScript('summarize-job.ts', [`label=${jobDir}`]);
+      const trial = reduceTrial(trialDir, 'linux');
 
-      expect(runJson.exitCode).toBe(0);
-      const run = JSON.parse(readFileSync(join(outDir, 'run.json'), 'utf8'));
-      expect(run.trials[0].status).toBe(fixture.status);
-      expect(summary.stdout).toContain(
-        fixture.status === 'PASS' ? '1 of 1 trial passed' : '0 of 1 trial passed',
-      );
+      expect(trial.summary.status).toBe(fixture.status);
+      expect(trial.detail.status).toBe(fixture.status);
     });
   }
 });
