@@ -678,6 +678,7 @@ describe('stats section order', () => {
     'Secrets blocked',
     'Rules you keep hitting',
     'By day',
+    'Since you installed',
     'Runs by source',
     'Analyses run by scanner',
     'Runs by command',
@@ -710,6 +711,7 @@ describe('stats section order', () => {
 
   const FULL_ONLY_MARKERS = [
     'By day',
+    'Since you installed',
     'Runs by source',
     'Analyses run by scanner',
     'Runs by command',
@@ -810,5 +812,105 @@ describe('stats By day chart', () => {
 
   it('is absent from the short view', () => {
     expect(printedLines(data).join('\n')).not.toContain('By day');
+  });
+});
+
+describe('stats Since you installed section', () => {
+  type AllTime = Pick<
+    StatsSummary['allTime'],
+    'secretsDetectedTotal' | 'vortexIssuesTotal' | 'dependencyRisksTotal'
+  >;
+
+  function printedLines(overrides: Partial<StatsSummary>, options?: StatsTextOptions): string[] {
+    const console = new FakeConsole();
+    const summary = { ...summaryWith([]), ...overrides };
+    renderTextSummary(buildPopulatedStatsViewModel(summary, ENTITLED), console, options);
+    return console.calls
+      .filter((call) => call.method === 'print')
+      .map((call) => Bun.stripANSI(String(call.args[0])));
+  }
+
+  function withAllTime(totals: AllTime, overrides: Partial<StatsSummary> = {}): StatsSummary {
+    const base = summaryWith([]);
+    return { ...base, allTime: { ...base.allTime, ...totals }, ...overrides };
+  }
+
+  function sectionLines(totals: AllTime, overrides: Partial<StatsSummary> = {}): string[] {
+    const lines = printedLines(withAllTime(totals, overrides), { full: true });
+    const start = lines.findIndex((line) => line.startsWith('Since you installed'));
+    return start === -1 ? [] : lines.slice(start, start + 2);
+  }
+
+  it('prints the first-run date and the three all-time totals', () => {
+    expect(
+      sectionLines(
+        { secretsDetectedTotal: 75, vortexIssuesTotal: 1057, dependencyRisksTotal: 33 },
+        { firstSeenMs: Date.UTC(2026, 5, 10) },
+      ),
+    ).toEqual([
+      'Since you installed · 2026-06-10',
+      '    75 secrets detected  ·  1,057 code issues  ·  33 dependency risks',
+    ]);
+  });
+
+  it('uses the singular unit for a total of one', () => {
+    expect(
+      sectionLines({ secretsDetectedTotal: 1, vortexIssuesTotal: 1, dependencyRisksTotal: 1 }).at(
+        -1,
+      ),
+    ).toBe('    1 secret detected  ·  1 code issue  ·  1 dependency risk');
+  });
+
+  it('prints zero totals when there is history but nothing was found', () => {
+    expect(
+      sectionLines({ secretsDetectedTotal: 0, vortexIssuesTotal: 0, dependencyRisksTotal: 0 }).at(
+        -1,
+      ),
+    ).toBe('    0 secrets detected  ·  0 code issues  ·  0 dependency risks');
+  });
+
+  it('separates thousands in totals of a million or more', () => {
+    expect(
+      sectionLines({
+        secretsDetectedTotal: 1_234_567,
+        vortexIssuesTotal: 12_000_000,
+        dependencyRisksTotal: 1000,
+      }).at(-1),
+    ).toBe('    1,234,567 secrets detected  ·  12,000,000 code issues  ·  1,000 dependency risks');
+  });
+
+  it('shows all-time totals, not the last 30 days', () => {
+    const lines = sectionLines(
+      { secretsDetectedTotal: 90, vortexIssuesTotal: 800, dependencyRisksTotal: 40 },
+      {
+        analyzers: [
+          { analyzer: 'sonar-secrets', runs: 2, findings: 3 },
+          { analyzer: 'sqaa', runs: 2, findings: 5 },
+          { analyzer: 'sca-scanner-cli', runs: 2, findings: 7 },
+        ],
+        dailySecretsDetected: [{ dayEpoch: 20_000, count: 3 }],
+        dailyVortexIssues: [{ dayEpoch: 20_000, count: 5 }],
+        dailyDependencyRisks: [{ dayEpoch: 20_000, count: 7 }],
+      },
+    );
+
+    expect(lines.at(-1)).toBe(
+      '    90 secrets detected  ·  800 code issues  ·  40 dependency risks',
+    );
+  });
+
+  it('is absent from the short view', () => {
+    const lines = printedLines(withAllTime({ ...summaryWith([]).allTime }), {});
+
+    expect(lines.join('\n')).not.toContain('Since you installed');
+  });
+
+  it('is skipped when no first run is recorded', () => {
+    expect(
+      sectionLines(
+        { secretsDetectedTotal: 5, vortexIssuesTotal: 5, dependencyRisksTotal: 5 },
+        { firstSeenMs: null },
+      ),
+    ).toEqual([]);
   });
 });

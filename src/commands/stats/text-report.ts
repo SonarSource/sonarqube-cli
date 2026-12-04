@@ -79,6 +79,7 @@ export function renderTextSummary(
   }
   if (full) {
     printByDaySection(viewModel, console);
+    printSinceInstalledSection(viewModel, console);
   }
   if (full && agents) {
     printRunsBySourceSection(agents, console);
@@ -372,6 +373,30 @@ const BY_DAY_ROWS: readonly { metric: StatsMetric; label: string }[] = [
   { metric: 'vortex-issues-found', label: 'Vortex issues found' },
   { metric: 'dependency-risks', label: 'dependency risks' },
 ];
+
+const SINCE_INSTALLED_TOTALS: readonly { metric: StatsMetric; unit: Plural }[] = [
+  { metric: 'secrets-detected', unit: ['secret detected', 'secrets detected'] },
+  { metric: 'vortex-issues-found', unit: ['code issue', 'code issues'] },
+  { metric: 'dependency-risks', unit: ['dependency risk', 'dependency risks'] },
+];
+
+const ISO_DATE_LENGTH = 'YYYY-MM-DD'.length;
+
+// Daily buckets are UTC, so the first-run date is too.
+function printSinceInstalledSection(model: PopulatedStatsViewModel, console: Console): void {
+  if (model.firstSeenMs === null) return;
+  const firstSeenDate = new Date(model.firstSeenMs).toISOString().slice(0, ISO_DATE_LENGTH);
+  const totals = SINCE_INSTALLED_TOTALS.map(({ metric, unit }) => {
+    const count = model.metrics.find((row) => row.metric === metric)?.allTimeValue ?? 0;
+    return `${formatCount(count)} ${pluralize(count, unit)}`;
+  });
+
+  const note = dim(` · ${firstSeenDate}`);
+
+  console.blank();
+  console.print(`${bold('Since you installed')}${note}`);
+  console.print(`${ROW_INDENT}${totals.join('  ·  ')}`);
+}
 
 function printByDaySection(model: PopulatedStatsViewModel, console: Console): void {
   const { days } = model.window;
