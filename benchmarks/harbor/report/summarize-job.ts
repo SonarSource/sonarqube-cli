@@ -1,30 +1,10 @@
-import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lastSegment, readJson } from './read-json.ts';
-import { trialPlugin } from './agent-plugin.ts';
 import { readTaskDescriptions } from './task-descriptions.ts';
+import { readReducedTrials, type ReducedTrial, type Status } from './trial-data.ts';
 
 const TASKS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'tasks');
 const QUESTIONS = new Map(readTaskDescriptions(TASKS_DIR).map((task) => [task.id, task.question]));
-
-interface TrialResult {
-  task_name: string;
-  agent_info: { name?: string; model_info?: { name?: string } } | null;
-  exception_info: { exception_type?: string } | null;
-  verifier_result: { rewards?: { reward?: number } } | null;
-  agent_execution: { started_at: string | null; finished_at: string | null } | null;
-}
-
-interface FinalMetrics {
-  total_prompt_tokens?: number;
-  total_completion_tokens?: number;
-  total_cached_tokens?: number;
-  total_cost_usd?: number;
-  total_steps?: number;
-}
-
-type Status = 'PASS' | 'FAIL' | 'ERROR';
 
 interface Row {
   label: string;
@@ -42,95 +22,22 @@ interface Row {
   costUsd: number | null;
 }
 
-function secondsBetween(
-  start: string | null | undefined,
-  end: string | null | undefined,
-): number | null {
-  if (!start || !end) return null;
-  return (Date.parse(end) - Date.parse(start)) / 1000;
-}
-
-function statusOf(trial: TrialResult): Status {
-  const reward = trial.verifier_result?.rewards?.reward;
-  if (trial.exception_info || reward === undefined) return 'ERROR';
-  return reward >= 1 ? 'PASS' : 'FAIL';
-}
-
-function errorRow(
-  label: string,
-  task: string,
-  agent: string | null,
-  model: string | null,
-  plugin: string | null = null,
-): Row {
+function rowOf({ summary, metrics }: ReducedTrial): Row {
   return {
-    label,
-    task,
-    agent,
-    model,
-    plugin,
-    pluginLoaded: true,
-    status: 'ERROR',
-    agentSeconds: null,
-    steps: null,
-    promptTokens: null,
-    completionTokens: null,
-    cachedTokens: null,
-    costUsd: null,
+    label: summary.os,
+    task: summary.task,
+    agent: summary.agent,
+    model: summary.model,
+    plugin: summary.plugin,
+    pluginLoaded: metrics.pluginLoaded,
+    status: summary.status,
+    agentSeconds: summary.agentSeconds,
+    steps: summary.stepCount,
+    promptTokens: metrics.promptTokens,
+    completionTokens: metrics.completionTokens,
+    cachedTokens: metrics.cachedTokens,
+    costUsd: metrics.costUsd,
   };
-}
-
-function crashedTrialRow(label: string, trialDir: string, trialName: string): Row {
-  const config = readJson<{ agent?: { name?: string | null; model_name?: string | null } }>(
-    join(trialDir, 'config.json'),
-  );
-  const modelName = config?.agent?.model_name;
-  const suffixStart = trialName.lastIndexOf('__');
-  const agent = config?.agent?.name ?? null;
-  return errorRow(
-    label,
-    suffixStart > 0 ? trialName.slice(0, suffixStart) : trialName,
-    agent,
-    modelName ? lastSegment(modelName) : null,
-    trialPlugin(trialDir, agent).plugin,
-  );
-}
-
-function rowFor(label: string, trialDir: string, trialName: string): Row {
-  const trial = readJson<TrialResult>(join(trialDir, 'result.json'));
-  if (!trial?.task_name) return crashedTrialRow(label, trialDir, trialName);
-  const trajectory = readJson<{ final_metrics?: FinalMetrics }>(
-    join(trialDir, 'agent', 'trajectory.json'),
-  );
-  const metrics = trajectory?.final_metrics;
-  const agent = trial.agent_info?.name ?? null;
-  const { plugin, loaded } = trialPlugin(trialDir, agent);
-  return {
-    label,
-    task: lastSegment(trial.task_name),
-    agent,
-    model: trial.agent_info?.model_info?.name ?? null,
-    plugin,
-    pluginLoaded: loaded,
-    // A trial that was meant to run with the plugin but did not load it measures nothing.
-    status: loaded ? statusOf(trial) : 'ERROR',
-    agentSeconds: secondsBetween(
-      trial.agent_execution?.started_at,
-      trial.agent_execution?.finished_at,
-    ),
-    steps: metrics?.total_steps ?? null,
-    promptTokens: metrics?.total_prompt_tokens ?? null,
-    completionTokens: metrics?.total_completion_tokens ?? null,
-    cachedTokens: metrics?.total_cached_tokens ?? null,
-    costUsd: metrics?.total_cost_usd ?? null,
-  };
-}
-
-function rowsFor(label: string, jobDir: string): Row[] {
-  const rows = readdirSync(jobDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => rowFor(label, join(jobDir, entry.name), entry.name));
-  return rows.length > 0 ? rows : [errorRow(label, 'no trials', null, null)];
 }
 
 const PASSED_ICON = '✅';
@@ -346,12 +253,9 @@ function renderReport(rows: Row[]): string {
 }
 
 function main(): void {
-  const targets = process.argv.slice(2).map((arg) => {
-    const separator = arg.indexOf('=');
-    if (separator <= 0) throw new Error(`Expected <label>=<jobDir>, got '${arg}'`);
-    return { label: arg.slice(0, separator), jobDir: arg.slice(separator + 1) };
-  });
-  const rows = targets.flatMap(({ label, jobDir }) => rowsFor(label, jobDir));
+  const [reducedDir, ...extra] = process.argv.slice(2);
+  if (!reducedDir || extra.length > 0) throw new Error('Usage: summarize-job.ts <reducedDir>');
+  const rows = readReducedTrials(reducedDir).map(rowOf);
   process.stdout.write(renderReport(rows));
   if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) process.exitCode = 1;
 }

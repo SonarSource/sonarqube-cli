@@ -1,9 +1,10 @@
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { renderHomePage } from './home-page.ts';
 import { readJson } from './read-json.ts';
+import { redact } from './redact.ts';
 import { readTaskDescriptions, type TaskDescription } from './task-descriptions.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -16,15 +17,6 @@ const NOT_CHECKS = new Set(['trajectory_present', 'trajectory_ok']);
 const SCHEMA_VERSION = 2;
 const MAX_RECENT_RUNS = 12;
 const SAFE_ID = /^[\w.-]+$/;
-const REDACTED = '[redacted]';
-const SECRET_PATTERNS = [
-  /gh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /sq[apu]_[0-9a-f]{40}\b/g,
-  /AKIA[0-9A-Z]{16}\b/g,
-  /sk-ant-[A-Za-z0-9_-]{10,}/g,
-  /sk_live_[A-Za-z0-9]{10,}/g,
-];
-
 interface RunFile {
   schemaVersion: number;
   run: {
@@ -127,24 +119,6 @@ function renderPage(outDir: string, index: Index): string {
   });
 }
 
-function redact(value: unknown): unknown {
-  if (typeof value === 'string')
-    return SECRET_PATTERNS.reduce((result, pattern) => result.replace(pattern, REDACTED), value);
-  if (Array.isArray(value)) return value.map(redact);
-  if (value !== null && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redact(item)]));
-  return value;
-}
-
-function redactTrials(trialsDir: string): void {
-  for (const name of readdirSync(trialsDir)) {
-    const path = join(trialsDir, name);
-    const trial = readJson<unknown>(path);
-    if (trial === null) throw new Error(`Missing trial file '${path}'`);
-    writeFileSync(path, JSON.stringify(redact(trial)));
-  }
-}
-
 function checkDescriptions(outDir: string, runId: string, tasks: TaskDescription[]): void {
   const described = new Map(tasks.map((task) => [task.id, task.checks.map((check) => check.key)]));
   const runDir = join(outDir, 'runs', runId);
@@ -194,7 +168,6 @@ function build(publishedDir: string, newRunDir: string, outDir: string): void {
       mkdirSync(target);
       cpSync(join(newRunDir, 'run.json'), join(target, 'run.json'));
       cpSync(join(newRunDir, 'trials'), join(target, 'trials'), { recursive: true });
-      redactTrials(join(target, 'trials'));
       checkDescriptions(outDir, runId, tasks);
     } else {
       cpSync(join(publishedDir, 'runs', id), target, { recursive: true });
