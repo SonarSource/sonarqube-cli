@@ -44,6 +44,7 @@ import {
   type StatsAnalyzersViewModel,
   type StatsCallerCommandsViewModel,
   type StatsMetric,
+  type StatsMetricRow,
   type StatsStoppedViewModel,
   type StatsTriggersViewModel,
   type StatsViewModel,
@@ -382,37 +383,48 @@ const SINCE_INSTALLED_TOTALS: readonly { metric: StatsMetric; unit: Plural }[] =
 
 const ISO_DATE_LENGTH = 'YYYY-MM-DD'.length;
 
+function metricRow(
+  model: PopulatedStatsViewModel,
+  metric: StatsMetric,
+): StatsMetricRow | undefined {
+  return model.metrics.find((row) => row.metric === metric);
+}
+
 // Daily buckets are UTC, so the first-run date is too.
 function printSinceInstalledSection(model: PopulatedStatsViewModel, console: Console): void {
   if (model.firstSeenMs === null) return;
+  const totals = SINCE_INSTALLED_TOTALS.map(({ metric, unit }) => ({
+    count: metricRow(model, metric)?.allTimeValue ?? 0,
+    unit,
+  }));
+  // Zero totals would only restate that nothing was found.
+  if (totals.every(({ count }) => count === 0)) return;
   const firstSeenDate = new Date(model.firstSeenMs).toISOString().slice(0, ISO_DATE_LENGTH);
-  const totals = SINCE_INSTALLED_TOTALS.map(({ metric, unit }) => {
-    const count = model.metrics.find((row) => row.metric === metric)?.allTimeValue ?? 0;
-    return `${formatCount(count)} ${pluralize(count, unit)}`;
-  });
-
   const note = dim(` · ${firstSeenDate}`);
+  const line = totals
+    .map(({ count, unit }) => `${formatCount(count)} ${pluralize(count, unit)}`)
+    .join('  ·  ');
 
   console.blank();
   console.print(`${bold('Since you installed')}${note}`);
-  console.print(`${ROW_INDENT}${totals.join('  ·  ')}`);
+  console.print(`${ROW_INDENT}${line}`);
 }
 
 function printByDaySection(model: PopulatedStatsViewModel, console: Console): void {
   const { days } = model.window;
-  const [labelWidth] = columnFormatting([BY_DAY_ROWS.map((row) => row.label)]);
+  const rows = BY_DAY_ROWS.map(({ metric, label }) => ({
+    label,
+    values: (metricRow(model, metric)?.daily ?? []).map((day) => day.value),
+  }));
+  if (rows.every((row) => row.values.every((value) => value === 0))) return;
+  const [labelWidth] = columnFormatting([rows.map((row) => row.label)]);
   const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
 
   console.blank();
   const note = dim(` · last ${days} days, one bar per day`);
   console.print(`${bold('By day')}${note}`);
-  for (const { metric, label } of BY_DAY_ROWS) {
-    const daily = model.metrics.find((row) => row.metric === metric)?.daily ?? [];
-    const bars = sparkline(
-      daily.map((day) => day.value),
-      days,
-    );
-    console.print(`${ROW_INDENT}${label.padEnd(labelWidth)}${gap}${bars}`);
+  for (const { label, values } of rows) {
+    console.print(`${ROW_INDENT}${label.padEnd(labelWidth)}${gap}${sparkline(values, days)}`);
   }
 }
 

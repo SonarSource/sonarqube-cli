@@ -272,6 +272,85 @@ describe('stats summary box', () => {
   });
 });
 
+describe('stats summary box in the full view', () => {
+  function boxOf(summary: StatsSummary, entitlement: StatsEntitlement, full: boolean): string[] {
+    const console = new FakeConsole();
+    renderTextSummary(buildPopulatedStatsViewModel(summary, entitlement), console, { full });
+    const note = console.calls.find((call) => call.method === 'note');
+    return (note?.args[0] as string[]).map((line) => Bun.stripANSI(line));
+  }
+
+  const NO_RUN_FINDINGS: StatsAnalyzerTotal[] = [
+    { analyzer: 'sonar-secrets', runs: 3, findings: 0 },
+    { analyzer: 'sqaa', runs: 2, findings: 0 },
+  ];
+
+  it.each<{
+    name: string;
+    analyzers: StatsAnalyzerTotal[];
+    entitlement: StatsEntitlement;
+    shown: string[];
+  }>([
+    {
+      name: 'a window without runs',
+      analyzers: [],
+      entitlement: ENTITLED,
+      shown: ['no data in the last 30 days'],
+    },
+    {
+      name: 'runs that found nothing',
+      analyzers: NO_RUN_FINDINGS,
+      entitlement: ENTITLED,
+      shown: ['0 unique secrets detected', '0 issues found'],
+    },
+    {
+      name: 'Vortex not entitled',
+      analyzers: NO_RUN_FINDINGS,
+      entitlement: { vortex: 'not_entitled', sca: 'enabled' },
+      shown: ['not available on this plan'],
+    },
+    {
+      name: 'dependency scanning not enabled',
+      analyzers: NO_RUN_FINDINGS,
+      entitlement: { vortex: 'enabled', sca: 'not_enabled' },
+      shown: ['not enabled for this organization'],
+    },
+    {
+      name: 'both unavailable',
+      analyzers: NO_RUN_FINDINGS,
+      entitlement: { vortex: 'not_entitled', sca: 'not_enabled' },
+      shown: ['not available on this plan', 'not enabled for this organization'],
+    },
+  ])('matches the short view for $name', ({ analyzers, entitlement, shown }) => {
+    const summary = summaryWith(analyzers);
+    const full = boxOf(summary, entitlement, true);
+
+    expect(full).toEqual(boxOf(summary, entitlement, false));
+    for (const text of shown) {
+      expect(full.join('\n')).toContain(text);
+    }
+  });
+
+  it('prints none of the empty full-only sections when runs found nothing', () => {
+    const console = new FakeConsole();
+    const model = buildPopulatedStatsViewModel(summaryWith(NO_RUN_FINDINGS), ENTITLED);
+    renderTextSummary(model, console, { full: true });
+    const text = console.calls.map((call) => Bun.stripANSI(JSON.stringify(call.args))).join('\n');
+
+    for (const heading of ['By day', 'Since you installed', 'Runs by source']) {
+      expect(text).not.toContain(heading);
+    }
+  });
+
+  it('shows the unavailable placeholders and the Vortex link when both are unavailable', () => {
+    const lines = boxOf(summaryWith([]), { vortex: 'not_entitled', sca: 'not_enabled' }, true);
+
+    expect(lines).toContain('Vortex         not available on this plan');
+    expect(lines).toContain('Dependencies   not enabled for this organization');
+    expect(lines.at(-1)).toContain(VORTEX_PRODUCT_URL);
+  });
+});
+
 describe('stats secrets blocked section', () => {
   function stoppedLines(stopped: StatsSummary['stopped']): string[] {
     const console = new FakeConsole();
@@ -689,6 +768,8 @@ describe('stats section order', () => {
   function sectionOrder(full: boolean): string[] {
     const summary: StatsSummary = {
       ...summaryWith([{ analyzer: 'sqaa', runs: 20, findings: 12 }]),
+      allTime: { ...summaryWith([]).allTime, vortexIssuesTotal: 12 },
+      dailyVortexIssues: [{ dayEpoch: 20_000, count: 12 }],
       stopped: [{ point: 'commit', count: 2 }],
       topRules: [{ ruleKey: 'js:S1', count: 12, message: 'Remove this unused import' }],
       agentBreakdown: [{ agent: 'claude', runs: 20, findings: 12 }],
@@ -787,17 +868,41 @@ describe('stats By day chart', () => {
     expect(rows[1]).toBe(`    secrets detected      ${'▁'.repeat(28)}▄▇`);
   });
 
-  it('renders 30 empty bars when the ledger has no daily entries', () => {
+  it('keeps a row without activity as a flat baseline while another row has some', () => {
     const rows = chartLines(
-      { dailySecretsDetected: [], dailyVortexIssues: [], dailyDependencyRisks: [] },
+      {
+        dailySecretsDetected: dailyOf([2]),
+        dailyVortexIssues: [],
+        dailyDependencyRisks: dailyOf([0, 0]),
+      },
       { full: true },
     );
 
     expect(rows.slice(1).map((row) => row.slice(-WINDOW_DAYS))).toEqual([
-      '▁'.repeat(30),
+      `${'▁'.repeat(29)}▇`,
       '▁'.repeat(30),
       '▁'.repeat(30),
     ]);
+  });
+
+  it.each<{ name: string; empty: Partial<StatsSummary> }>([
+    {
+      name: 'no daily entries',
+      empty: { dailySecretsDetected: [], dailyVortexIssues: [], dailyDependencyRisks: [] },
+    },
+    {
+      name: 'only zero-valued daily entries',
+      empty: {
+        dailySecretsDetected: dailyOf(sca),
+        dailyVortexIssues: dailyOf(sca),
+        dailyDependencyRisks: dailyOf(sca),
+      },
+    },
+  ])('is not printed in the full view when all three rows have $name', ({ empty }) => {
+    const text = printedLines(empty, { full: true }).join('\n');
+
+    expect(text).not.toContain('By day');
+    expect(text).not.toContain('secrets detected');
   });
 
   it('scales each row to its own maximum', () => {
@@ -861,12 +966,30 @@ describe('stats Since you installed section', () => {
     ).toBe('    1 secret detected  ·  1 code issue  ·  1 dependency risk');
   });
 
-  it('prints zero totals when there is history but nothing was found', () => {
+  it('is not printed when all three totals are zero', () => {
     expect(
-      sectionLines({ secretsDetectedTotal: 0, vortexIssuesTotal: 0, dependencyRisksTotal: 0 }).at(
-        -1,
-      ),
-    ).toBe('    0 secrets detected  ·  0 code issues  ·  0 dependency risks');
+      sectionLines({ secretsDetectedTotal: 0, vortexIssuesTotal: 0, dependencyRisksTotal: 0 }),
+    ).toEqual([]);
+  });
+
+  it.each<{ name: string; totals: AllTime }>([
+    {
+      name: 'secrets',
+      totals: { secretsDetectedTotal: 1, vortexIssuesTotal: 0, dependencyRisksTotal: 0 },
+    },
+    {
+      name: 'code issues',
+      totals: { secretsDetectedTotal: 0, vortexIssuesTotal: 1, dependencyRisksTotal: 0 },
+    },
+    {
+      name: 'dependency risks',
+      totals: { secretsDetectedTotal: 0, vortexIssuesTotal: 0, dependencyRisksTotal: 1 },
+    },
+  ])('is printed, with the zero totals kept, when only $name are non-zero', ({ totals }) => {
+    const lines = sectionLines(totals);
+
+    expect(lines[0]).toStartWith('Since you installed');
+    expect(lines).toHaveLength(2);
   });
 
   it('separates thousands in totals of a million or more', () => {

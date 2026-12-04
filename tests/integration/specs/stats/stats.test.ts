@@ -492,6 +492,26 @@ describe('sonar stats', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'leaves out By day and Since you installed in --full when the only run found nothing',
+    async () => {
+      harness.state().withSecretsBinaryInstalled();
+      harness.withAuth(FAKE_SERVER, VALID_TOKEN);
+      harness.cwd.writeFile('clean.js', 'const answer = 42;\n');
+      const scan = await harness.run('analyze secrets clean.js');
+      expect(scan.exitCode).toBe(0);
+
+      const full = await harness.run('stats --full');
+
+      expect(full.exitCode).toBe(0);
+      expect(full.stdout).toMatch(/Secrets +1 scan +→ +0 unique secrets detected/);
+      expect(full.stdout).toContain('Analyses run by scanner');
+      expect(full.stdout).not.toContain('By day');
+      expect(full.stdout).not.toContain('Since you installed');
+    },
+    { timeout: 30000 },
+  );
+
   it('omits --since from help', async () => {
     const result = await harness.run('stats --help');
 
