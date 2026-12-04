@@ -21,7 +21,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import type { PopulatedStatsViewModel, StatsMetricRow } from '@/commands/stats/view-model.ts';
-import { ALPHA_ENV_VAR } from '@/core/commands/stage.ts';
 import { ENV_DO_NOT_TRACK } from '@/core/config-constants.ts';
 
 import { backdateStatsEvents, insertAnalyzerStatsEvent } from '../../../_common/stats-helpers';
@@ -64,7 +63,6 @@ describe('sonar stats', () => {
 
   beforeEach(async () => {
     harness = await TestHarness.create();
-    harness.withExtraEnv({ [ALPHA_ENV_VAR]: 'true' });
   });
 
   afterEach(async () => {
@@ -337,10 +335,12 @@ describe('sonar stats', () => {
     { timeout: 15000 },
   );
 
-  it('lists --full in help', async () => {
+  it('lists --json and --full in help as a Beta command without the Alpha switch', async () => {
     const result = await harness.run('stats --help');
 
     expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('[BETA]');
+    expect(result.stdout).toContain('--json');
     expect(result.stdout).toContain('--full');
   });
 

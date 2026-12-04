@@ -53,7 +53,7 @@ const ROOT_COMMAND_ORDER: Record<CommandCategory, readonly string[]> = {
   verify: ['analyze', 'quality-gate', 'list', 'api', 'allowlist'],
   data: ['badge'],
   solve: ['remediate'],
-  cli: ['config', 'system', 'update'],
+  cli: ['config', 'system', 'update', 'stats'],
 };
 
 interface HelpMenuEntry {

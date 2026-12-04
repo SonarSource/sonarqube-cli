@@ -80,6 +80,7 @@ function getExpectedRootHelp(): string {
     '    config (get|list|set|unset)  Configure CLI settings',
     '    system (status|reset)        Inspect or reset the CLI',
     '    update [status]              Update CLI to latest version',
+    '    stats                        [BETA] Show what the CLI caught for you',
     '',
     '  OPTIONS',
     '    -h, --help                   Display help',
