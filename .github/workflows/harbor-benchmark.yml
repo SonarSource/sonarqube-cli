@@ -22,6 +22,14 @@ on:
         description: "Task: onboard-new-project--onboard"
         type: boolean
         default: true
+      task_onboard_existing_project_onboard:
+        description: "Task: onboard-existing-project--onboard"
+        type: boolean
+        default: true
+      task_onboard_monorepo_onboard:
+        description: "Task: onboard-monorepo--onboard"
+        type: boolean
+        default: true
       task_broken_connection_invalid_token:
         description: "Task: broken-connection--invalid-token"
         type: boolean
@@ -177,7 +185,7 @@ jobs:
           AGENT_PLUGIN: ${{ matrix.plugin }}
           HB_SONAR_ADMIN_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).HB_SONAR_ADMIN_TOKEN }}
           CLI_BINARY: ${{ inputs.cli_ref != '' && format('{0}/cli-under-test/sonarqube-cli', runner.temp) || '' }}
-          HB_SONAR_PROJECT: SonarSource_sonarqube-cli
+          HB_SONAR_PROJECT: ${{ fromJSON('{"onboard-existing-project--onboard":"SonarQubeIDE-IT-Tests_harbor-existing-project","onboard-monorepo--onboard":"SonarQubeIDE-IT-Tests_harbor-monorepo-api,SonarQubeIDE-IT-Tests_harbor-monorepo-web,SonarQubeIDE-IT-Tests_harbor-monorepo-worker"}')[matrix.task] || 'SonarSource_sonarqube-cli' }}
           SONAR_RUN_TOKEN_ID_FILE: ${{ runner.temp }}/sonar-run-token-id
           HB_SONAR_ORG: ${{ fromJSON(steps.secrets.outputs.vault).HB_SQC_ORGANIZATION }}
           HB_SONAR_SERVER: ${{ fromJSON(steps.secrets.outputs.vault).HB_SQC_URL }}
