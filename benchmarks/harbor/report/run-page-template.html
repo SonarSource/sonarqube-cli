@@ -1,294 +1,449 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="lavender">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Harbor benchmark - run</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Run · Agent benchmark</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23eb6834'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%232a78d6'/%3E%3C/svg%3E">
 <style>
-:root{color-scheme:light;--page:#fafaf8;--ink:#111;--ink-2:#6b6a66;--line:#e6e5e0;--wash:rgba(11,11,11,.05);--track:rgba(11,11,11,.10);--blue:#2a78d6;--fail:#d9692f;--select-wash:#dbe8f8;--band:rgba(42,120,214,.10);--head:#f1f1ee}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f0f0f;--ink:#f0efec;--ink-2:#9a9992;--line:#2a2a28;--wash:rgba(255,255,255,.06);--track:rgba(255,255,255,.13);--blue:#3987e5;--fail:#f2884f;--select-wash:#1d3556;--band:rgba(57,135,229,.16);--head:#1b1b1a}}
-*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
-.top{display:flex;gap:28px;align-items:baseline;padding:18px 40px;border-bottom:1px solid var(--line)}.top b{font-size:16px}.top a{color:var(--ink-2);text-decoration:none}
-.layout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 58px)}
-aside{border-right:1px solid var(--line);padding:28px 18px;align-self:start}
-aside h2{margin:0 0 10px 6px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
-.opt{display:grid;grid-template-columns:36px 1fr;align-items:center;gap:12px;width:100%;margin-bottom:6px;padding:9px 12px 9px 9px;border:1px solid transparent;border-radius:6px;background:none;color:var(--ink);font:inherit;font-weight:600;text-align:left;cursor:pointer;transition:background .15s,transform .1s}
-.opt .ico{width:36px;height:36px;border-radius:6px;display:grid;place-items:center;background:var(--wash);color:var(--ink-2)}
-.opt .ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.opt:hover{background:var(--wash)}.opt:active{transform:scale(.98)}.opt.on{background:var(--select-wash);border-color:var(--blue)}.opt.on .ico{background:var(--blue);color:#fff}
-.content{padding:28px 36px 56px;min-width:0}
-h1{margin:0 0 2px;font-size:24px;font-weight:600;letter-spacing:-.02em}.sub{color:var(--ink-2);font-size:14px}
-.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0}
-.tab{border:1px solid var(--line);background:none;padding:9px 14px;font:inherit;color:var(--ink);cursor:pointer;text-align:left;border-radius:4px;transition:background .15s,transform .1s}
-.tab small{display:block;color:var(--ink-2);font-size:12px}.tab b{font-weight:600}
-.tab:hover{background:var(--wash)}.tab:active{transform:scale(.98)}.tab.on{border-color:var(--blue);background:var(--select-wash)}
-.back{color:var(--ink-2);text-decoration:none;font-size:14px}.empty{margin:40px 0;color:var(--ink-2)}
-svg{display:block;width:100%;overflow:visible;user-select:none}svg text{fill:var(--ink-2);font:12px system-ui,sans-serif}
-svg text.col{fill:var(--ink);font-size:14px;font-weight:600}svg text.big{fill:var(--ink);font-size:13px}
-.whisk{stroke:var(--ink-2);stroke-width:1.5}.edge{stroke-width:2.5}.med{stroke:var(--ink);stroke-width:2;stroke-dasharray:5 4}
-.dot{fill:var(--blue);fill-opacity:.6;stroke:var(--page);stroke-width:1.5;cursor:pointer;transition:fill-opacity .12s}.dot.bad{fill:var(--fail);fill-opacity:.85}.dot:hover,.dot.hl{fill-opacity:1;stroke:var(--ink)}
-.box:hover .fill{fill-opacity:.3}
-.refline{stroke:var(--ink-2);stroke-width:1.2;stroke-dasharray:3 4;opacity:.7}
-.animate .dot{animation:pop .35s ease-out both;animation-delay:calc(var(--i)*25ms);transform-box:fill-box;transform-origin:center}@keyframes pop{from{transform:scale(.3);opacity:0}}
-details.trials{margin-top:30px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;font-weight:600;font-size:15px;list-style:none}summary::before{content:"▸ ";color:var(--ink-2)}details[open] summary::before{content:"▾ "}
-.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:12px 0;color:var(--ink-2);font-size:13px}
-.seg{display:inline-flex;padding:3px;border-radius:999px;background:var(--wash)}.seg button{border:0;background:none;padding:5px 13px;border-radius:999px;font:inherit;color:var(--ink-2);cursor:pointer}.seg button.on{background:var(--page);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
-.chip{border:1px solid var(--line);background:none;border-radius:999px;padding:5px 13px;font:inherit;color:var(--ink-2);cursor:pointer}.chip.on{border-color:var(--blue);background:var(--select-wash);color:var(--ink)}
-.trow{display:grid;grid-template-columns:60px 112px minmax(0,1fr) 80px;align-items:center;gap:14px;padding:8px 10px;color:inherit;text-decoration:none;font-variant-numeric:tabular-nums}.trow:hover,.trow.hl{background:var(--wash)}
-.trow .num{font-weight:600}.st{display:inline-flex;align-items:center;gap:7px;font-size:13px}.st::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--blue)}.st.bad::before{background:var(--fail)}
-.track{display:block;height:10px;border-radius:5px;background:var(--track);overflow:hidden}.track i{display:block;height:100%;background:var(--blue)}.track i.bad{background:var(--fail)}.trow .v{text-align:right}
-.tip{position:fixed;z-index:10;pointer-events:none;max-width:280px;padding:8px 12px;border-radius:8px;background:var(--ink);color:var(--page);font-size:13px;white-space:pre-line;opacity:0;transition:opacity .1s}.tip.on{opacity:1}
-@media(max-width:900px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}.content{padding:20px 16px}.trow{grid-template-columns:52px 96px 1fr 64px}}
+:root {
+  color-scheme: light;
+  --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961;
+  --line: rgba(22, 24, 29, 0.13); --line-2: rgba(22, 24, 29, 0.24);
+  --ref: #eb6834; --run: #2a78d6; --pass: #12806f; --fail: #c8382f; --warn: #b26b00;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --wrap: 1180px; --pad: clamp(16px, 4vw, 48px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e;
+    --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24);
+    --ref: #f08050; --run: #4f97ec; --pass: #3cc2b1; --fail: #f07a70; --warn: #f0b04a;
+  }
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e;
+    --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24);
+    --ref: #f08050; --run: #4f97ec; --pass: #3cc2b1; --fail: #f07a70; --warn: #f0b04a;
+  }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 80px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+.mono, code { font-family: var(--mono); font-size: 0.92em; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 50; background: var(--card); padding: 8px 12px; }
+
+.mast { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px var(--pad); background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.mast-title { display: flex; align-items: baseline; gap: 10px; text-decoration: none; min-width: 0; }
+.mast-name { font: 600 17px/1.2 var(--serif); white-space: nowrap; }
+.mast-kicker { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.mast-nav { display: flex; gap: 4px; }
+.mast-nav a { padding: 6px 12px; border-radius: 999px; text-decoration: none; font-weight: 500; color: var(--ink-2); }
+.mast-nav a:hover { background: var(--paper-2); }
+
+main { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--pad) 72px; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 28px 0 0; padding: 0; list-style: none; font: 12.5px/1.4 var(--mono); color: var(--muted); }
+.crumbs li + li::before { content: "›"; margin-right: 8px; color: var(--line-2); }
+.crumbs a { text-decoration: none; } .crumbs a:hover { text-decoration: underline; }
+.kicker { margin: 18px 0 8px; font: 12px/1.3 var(--mono); color: var(--muted); }
+h1 { margin: 0; max-width: 26ch; font: 400 clamp(32px, 4.4vw, 54px)/1.05 var(--serif); letter-spacing: -0.025em; }
+h1 .n-run { color: var(--run); } h1 .n-ref { color: var(--ref); }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 18px 0 0; color: var(--ink-2); }
+.tag { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+.tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.tag.good { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
+.tag.bad { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
+.tag.plain { color: var(--ink-2); background: var(--paper-2); }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; font-size: 13.5px; color: var(--muted); }
+
+.bar { position: sticky; top: 57px; z-index: 10; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px;
+  margin: 32px calc(var(--pad) * -1) 0; padding: 12px var(--pad); background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips-label { font: 12px var(--mono); color: var(--muted); margin-right: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; font: 500 13.5px var(--sans); color: var(--ink); cursor: pointer; text-decoration: none; }
+.chip:hover { background: var(--card); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); align-items: center; }
+.legend svg { vertical-align: -2px; }
+
+.task { padding-top: 40px; }
+.task-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px; align-items: end; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+.task-head h2 { margin: 0; font: 400 28px/1.15 var(--serif); letter-spacing: -0.02em; }
+.task-head h2 a { text-decoration: none; } .task-head h2 a:hover { text-decoration: underline; }
+.task-head .id { font: 12px var(--mono); color: var(--muted); }
+.score { display: flex; gap: 18px; align-items: baseline; text-align: right; }
+.score div b { display: block; font: 400 28px/1 var(--serif); letter-spacing: -0.02em; }
+.score div span { font: 12px var(--mono); color: var(--muted); }
+.score .r b { color: var(--ref); } .score .u b { color: var(--run); }
+.score .d { font: 600 14px var(--sans); align-self: center; }
+.d.worse { color: var(--fail); } .d.better { color: var(--pass); } .d.same { color: var(--muted); }
+.chart { margin-top: 14px; background: var(--card); border-radius: 14px; box-shadow: 0 0 0 1px var(--line); padding: 10px 16px 6px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .gl { stroke: var(--line); } .chart .base { stroke: var(--line-2); }
+.chart .ax { font: 11px var(--mono); fill: var(--muted); }
+.chart .lane { font: 600 12.5px var(--sans); fill: var(--ink-2); }
+.chart .lane-n { font: 11px var(--mono); fill: var(--muted); }
+.chart .med { stroke-width: 2; stroke-dasharray: 3 3; }
+.chart .med.u { stroke: var(--run); } .chart .med.r { stroke: var(--ref); }
+.chart .medl { font: 11px var(--mono); }
+.chart .medl.u { fill: var(--run); } .chart .medl.r { fill: var(--ref); }
+.chart a { cursor: pointer; outline: none; }
+.chart .pt { fill-opacity: 0.72; stroke: var(--card); stroke-width: 1; }
+.chart .pt.u { fill: var(--run); } .chart .pt.r { fill: var(--ref); }
+.chart .x { stroke-width: 2.6; stroke-linecap: round; }
+.chart .x.u { stroke: var(--run); } .chart .x.r { stroke: var(--ref); }
+.chart .ring { fill: none; stroke: transparent; stroke-width: 2; }
+.chart a:hover .ring, .chart a:focus-visible .ring { stroke: var(--ink); }
+.nomeasure { margin: 8px 0 4px; font-size: 13.5px; color: var(--muted); }
+.notes { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; font-size: 13.5px; color: var(--ink-2); }
+.errs { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.errs a { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px 2px 4px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); text-decoration: none; font-size: 13px; background: var(--card); }
+.st { font: 600 11px/1.6 var(--mono); padding: 0 6px; border-radius: 4px; }
+.st.PASS { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
+.st.FAIL { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
+.st.ERROR { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+
+.trials { margin-top: 12px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+caption { text-align: left; font: 12px var(--mono); color: var(--muted); padding: 0 0 6px; }
+th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font: 500 12px var(--mono); color: var(--muted); }
+th.n, td.n { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:hover { background: var(--card); }
+td a { text-decoration: none; font-weight: 500; } td a:hover { text-decoration: underline; }
+tr.not-pass td:first-child { box-shadow: inset 3px 0 0 var(--fail); }
+.more-trials { margin-top: 6px; }
+.empty { padding: 24px 28px; border-radius: 14px; border: 1.5px dashed var(--line-2); color: var(--ink-2); margin-top: 24px; }
+.empty b { display: block; font: 400 22px/1.2 var(--serif); color: var(--ink); margin-bottom: 6px; }
+.missing { margin: 36px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
+footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .task-head { grid-template-columns: 1fr; } .score { text-align: left; }
+  .mast-kicker { display: none; } .bar { position: static; }
+}
+
+.mast-nav { margin-left: auto; }
+.theme-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--ink); font: 500 13.5px var(--sans); cursor: pointer; }
+.theme-btn:hover { background: var(--card); }
+
+/* Colour palettes: only the neutral colours change. The dark rules have one more attribute in their selector, so they win over the light ones. */
+:root[data-palette="warm"] { --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961; --line: rgba(22, 24, 29, 0.13); --line-2: rgba(22, 24, 29, 0.24); --t-bg: #ebe6db; --t-fg: #16181d; --out-bg: #f7f4ee; }
+:root[data-palette="white"] { --paper: #fbfbfb; --paper-2: #f0f0f2; --card: #ffffff; --ink: #111113; --ink-2: #36373b; --muted: #6b6b70; --line: rgba(17, 17, 19, 0.13); --line-2: rgba(17, 17, 19, 0.24); --t-bg: #f0f0f2; --t-fg: #111113; --out-bg: #f7f7f8; }
+:root[data-palette="cool"] { --paper: #eef2f6; --paper-2: #e2e8ef; --card: #fafcfe; --ink: #0f172a; --ink-2: #334155; --muted: #5b6b7f; --line: rgba(15, 23, 42, 0.13); --line-2: rgba(15, 23, 42, 0.24); --t-bg: #e2e8ef; --t-fg: #0f172a; --out-bg: #f3f6f9; }
+:root[data-palette="lavender"] { --paper: #eeeaf8; --paper-2: #e2dbf2; --card: #fcfbff; --ink: #1c1733; --ink-2: #3e3758; --muted: #6b6486; --line: rgba(40, 30, 90, 0.13); --line-2: rgba(40, 30, 90, 0.24); --t-bg: #e2dbf2; --t-fg: #1c1733; --out-bg: #f7f4fd; }
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="warm"]:not([data-theme="light"]) { --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e; --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24); --t-bg: #0f1013; --t-fg: #f1ede4; --out-bg: #121418; }
+  :root[data-palette="white"]:not([data-theme="light"]) { --paper: #111113; --paper-2: #1d1d20; --card: #18181b; --ink: #f2f2f3; --ink-2: #d4d4d8; --muted: #9a9aa2; --line: rgba(242, 242, 243, 0.13); --line-2: rgba(242, 242, 243, 0.24); --t-bg: #0a0a0b; --t-fg: #f2f2f3; --out-bg: #0e0e10; }
+  :root[data-palette="cool"]:not([data-theme="light"]) { --paper: #0d1218; --paper-2: #18202a; --card: #141b23; --ink: #e6edf5; --ink-2: #c3cdd9; --muted: #8b98a8; --line: rgba(230, 237, 245, 0.13); --line-2: rgba(230, 237, 245, 0.24); --t-bg: #070a0e; --t-fg: #e6edf5; --out-bg: #0a0e13; }
+  :root[data-palette="lavender"]:not([data-theme="light"]) { --paper: #17132a; --paper-2: #231e38; --card: #1d1830; --ink: #efeafb; --ink-2: #d2cbe6; --muted: #a29bbd; --line: rgba(239, 234, 251, 0.13); --line-2: rgba(239, 234, 251, 0.24); --t-bg: #0e0b18; --t-fg: #efeafb; --out-bg: #120f1e; }
+}
+:root[data-palette="warm"][data-theme="dark"] { --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e; --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24); --t-bg: #0f1013; --t-fg: #f1ede4; --out-bg: #121418; }
+:root[data-palette="white"][data-theme="dark"] { --paper: #111113; --paper-2: #1d1d20; --card: #18181b; --ink: #f2f2f3; --ink-2: #d4d4d8; --muted: #9a9aa2; --line: rgba(242, 242, 243, 0.13); --line-2: rgba(242, 242, 243, 0.24); --t-bg: #0a0a0b; --t-fg: #f2f2f3; --out-bg: #0e0e10; }
+:root[data-palette="cool"][data-theme="dark"] { --paper: #0d1218; --paper-2: #18202a; --card: #141b23; --ink: #e6edf5; --ink-2: #c3cdd9; --muted: #8b98a8; --line: rgba(230, 237, 245, 0.13); --line-2: rgba(230, 237, 245, 0.24); --t-bg: #070a0e; --t-fg: #e6edf5; --out-bg: #0a0e13; }
+:root[data-palette="lavender"][data-theme="dark"] { --paper: #17132a; --paper-2: #231e38; --card: #1d1830; --ink: #efeafb; --ink-2: #d2cbe6; --muted: #a29bbd; --line: rgba(239, 234, 251, 0.13); --line-2: rgba(239, 234, 251, 0.24); --t-bg: #0e0b18; --t-fg: #efeafb; --out-bg: #120f1e; }
+.mast-tools { display: flex; align-items: center; gap: 10px; }
+.palette { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+.swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+@media (max-width: 640px) {
+  .mast { flex-wrap: wrap; row-gap: 8px; }
+  .mast-nav { order: 3; width: 100%; margin-left: 0; }
+  .mast-tools { margin-left: auto; }
+  .theme-btn .theme-text { display: none; }
+}
 </style>
+<script>
+(function () {
+  var KEY = 'harbor-theme', root = document.documentElement;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
+  function current() { return root.getAttribute('data-theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function label() {
+    var b = document.getElementById('theme-btn'); if (!b) return;
+    var dark = current() === 'dark';
+    b.querySelector('.theme-text').textContent = dark ? 'Light' : 'Dark';
+    b.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  }
+  var s = saved(); if (s) root.setAttribute('data-theme', s);
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('theme-btn'); if (!b) return;
+    label();
+    b.addEventListener('click', function () {
+      var next = current() === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+      label();
+    });
+    if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!saved()) { root.removeAttribute('data-theme'); label(); } });
+  });
+})();
+</script>
+<script>
+(function () {
+  var KEY = 'harbor-palette', root = document.documentElement, OK = ['warm', 'white', 'cool', 'lavender'];
+  try { var v = localStorage.getItem(KEY); if (OK.indexOf(v) > -1) root.setAttribute('data-palette', v); } catch (e) {}
+  document.addEventListener('DOMContentLoaded', function () {
+    var btns = document.querySelectorAll('.swatch');
+    function mark() { var now = root.getAttribute('data-palette'); btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-palette') === now)); }); }
+    btns.forEach(function (b) { b.addEventListener('click', function () {
+      var v = b.getAttribute('data-palette'); root.setAttribute('data-palette', v);
+      try { localStorage.setItem(KEY, v); } catch (e) {}
+      mark();
+    }); });
+    mark();
+  });
+})();
+</script>
 </head>
 <body>
-<div class="top"><b>Harbor benchmark</b><a href="./">Home</a><a href="evolution.html">Evolution</a><a href="task.html">Tasks</a></div>
-<div class="layout">
-<aside><h2>Measure</h2><div id="measures"></div></aside>
-<main class="content">
-<a class="back" href="./">&larr; All runs</a>
-<h1 id="title"></h1>
-<div class="sub" id="sub"></div>
-<div class="tabs" id="tabs"></div>
-<a class="back" id="taskinfo">What this task tests</a>
-<div id="chart"></div>
-<details class="trials" id="trials"><summary id="tsum"></summary><div id="tbody"></div></details>
-</main>
-</div>
-<div class="tip" id="tip" role="tooltip"></div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
+  <a class="mast-title" href="./"><span class="mast-name">Agent benchmark</span><span class="mast-kicker">SonarQube CLI</span></a>
+  <nav class="mast-nav" aria-label="Site">
+    <a href="./">Home</a>
+    <a href="evolution.html">Evolution</a>
+    <a href="task.html">Tasks</a>
+  </nav>
+  <div class="mast-tools">
+    <div class="palette" role="group" aria-label="Colours"><button class="swatch" type="button" data-palette="warm" style="--sw:#dccaa6" aria-pressed="false" aria-label="Warm colours" title="Warm"></button><button class="swatch" type="button" data-palette="white" style="--sw:#ffffff" aria-pressed="false" aria-label="White colours" title="White"></button><button class="swatch" type="button" data-palette="cool" style="--sw:#9fb6ce" aria-pressed="false" aria-label="Cool colours" title="Cool"></button><button class="swatch" type="button" data-palette="lavender" style="--sw:#b9a8e0" aria-pressed="false" aria-label="Lavender colours" title="Lavender"></button></div>
+  <button class="theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span><span class="theme-text">Dark</span></button>
+  </div>
+</header>
+<main id="main"><div id="app"><p class="crumbs">Loading…</p></div></main>
+
 <script>
-const SAFE = /^[\w.-]+$/;
-let data = null;
+(() => {
+'use strict';
+const ID = /^[\w.-]+$/;
+const runId = new URLSearchParams(location.search).get('run');
 
-async function fetchJson(path) {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(`${path}: ${response.status}`);
-  return response.json();
-}
-
-function pointsByTask(file) {
-  const byTask = new Map();
-  for (const trial of file.trials) {
-    const point = { id: trial.id, status: trial.status, seconds: trial.agentSeconds, steps: trial.stepCount, tokens: trial.tokens };
-    byTask.set(trial.task, [...(byTask.get(trial.task) ?? []), point]);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v === true ? '' : v);
   }
-  return byTask;
-}
-
-async function loadData() {
-  const runId = new URLSearchParams(location.search).get('run') ?? '';
-  if (!SAFE.test(runId)) throw new Error('This page needs ?run=<run id>.');
-  const [index, file] = await Promise.all([fetchJson('index.json'), fetchJson(`runs/${runId}/run.json`)]);
-  const referenceId = index.reference !== null && index.reference !== runId ? index.reference : null;
-  const reference = referenceId === null ? null : await fetchJson(`runs/${referenceId}/run.json`);
-  const referencePoints = reference === null ? new Map() : pointsByTask(reference);
-  return {
-    run: file.run,
-    referenceVersion: reference === null ? null : reference.run.cliVersion,
-    tasks: [...pointsByTask(file)].map(([id, trials]) => ({ id, trials, reference: referencePoints.get(id) ?? null })),
-  };
-}
-
-const ICONS = {
-  seconds: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  tokens: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
-  steps: '<path d="M3 18h5v-5h5V8h5V4"/>',
+  for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== '') n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return n;
 };
+const svg = (tag, attrs = {}, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); for (const kid of kids) if (kid) n.append(kid); return n; };
+const runHref = id => 'run.html?run=' + encodeURIComponent(id);
+const trialHref = (r, t) => 'trial.html?run=' + encodeURIComponent(r) + '&trial=' + encodeURIComponent(t);
+const taskHref = id => 'task.html?task=' + encodeURIComponent(id);
+const date = (iso, t) => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', year: 'numeric' }; if (t) Object.assign(o, { hour: '2-digit', minute: '2-digit' }); return d.toLocaleString('en-GB', o); };
+const pctOf = (p, t) => t ? Math.round(p / t * 100) + '%' : '0%';
+const pctPair = (a, b) => {
+  const ra = a[1] ? a[0] / a[1] : 0, rb = b[1] ? b[0] / b[1] : 0;
+  const hide = Math.round(ra * 100) === Math.round(rb * 100) && Math.abs(ra - rb) > 1e-9;
+  const f = r => (hide ? Math.round(r * 1000) / 10 : Math.round(r * 100)) + '%';
+  return [f(ra), f(rb)];
+};
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+const median = xs => { const s = xs.filter(x => x != null).sort((a, b) => a - b); if (!s.length) return null; const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
 const MEASURES = [
-  { key: 'seconds', label: 'Time', format: (v) => `${Math.round(v)} s`, full: (v) => `${Math.round(v)} s` },
-  { key: 'tokens', label: 'Tokens', format: (v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`), full: (v) => `${Math.round(v).toLocaleString('en-US')} tokens` },
-  { key: 'steps', label: 'Steps', format: (v) => `${Math.round(v)}`, full: (v) => `${Math.round(v)} steps` },
+  { key: 'agentSeconds', label: 'Agent time', fmt: x => x < 60 ? (Math.round(x * 10) / 10) + ' s' : Math.floor(x / 60) + ' min ' + Math.round(x % 60) + ' s', unit: 's' },
+  { key: 'tokens', label: 'Tokens', fmt: x => x >= 1000 ? (Math.round(x / 100) / 10) + 'k' : String(Math.round(x)) },
+  { key: 'stepCount', label: 'Steps', fmt: x => String(Math.round(x * 10) / 10) },
 ];
-const SORTS = [['number', 'Number'], ['seconds', 'Time'], ['tokens', 'Tokens'], ['steps', 'Steps']];
-const state = { task: null, measure: MEASURES[0], sort: 'number', onlyNotPassed: false, animate: true };
+let measure = 'agentSeconds';
+let focusTask = null;
 
-const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const quantile = (values, p) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = (sorted.length - 1) * p;
-  const low = Math.floor(index);
-  return sorted[low] + (sorted[Math.ceil(index)] - sorted[low]) * (index - low);
-};
-const isPass = (point) => point.status === 'PASS';
-const statusLabel = (point) => (isPass(point) ? 'Passed' : point.status === 'FAIL' ? 'Did not pass' : 'Error');
-const passedCount = (points) => points.filter(isPass).length;
-const numberOf = (point) => state.task.trials.indexOf(point) + 1;
-
-function trialHref(id) {
-  return `trial.html?run=${encodeURIComponent(data.run.runId)}&trial=${encodeURIComponent(id)}`;
+async function getJSON(path) {
+  const r = await fetch(path, { cache: 'no-cache' });
+  if (!r.ok) throw Object.assign(new Error('missing'), { status: r.status });
+  const j = await r.json();
+  if (j.schemaVersion !== 2) throw new Error('schema');
+  return j;
 }
 
-function box(values, cx, width, y, color, name) {
-  const f = state.measure.format;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const q1 = quantile(values, 0.25);
-  const q3 = quantile(values, 0.75);
-  const median = quantile(values, 0.5);
-  const tip = `${name}\nMedian ${f(median)}\nMiddle half ${f(q1)} to ${f(q3)}\nRange ${f(min)} to ${f(max)}`;
-  return `<g class="box" data-tip="${esc(tip)}"><rect x="${cx - width / 2 - 8}" y="${y(max) - 4}" width="${width + 16}" height="${y(min) - y(max) + 8}" fill="transparent"/>
-    <line class="whisk" x1="${cx}" x2="${cx}" y1="${y(max)}" y2="${y(q3)}"/><line class="whisk" x1="${cx}" x2="${cx}" y1="${y(q1)}" y2="${y(min)}"/>
-    <line class="whisk" x1="${cx - 12}" x2="${cx + 12}" y1="${y(max)}" y2="${y(max)}"/><line class="whisk" x1="${cx - 12}" x2="${cx + 12}" y1="${y(min)}" y2="${y(min)}"/>
-    <rect class="fill" x="${cx - width / 2}" y="${y(q3)}" width="${width}" height="${Math.max(3, y(q1) - y(q3))}" fill="${color}" fill-opacity="0.18"/>
-    <line class="edge" stroke="${color}" x1="${cx - width / 2}" x2="${cx + width / 2}" y1="${y(q3)}" y2="${y(q3)}"/><line class="edge" stroke="${color}" x1="${cx - width / 2}" x2="${cx + width / 2}" y1="${y(q1)}" y2="${y(q1)}"/>
-    <line class="med" x1="${cx - width / 2}" x2="${cx + width / 2}" y1="${y(median)}" y2="${y(median)}"/></g>`;
+function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+
+function place(trials, X, r) {
+  const step = r * 1.5, pts = [], fits = (x, o) => pts.every(p => (p.x - x) ** 2 + (p.o - o) ** 2 >= step ** 2);
+  for (const t of trials.slice().sort((a, b) => a.v - b.v)) {
+    const x0 = X(t.v); let at = null;
+    for (let dx = 0; dx <= 30 && !at; dx += 1.5) for (const sx of dx ? [1, -1] : [1]) { for (let k = 0; k <= 6; k++) { const o = Math.ceil(k / 2) * step * (k % 2 ? 1 : -1); if (fits(x0 + sx * dx, o)) { at = { x: x0 + sx * dx, o }; break; } } if (at) break; }
+    pts.push({ t, x: at ? at.x : x0, o: at ? at.o : 0 });
+  }
+  return pts;
 }
 
-const DOT_OFFSETS = [0, -14, 14, -28, 28];
-function placeDots(points, key, y) {
-  const rowEnds = DOT_OFFSETS.map(() => -Infinity);
-  return [...points].sort((a, b) => b[key] - a[key]).map((point) => {
-    const cy = y(point[key]);
-    const free = rowEnds.findIndex((end) => cy - end >= 15);
-    const row = free === -1 ? rowEnds.indexOf(Math.min(...rowEnds)) : free;
-    rowEnds[row] = cy;
-    return { point, cy, offset: DOT_OFFSETS[row] };
+function chart(task, lanes, m) {
+  const W = 900, L = 120, R = 112, laneH = 46, top = 8;
+  const vals = lanes.flatMap(l => l.trials.map(t => t[m.key])).filter(v => v != null);
+  const box = el('div', { class: 'chart' });
+  if (!vals.length) { box.append(el('p', { class: 'nomeasure', text: 'No ' + m.label.toLowerCase() + ' for this task: its trials have no trajectory.' })); return box; }
+  const max = niceMax(Math.max(...vals) * 1.05), X = v => L + (W - L - R) * Math.min(v, max) / max;
+  const H = top + laneH * lanes.length + 22;
+  const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'group', 'aria-label': m.label + ' of each trial, ' + lanes.map(l => l.label).join(' and ') });
+  const lead = max / Math.pow(10, Math.floor(Math.log10(max))), parts = [1, 5, 10].includes(lead) ? 5 : 4;
+  for (let i = 0; i <= parts; i++) { const v = max * i / parts, x = X(v); s.append(svg('line', { class: 'gl', x1: x, x2: x, y1: top, y2: H - 22 }), Object.assign(svg('text', { class: 'ax', x, y: H - 6, 'text-anchor': 'middle' }), { textContent: m.fmt(v) })); }
+  lanes.forEach((lane, li) => {
+    const cy = top + laneH * li + laneH / 2;
+    s.append(svg('line', { class: 'base', x1: L, x2: W - R, y1: cy, y2: cy }));
+    s.append(Object.assign(svg('text', { class: 'lane', x: 0, y: cy - 2 }), { textContent: lane.label }),
+      Object.assign(svg('text', { class: 'lane-n', x: 0, y: cy + 13 }), { textContent: lane.trials.filter(t => t.status === 'PASS').length + ' of ' + lane.trials.length + ' passed' }));
+    const withV = lane.trials.filter(t => t[m.key] != null).map(t => ({ ...t, v: t[m.key] }));
+    const md = median(withV.map(t => t.v));
+    if (md != null) s.append(svg('line', { class: 'med ' + lane.key, x1: X(md), x2: X(md), y1: cy - 17, y2: cy + 17 }),
+      Object.assign(svg('text', { class: 'medl ' + lane.key, x: W - R + 8, y: cy + 4 }), { textContent: 'median ' + m.fmt(md) }));
+    for (const p of place(withV, X, 6)) {
+      const t = p.t, y = cy + p.o, ok = t.status === 'PASS';
+      const label = (ok ? 'Passed' : t.status === 'FAIL' ? 'Failed' : 'Error') + ', ' + m.fmt(t.v) + '. Open trial ' + t.id;
+      const a = lane.noLinks ? svg('g', { role: 'img', 'aria-label': label.replace(/\. Open trial .*$/, '') }) : svg('a', { href: trialHref(lane.runId, t.id), 'aria-label': label });
+      a.append(Object.assign(svg('title'), { textContent: label }), svg('circle', { class: 'ring', cx: p.x, cy: y, r: 9 }));
+      a.append(ok ? svg('circle', { class: 'pt ' + lane.key, cx: p.x, cy: y, r: 6 })
+        : svg('path', { class: 'x ' + lane.key, d: 'M' + (p.x - 5) + ',' + (y - 5) + 'L' + (p.x + 5) + ',' + (y + 5) + 'M' + (p.x + 5) + ',' + (y - 5) + 'L' + (p.x - 5) + ',' + (y + 5) }));
+      s.append(a);
+    }
   });
+  box.append(s);
+  return box;
 }
 
-function chart() {
-  const { task, measure } = state;
-  const key = measure.key;
-  const own = task.trials.filter((point) => point[key] !== null);
-  if (own.length === 0) return `<div class="empty">No ${esc(measure.label.toLowerCase())} was recorded for this task.</div>`;
-  const reference = (task.reference ?? []).filter((point) => point[key] !== null);
-  const hasReference = reference.length > 0;
-  const showsReference = data.referenceVersion !== null && !data.run.isReference;
-  const high = Math.max(1, Math.max(...own.map((point) => point[key]), ...reference.map((point) => point[key])) * 1.1);
-  const top = 20;
-  const bottom = 340;
-  const y = (value) => bottom - (value / high) * (bottom - top);
-  const runX = showsReference ? 250 : 400;
-  const referenceX = 560;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => share * high);
-  const dots = placeDots(own, key, y).map(({ point, cy, offset }, index) => {
-    const cx = runX + offset;
-    const tip = `Trial ${numberOf(point)}\n${measure.full(point[key])}\n${statusLabel(point)}\nClick to open`;
-    return `<a href="${esc(trialHref(point.id))}" data-trial="${esc(point.id)}" data-tip="${esc(tip)}" aria-label="${esc(`Trial ${numberOf(point)}: ${measure.full(point[key])}, ${statusLabel(point).toLowerCase()}`)}"><circle class="dot ${isPass(point) ? '' : 'bad'}" cx="${cx}" cy="${cy}" r="6.5" style="--i: ${index}"/><circle cx="${cx}" cy="${cy}" r="13" fill="transparent"/></a>`;
-  });
-  const referenceColumn = !showsReference
-    ? ''
-    : hasReference
-      ? `${box(reference.map((point) => point[key]), referenceX, 110, y, 'var(--ink-2)', `Reference run, CLI ${data.referenceVersion}`)}
-        <text class="col" x="${referenceX}" y="${bottom + 28}" text-anchor="middle">Reference</text><text x="${referenceX}" y="${bottom + 46}" text-anchor="middle">CLI ${esc(data.referenceVersion)}</text><text class="big" x="${referenceX}" y="${bottom + 66}" text-anchor="middle">${passedCount(task.reference)} of ${task.reference.length} passed</text>`
-      : `<text x="${referenceX}" y="${y(high * 0.62)}" text-anchor="middle">${task.reference === null ? 'Not in the reference run' : `No ${esc(measure.label.toLowerCase())} recorded in the reference run`}</text>`;
-  return `<svg class="${state.animate ? 'animate' : ''}" viewBox="0 0 720 ${bottom + 80}" role="img" aria-label="${esc(measure.label)} of ${esc(task.id)}">
-    ${ticks.map((tick) => `<line x1="70" x2="710" y1="${y(tick)}" y2="${y(tick)}" stroke="var(--line)"/><text x="60" y="${y(tick) + 4}" text-anchor="end">${esc(measure.format(tick))}</text>`).join('')}
-    ${showsReference && hasReference ? `<line class="refline" x1="70" x2="710" y1="${y(quantile(reference.map((point) => point[key]), 0.5))}" y2="${y(quantile(reference.map((point) => point[key]), 0.5))}"/>` : ''}
-    ${box(own.map((point) => point[key]), runX, 110, y, 'var(--blue)', 'This run')}
-    ${referenceColumn}
-    ${dots.join('')}
-    <text class="col" x="${runX}" y="${bottom + 28}" text-anchor="middle">This run</text><text class="big" x="${runX}" y="${bottom + 48}" text-anchor="middle">${passedCount(task.trials)} of ${task.trials.length} passed</text>
-  </svg>`;
+function trialTable(run, trials, m) {
+  const rows = trials.slice().sort((a, b) => (a.status === 'PASS') - (b.status === 'PASS') || (a[m.key] ?? -1) - (b[m.key] ?? -1));
+  const fmt = (k, v) => v == null ? '–' : MEASURES.find(x => x.key === k).fmt(v);
+  const order = trials.map(t => t.id);
+  const table = el('table', {}, el('caption', { text: 'Trials of this run, the ones that did not pass first' }),
+    el('thead', {}, el('tr', {}, el('th', { text: 'Trial' }), el('th', { text: 'Verdict' }), el('th', { class: 'n', text: 'Agent time' }), el('th', { class: 'n', text: 'Tokens' }), el('th', { class: 'n', text: 'Steps' }))),
+    el('tbody', {}, rows.map(t => el('tr', { class: t.status === 'PASS' ? '' : 'not-pass' },
+      el('td', {}, el('a', { href: trialHref(run.runId, t.id), text: 'Trial ' + (order.indexOf(t.id) + 1) }), ' ', el('span', { class: 'mono', style: 'color:var(--muted)', text: t.id.split('__').pop() })),
+      el('td', {}, el('span', { class: 'st ' + t.status, text: t.status })),
+      el('td', { class: 'n', text: fmt('agentSeconds', t.agentSeconds) }), el('td', { class: 'n', text: fmt('tokens', t.tokens) }), el('td', { class: 'n', text: fmt('stepCount', t.stepCount) })))));
+  return el('div', { class: 'trials' }, table);
 }
 
-function trialsBody() {
-  const { task } = state;
-  const measure = state.sort === 'number' ? state.measure : MEASURES.find((item) => item.key === state.sort);
-  const numbered = task.trials.map((point, index) => ({ point, number: index + 1 }));
-  const shown = state.onlyNotPassed ? numbered.filter((item) => !isPass(item.point)) : numbered;
-  const rows = state.sort === 'number' ? shown : [...shown].sort((a, b) => (b.point[state.sort] ?? -1) - (a.point[state.sort] ?? -1));
-  const max = Math.max(0, ...task.trials.map((point) => point[measure.key] ?? 0));
-  const tools = `<div class="tools">Sort by <span class="seg">${SORTS.map(([key, label]) => `<button type="button" class="${state.sort === key ? 'on' : ''}" data-sort="${key}">${label}</button>`).join('')}</span><button type="button" class="chip ${state.onlyNotPassed ? 'on' : ''}" data-only>Only trials that did not pass</button></div>`;
-  const list = rows.length === 0
-    ? '<div class="sub">Every trial passed.</div>'
-    : rows.map(({ point, number }) => {
-        const value = point[measure.key];
-        const width = value === null || max <= 0 ? 0 : Math.max(2, (value / max) * 100);
-        return `<a class="trow" href="${esc(trialHref(point.id))}" data-trial="${esc(point.id)}"><span class="num">Trial ${number}</span><span class="st ${isPass(point) ? '' : 'bad'}">${esc(statusLabel(point))}</span><span class="track"><i class="${isPass(point) ? '' : 'bad'}" style="width: ${width}%"></i></span><span class="v">${value === null ? '-' : esc(measure.format(value))}</span></a>`;
-      }).join('');
-  return tools + list;
+function render(app, ctx) {
+  const { run, ref, tasks, isFormer } = ctx;
+  const info = run.run, isRef = !isFormer && (info.isReference || (ref && ref.run.runId === info.runId));
+  const compareTo = !isRef && ref ? ref : null;
+  const q = id => (tasks[id] && tasks[id].question) || id;
+  document.title = (isRef ? 'Reference' : 'Run') + ' CLI ' + info.cliVersion + ' · Agent benchmark';
+  const byTask = list => { const m = new Map(); for (const t of list) m.set(t.task, [...(m.get(t.task) || []), t]); return m; };
+  const mine = byTask(run.trials || []), theirs = compareTo ? byTask(compareTo.trials || []) : new Map();
+  const shared = [...mine.keys()].filter(k => theirs.has(k));
+  const rate = l => l.filter(t => t.status === 'PASS').length / l.length;
+
+  app.append(el('ol', { class: 'crumbs', 'aria-label': 'You are here' }, el('li', {}, el('a', { href: './', text: 'Home' })),
+    el('li', { 'aria-current': 'page', text: isRef ? 'Reference' : isFormer ? 'Former reference' : 'Run' })));
+  app.append(el('p', { class: 'kicker', text: (isRef ? 'Reference run' : isFormer ? 'Former reference' : 'Run') + ', CLI ' + info.cliVersion + (info.plugin ? ', plugin ' + info.plugin : '') + ', ' + date(info.date, true) }));
+  const all = run.trials || [], passed = all.filter(t => t.status === 'PASS').length;
+  if (compareTo && shared.length) {
+    const sum = (map) => shared.reduce((a, k) => [a[0] + map.get(k).filter(t => t.status === 'PASS').length, a[1] + map.get(k).length], [0, 0]);
+    const a = sum(mine), b = sum(theirs);
+    const P = pctPair(a, b);
+    app.append(el('h1', {}, el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + a[0] + ' of ' + a[1] + '), against ', el('span', { class: 'n-ref', text: P[1] }), ' for the reference.'));
+    const worse = shared.filter(k => rate(mine.get(k)) < rate(theirs.get(k)) - 1e-9), better = shared.filter(k => rate(mine.get(k)) > rate(theirs.get(k)) + 1e-9);
+    app.append(el('div', { class: 'verdict' }, worse.length ? el('span', { class: 'tag bad', text: plural(worse.length, 'task') + ' did worse' }) : el('span', { class: 'tag good', text: 'No task did worse' }),
+      better.length ? el('span', { class: 'tag good', text: plural(better.length, 'task') + ' did better' }) : null,
+      el('span', { text: 'On the ' + plural(shared.length, 'task') + ' both ran, against reference CLI ' + compareTo.run.cliVersion + '.' })));
+  } else {
+    app.append(el('h1', {}, el('span', { class: isRef ? 'n-ref' : 'n-run', text: pctOf(passed, all.length) }), ' of trials passed (' + passed + ' of ' + all.length + ').'));
+    app.append(el('div', { class: 'verdict' }, el('span', { class: 'tag plain', text: isRef ? 'This is the reference: other runs are compared with it' : isFormer ? 'A former reference: only its summary is kept' : ref ? 'No task in common with the reference' : 'No reference yet to compare with' })));
+  }
+  app.append(el('div', { class: 'meta' }, el('span', { text: plural(mine.size, 'task') + ', ' + plural(info.attempts, 'attempt') + ' asked per task' }),
+    all.length < mine.size * info.attempts ? el('span', { text: plural(mine.size * info.attempts - all.length, 'trial') + ' missing: a machine was lost' }) : null,
+    el('a', { href: 'https://github.com/SonarSource/sonarqube-cli/actions/runs/' + encodeURIComponent(info.runId), text: 'This run on GitHub' })));
+
+  if (!all.length) { app.append(el('div', { class: 'empty' }, el('b', { text: 'This run has no trials.' }), 'The benchmark ran, but no trial result was kept.')); return; }
+
+  const m = MEASURES.find(x => x.key === measure);
+  const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Measure' }, el('span', { class: 'chips-label', text: 'Measure' }));
+  for (const x of MEASURES) {
+    const b = el('button', { type: 'button', class: 'chip', 'data-m': x.key, 'aria-pressed': String(x.key === measure), text: x.label });
+    b.addEventListener('click', () => { measure = x.key; const y = scrollY; app.replaceChildren(); render(app, ctx); scrollTo(0, y); const f = document.querySelector('[data-m="' + x.key + '"]'); if (f) f.focus(); });
+    chips.append(b);
+  }
+  const dot = c => { const s = svg('svg', { width: 14, height: 14, viewBox: '0 0 14 14', 'aria-hidden': 'true' }); s.append(svg('circle', { cx: 7, cy: 7, r: 5.5, fill: c, 'fill-opacity': 0.75 })); return s; };
+  const cross = c => { const s = svg('svg', { width: 14, height: 14, viewBox: '0 0 14 14', 'aria-hidden': 'true' }); s.append(svg('path', { d: 'M3,3L11,11M11,3L3,11', stroke: c, 'stroke-width': 2.4, 'stroke-linecap': 'round' })); return s; };
+  const legend = el('div', { class: 'legend' }, el('span', {}, dot('var(--run)'), ' ', isRef ? 'Passed' : 'This run, passed'), el('span', {}, cross('var(--run)'), ' did not pass'),
+    compareTo ? el('span', {}, dot('var(--ref)'), ' Reference ' + compareTo.run.cliVersion) : null, el('span', { text: isFormer ? 'Dashed line: median. The trials of a former reference are no longer kept.' : 'Dashed line: median. Each mark opens its trial.' }));
+  app.append(el('div', { class: 'bar' }, chips, legend));
+
+  const current = mine.has(focusTask) ? focusTask : null;
+  const tabs = el('div', { class: 'chips', role: 'group', 'aria-label': 'Task' }, el('span', { class: 'chips-label', text: 'Task' }));
+  const allBtn = el('button', { type: 'button', class: 'chip', 'data-t': 'all', 'aria-pressed': String(current === null), text: 'All tasks' });
+  allBtn.addEventListener('click', () => { focusTask = null; const y = scrollY; app.replaceChildren(); render(app, ctx); scrollTo(0, y); const f = document.querySelector('[data-t="all"]'); if (f) f.focus(); });
+  tabs.append(allBtn);
+  for (const task of mine.keys()) {
+    const b = el('button', { type: 'button', class: 'chip', 'data-t': task, 'aria-pressed': String(task === current), text: task });
+    b.addEventListener('click', () => { focusTask = task; const y = scrollY; app.replaceChildren(); render(app, ctx); scrollTo(0, y); const f = document.querySelector('[data-t="' + task + '"]'); if (f) f.focus(); });
+    tabs.append(b);
+  }
+  app.append(tabs);
+
+  for (const [task, list] of mine) {
+    if (current !== null && task !== current) continue;
+    const sec = el('section', { class: 'task', 'aria-labelledby': 'h-' + task });
+    const other = theirs.get(task);
+    const score = el('div', { class: 'score' });
+    const p = list.filter(t => t.status === 'PASS').length;
+    if (other) {
+      const op = other.filter(t => t.status === 'PASS').length, d = Math.round((p / list.length - op / other.length) * 100);
+      score.append(el('div', { class: 'u' }, el('b', { text: p + '/' + list.length }), el('span', { text: 'this run' })),
+        el('div', { class: 'r' }, el('b', { text: op + '/' + other.length }), el('span', { text: 'reference' })),
+        el('span', { class: 'd ' + (d < 0 ? 'worse' : d > 0 ? 'better' : 'same'), text: d === 0 ? 'Same success' : (d > 0 ? '+' : '−') + Math.abs(d) + ' points' }));
+    } else score.append(el('div', { class: isRef ? 'r' : 'u' }, el('b', { text: p + '/' + list.length }), el('span', { text: 'passed' })));
+    sec.append(el('div', { class: 'task-head' },
+      el('div', {}, el('h2', { id: 'h-' + task }, el('a', { href: taskHref(task), text: q(task) })), el('span', { class: 'id', text: task })), score));
+    const lanes = [{ key: isRef || isFormer ? 'r' : 'u', label: isRef ? 'Reference' : isFormer ? 'This reference' : 'This run', runId: info.runId, trials: list, noLinks: isFormer }];
+    if (other) lanes.push({ key: 'r', label: 'Reference', runId: compareTo.run.runId, trials: other });
+    sec.append(chart(task, lanes, m));
+    const notes = el('div', { class: 'notes' });
+    const noMeasure = list.filter(t => t[m.key] == null);
+    if (noMeasure.length && noMeasure.length < list.length) {
+      const ul = el('ul', { class: 'errs', 'aria-label': 'Trials with no ' + m.label.toLowerCase() });
+      for (const t of noMeasure) {
+        const kids = [el('span', { class: 'st ' + t.status, text: t.status }), 'trial ' + t.id.split('__').pop()];
+        ul.append(el('li', {}, isFormer ? el('span', {}, kids) : el('a', { href: trialHref(info.runId, t.id) }, kids)));
+      }
+      notes.append(el('span', { text: plural(noMeasure.length, 'trial') + ' with no ' + m.label.toLowerCase() + ', not on the chart:' }), ul);
+    }
+    if (!other && compareTo) notes.append(el('span', { text: 'The reference did not run this task, so it is not compared.' }));
+    if (notes.childNodes.length) sec.append(notes);
+    if (!isFormer) sec.append(trialTable(info, list, m));
+    app.append(sec);
+  }
+  const notRun = compareTo ? [...theirs.keys()].filter(k => !mine.has(k)) : [];
+  if (notRun.length) app.append(el('p', { class: 'missing', text: 'The reference also ran ' + notRun.map(q).join('; ') + '. This run did not, so it is not judged on ' + (notRun.length === 1 ? 'it' : 'them') + '.' }));
+  app.append(el('footer', {}, 'A run is one launch of the benchmark: each task is given to the agent several times, each time in a clean machine. Tasks are compared only when both runs ran them. ',
+    el('a', { href: 'task.html', text: 'What each task tests' }), '.'));
 }
 
-function render() {
-  document.getElementById('measures').innerHTML = MEASURES.map((measure) => `<button type="button" class="opt ${measure === state.measure ? 'on' : ''}" data-m="${measure.key}"><span class="ico"><svg viewBox="0 0 24 24">${ICONS[measure.key]}</svg></span>${measure.label}</button>`).join('');
-  document.getElementById('tabs').innerHTML = data.tasks.map((task) => `<button type="button" class="tab ${task === state.task ? 'on' : ''}" data-t="${esc(task.id)}"><b>${esc(task.id)}</b><small>${passedCount(task.trials)} of ${task.trials.length} passed</small></button>`).join('');
-  document.getElementById('taskinfo').href = `task.html?task=${encodeURIComponent(state.task.id)}`;
-  document.getElementById('chart').innerHTML = chart();
-  state.animate = false;
-  document.getElementById('tsum').textContent = `Trials of this run (${state.task.trials.length})`;
-  document.getElementById('tbody').innerHTML = trialsBody();
+function fail(app, title, text) {
+  app.replaceChildren(el('div', { class: 'empty' }, el('b', { text: title }), text, ' ', el('a', { href: './', text: 'Back to the home page' }), '.'));
 }
 
-function show() {
-  const date = new Date(data.run.date);
-  const comparison = data.run.isReference
-    ? 'this is the reference run'
-    : data.referenceVersion === null
-      ? 'no reference run to compare with'
-      : `compared with the reference, CLI ${data.referenceVersion}`;
-  document.getElementById('title').textContent = `CLI ${data.run.cliVersion}`;
-  document.getElementById('sub').textContent = [
-    Number.isNaN(date.getTime()) ? data.run.date : date.toISOString().slice(0, 10),
-    `${data.tasks.length} tasks`,
-    `${data.run.attempts} trials per task`,
-    comparison,
-  ].join(' · ');
-  if (data.tasks.length === 0) throw new Error('This run has no trial.');
-  state.task = data.tasks[0];
-  render();
-}
-
-const tip = document.getElementById('tip');
-document.addEventListener('click', (event) => {
-  const measure = event.target.closest('[data-m]');
-  if (measure) {
-    state.measure = MEASURES.find((item) => item.key === measure.dataset.m);
-    state.animate = true;
-    render();
-    return;
+(async () => {
+  const app = document.getElementById('app');
+  if (!runId || !ID.test(runId)) return fail(app, 'Which run?', 'This address needs a run, like run.html?run=<run id>.');
+  try {
+    const [index, tasksFile] = await Promise.all([getJSON('index.json').catch(() => null), getJSON('tasks.json').catch(() => ({ tasks: [] }))]);
+    let run, isFormer = false;
+    try { run = await getJSON('runs/' + encodeURIComponent(runId) + '/run.json'); }
+    catch (e) { if (e.message === 'schema') throw e; run = await getJSON('references/' + encodeURIComponent(runId) + '.json'); isFormer = true; }
+    let ref = null;
+    if (index && index.reference && ID.test(index.reference) && index.reference !== runId)
+      ref = await getJSON('runs/' + encodeURIComponent(index.reference) + '/run.json').catch(() => null);
+    const tasks = {}; for (const t of tasksFile.tasks || []) tasks[t.id] = t;
+    app.replaceChildren();
+    render(app, { run, ref: isFormer ? null : ref, tasks, isFormer });
+  } catch (e) {
+    if (e && e.message === 'schema') return fail(app, 'This page cannot read this data.', 'The file uses a newer data format than this page knows.');
+    fail(app, 'This run is not on the site.', 'The site keeps the reference run and the 10 latest runs. Older runs leave the site.');
   }
-  const task = event.target.closest('[data-t]');
-  if (task) {
-    state.task = data.tasks.find((item) => item.id === task.dataset.t);
-    state.animate = true;
-    render();
-    return;
-  }
-  const sort = event.target.closest('[data-sort]');
-  if (sort) {
-    state.sort = sort.dataset.sort;
-    render();
-    return;
-  }
-  if (event.target.closest('[data-only]')) {
-    state.onlyNotPassed = !state.onlyNotPassed;
-    render();
-  }
-});
-document.addEventListener('mouseover', (event) => {
-  const tipped = event.target.closest('[data-tip]');
-  if (tipped) {
-    tip.textContent = tipped.dataset.tip;
-    tip.classList.add('on');
-  }
-  const trial = event.target.closest('[data-trial]');
-  if (trial) {
-    document.querySelectorAll('[data-trial]').forEach((node) => {
-      if (node.dataset.trial !== trial.dataset.trial) return;
-      (node.classList.contains('trow') ? node : node.querySelector('.dot')).classList.add('hl');
-    });
-  }
-});
-document.addEventListener('mouseout', (event) => {
-  if (event.target.closest('[data-tip]')) tip.classList.remove('on');
-  document.querySelectorAll('.hl').forEach((node) => node.classList.remove('hl'));
-});
-document.addEventListener('mousemove', (event) => {
-  const left = event.clientX + 16 + tip.offsetWidth > innerWidth ? event.clientX - tip.offsetWidth - 16 : event.clientX + 16;
-  tip.style.left = `${left}px`;
-  tip.style.top = `${event.clientY + 16}px`;
-});
-
-loadData()
-  .then((loaded) => {
-    data = loaded;
-    show();
-  })
-  .catch((error) => {
-    document.getElementById('title').textContent = 'This run cannot be shown';
-    document.getElementById('sub').textContent = error.message;
-  });
+})();
+})();
 </script>
 </body>
 </html>

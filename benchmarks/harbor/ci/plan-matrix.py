@@ -36,7 +36,7 @@ def select_tasks(inputs: dict) -> list[str]:
     return tasks
 
 
-PLUGIN_CHOICES = {"without": ["without"], "with": ["with"], "with and without": ["without", "with"]}
+PLUGIN_CHOICES = {"without": ["without"], "with": ["with"]}
 
 
 def select_plugin(inputs: dict) -> list[str]:

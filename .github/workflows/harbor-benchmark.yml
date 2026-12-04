@@ -4,13 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       agent_plugin:
-        description: SonarQube agent plugin in the agent environment ("with and without" runs each task both ways)
+        description: SonarQube agent plugin in the agent environment
         type: choice
         default: without
         options:
           - without
           - with
-          - with and without
       task_integrate_happy:
         description: "Task: integrate--happy"
         type: boolean
@@ -247,7 +246,7 @@ jobs:
     name: Publish the Harbor site
     runs-on: sonar-xs
     needs: report
-    if: ${{ !cancelled() && inputs.agent_plugin == 'without' && needs.report.outputs.release-report == 'true' }}
+    if: ${{ !cancelled() && needs.report.outputs.release-report == 'true' }}
     permissions:
       id-token: write
       contents: read
