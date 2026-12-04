@@ -1096,10 +1096,13 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .addArgument(new Argument('<key>', 'Config key to unset').choices(CONFIG_KEY_NAMES))
     .anonymousAction((ctx, key: ConfigKey) => unsetConfig(key, ctx));
 
-  // CLI-848/CLI-1113: local usage/value ledger. Alpha — not in public docs (see admin above).
   COMMAND_TREE.command('stats')
-    .stage(Stage.Alpha)
+    .stage(Stage.Beta())
     .description('Show what the CLI has caught or prevented for you')
+    .rootHelp({
+      category: 'cli',
+      summary: 'Show what the CLI caught for you',
+    })
     .option('--json', 'Output as JSON for machine consumption')
     .option('--full', 'Show the full view with more detail')
     .anonymousAction((ctx, options: StatsOptions) => stats(options, ctx));
