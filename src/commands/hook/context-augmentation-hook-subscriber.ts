@@ -23,15 +23,46 @@
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import logger from '@/core/observability/logger.ts';
 
-import { runContextPassthrough } from '../context/index.ts';
-import type { ClaudePostToolUseSubscriber } from './claude-hook-dispatch.ts';
+import { runContextCapture, runContextPassthrough } from '../context/index.ts';
+import type {
+  ClaudePostToolUseResult,
+  ClaudePostToolUseSubscriber,
+} from './claude-hook-dispatch.ts';
 
 export const CONTEXT_AUGMENTATION_TOOL_MATCHER = 'Bash|PowerShell|Monitor|Read';
 
 const CONTEXT_AUGMENTATION_TOOL_NAMES = new Set(CONTEXT_AUGMENTATION_TOOL_MATCHER.split('|'));
 
+// SQAA owns the Edit|Write hook entry. Learned context rides it, merged with SQAA's context.
+const LEARNED_CONTEXT_TOOL_NAMES = new Set(['Edit', 'Write']);
+
+const TRUTHY = new Set(['true', '1', 'yes', 'on']);
+
+/** The learned-context pilot opt-in the engine also checks, so other users spawn nothing extra per edit. */
+export function learnedContextPilotEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return TRUTHY.has((env.KNOWLEDGE_PILOT_ENABLED ?? '').trim().toLowerCase());
+}
+
 export function matchesContextAugmentationTool(toolName: string): boolean {
-  return CONTEXT_AUGMENTATION_TOOL_NAMES.has(toolName);
+  return (
+    CONTEXT_AUGMENTATION_TOOL_NAMES.has(toolName) ||
+    (LEARNED_CONTEXT_TOOL_NAMES.has(toolName) && learnedContextPilotEnabled())
+  );
+}
+
+/** The engine's PostToolUse `additionalContext`, or none when it printed nothing usable. */
+export function additionalContextFrom(stdout: string): ClaudePostToolUseResult {
+  try {
+    const parsed = JSON.parse(stdout) as {
+      hookSpecificOutput?: { additionalContext?: unknown };
+    };
+    const context = parsed.hookSpecificOutput?.additionalContext;
+    return typeof context === 'string' && context.trim().length > 0
+      ? { decision: 'context', additionalContext: context }
+      : { decision: 'none' };
+  } catch {
+    return { decision: 'none' };
+  }
 }
 
 export function createContextAugmentationPostToolUseSubscriber(
@@ -40,8 +71,15 @@ export function createContextAugmentationPostToolUseSubscriber(
   return {
     id: 'context-augmentation',
     matches: matchesContextAugmentationTool,
-    handle: async (_payload, rawStdin) => {
+    handle: async (payload, rawStdin) => {
       try {
+        if (LEARNED_CONTEXT_TOOL_NAMES.has(payload.tool_name ?? '')) {
+          const stdout = await runContextCapture('__hook', ['Claude'], {
+            stdinPayload: rawStdin,
+            ctx,
+          });
+          return additionalContextFrom(stdout);
+        }
         await runContextPassthrough('__hook', ['Claude'], { stdinPayload: rawStdin, ctx });
         return { decision: 'handled' };
       } catch (err) {
