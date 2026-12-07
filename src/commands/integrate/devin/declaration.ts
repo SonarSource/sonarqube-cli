@@ -123,7 +123,9 @@ export async function hasDevinNativeHook(event: keyof typeof DEVIN_NATIVE_HOOKS)
     const windows = process.platform === 'win32';
     await access(script, windows ? constants.R_OK : constants.X_OK);
     const expected = windows ? buildWindowsHookScript(subcommand) : buildUnixHookScript(subcommand);
-    return (await readFile(script, 'utf8')).replaceAll('\r\n', '\n') === expected;
+    const contents = await readFile(script, 'utf8');
+    // A CRLF shebang prevents Unix launchers from running.
+    return (windows ? contents.replaceAll('\r\n', '\n') : contents) === expected;
   } catch {
     return false;
   }

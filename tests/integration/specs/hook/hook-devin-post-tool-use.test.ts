@@ -175,12 +175,17 @@ describe('sonar hook devin-post-tool-use', () => {
       expect(sqaaCalls(server)).toHaveLength(3);
 
       if (!IS_WINDOWS) {
+        writeFileSync(script, validScript.replaceAll('\n', '\r\n'));
+        const crlfFallback = await inherited();
+        expect(crlfFallback.stdout).toContain('No issues found');
+        expect(sqaaCalls(server)).toHaveLength(4);
+
         writeFileSync(script, validScript);
         chmodSync(script, 0o644);
         const nonExecutableFallback = await inherited();
         expect(nonExecutableFallback.exitCode).toBe(0);
         expect(nonExecutableFallback.stdout).toContain('No issues found');
-        expect(sqaaCalls(server)).toHaveLength(4);
+        expect(sqaaCalls(server)).toHaveLength(5);
       }
     },
     { timeout: 30000 },
