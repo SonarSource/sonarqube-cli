@@ -2,7 +2,7 @@
 
 > Code quality and security in your terminal. Scan, integrate, and fix issues — locally or with AI.
 
-- Version: 1.13.1
+- Version: 1.14.0
 - Install (Linux/macOS): curl -o- https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.sh | bash
 - Install (Windows): irm https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.ps1 | iex
 - Machine-readable schema: https://sonarsource.com/sonarqube/cli/data/commands.json
@@ -31,7 +31,7 @@ Authenticate via browser or an existing token and save credentials in the system
 Usage: sonar auth login [-s <value>] [-o <value>] [--with-token]
 
 Options:
-  --server, -s  <string>   SonarQube Server URL, SonarQube Cloud EU (https://sonarcloud.io), or SonarQube Cloud US (https://sonarqube.us). Defaults to SonarQube Cloud EU.
+  --server, -s  <string>   SonarQube Server URL, SonarQube Cloud EU (https://sonarcloud.io), SonarQube Cloud US (https://sonarqube.us), or SonarQube Cloud AU (https://sonarqube.au). Defaults to SonarQube Cloud EU.
   --org, -o  <string>   SonarQube Cloud organization key (required for SonarQube Cloud)
   --with-token   Read an existing token from standard input
 
@@ -201,8 +201,7 @@ Options:
 Examples:
   sonar integrate git
   sonar integrate git --hook pre-push
-  sonar integrate git --global
-  sonar integrate git --hook pre-push --global --non-interactive
+  sonar integrate git --hook pre-push --non-interactive
 
 ### sonar integrate claude *
 Setup SonarQube integration for Claude Code. This will install secrets scanning hooks, configure Vortex analysis and MCP Server.
@@ -289,6 +288,19 @@ Examples:
   sonar analyze secrets src/file1.ts src/file2.ts
   cat .env | sonar analyze secrets --stdin
 
+### sonar analyze container *
+Analyze a local container image with SonarQube Cloud Advanced Security
+Usage: sonar analyze container [--container-engine <value>] [--registry <value>] [--repository <value>] [--tag <value>] [--timeout-secs <value>] [--fail-on <value>] [--format <value>] <image>
+
+Options:
+  --container-engine  <string>   Engine to export a local image from
+  --registry  <string>   Override the image registry
+  --repository  <string>   Override the image repository
+  --tag  <string>   Override the image tag
+  --timeout-secs  <number>   Timeout in seconds per scanner operation
+  --fail-on  <string>   Fail when a finding reaches this severity (case-insensitive). Use none to disable the threshold
+  --format  <string>   Output format
+
 ### sonar analyze dependency-risks *
 Analyze project dependencies for security and license risks
 Usage: sonar analyze dependency-risks [-p <value>] [--format <value>] [--statuses <value>] [--min-severity <value>]
@@ -336,16 +348,17 @@ Options:
   --issues  <string>   Comma-separated issue keys to remediate non-interactively (max 20). Required when stdin is not a TTY.
 
 ### sonar init
-Set up Sonar for this project: login, pick an organization and link an existing Sonar project or create one bound to the repository [BETA]
-Usage: sonar init [--path <value>] [--non-interactive] [--monorepo] [--root <value>] [--link <value>] [--bind] [--dry-run]
+Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository [BETA]
+Usage: sonar init [--path <value>] [--non-interactive] [--monorepo] [--root <value>] [--link <value>] [--bind] [--dop-setting <value>] [--dry-run]
 
 Options:
   --path  <string>   Directory to onboard (default: current directory)
-  --non-interactive   Never prompt; fail with a hint when an answer is needed
+  --non-interactive   Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible
   --monorepo   Onboard several project roots: choose the folders in a tree, or name them with --root. Roots already in .sonar-config.json are reported as configured
   --root  <string>   With --monorepo: a project root relative to the repository root, optionally with its project key (generated when omitted), e.g. services/api=my_api. Repeatable; skips the folder tree
   --link  <string>   Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each root with --root <path>=<key>)
-  --bind   Create a project bound to the repository without prompting (SonarQube Cloud, organization linked to your DevOps platform). With --monorepo, a root whose project already exists is offered for linking, and fails when declined or without a terminal
+  --bind   Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo (SonarQube Cloud only), a root whose project already exists is offered for linking, and fails when declined or without a terminal
+  --dop-setting  <string>   SonarQube Server only: key of the DevOps platform setting to bind through
   --dry-run   Preview what init would do without changing anything. Requires being signed in already
 
 ### sonar link *
@@ -387,8 +400,16 @@ Usage: sonar config set <key> [value]
 Remove a stored sonar config value
 Usage: sonar config unset <key>
 
+### sonar stats
+Show what the CLI has caught or prevented for you [BETA]
+Usage: sonar stats [--json] [--full]
+
+Options:
+  --json   Output as JSON for machine consumption
+  --full   Show the full view with more detail
+
 ### sonar architecture|arch
-Read and set the architecture of a project (SonarQube Cloud only)
+Read and set the architecture of a project
 
 ### sonar architecture current
 Read the current architecture
@@ -471,24 +492,20 @@ Options:
   --page  <string>   Page number (default 1)
   --page-size  <string>   Items per page (default 50, 0 counts only, maximum 1000)
 
-### sonar architecture install-skill *
-Install the architecture skill for Claude Code and Cursor, and its coding instructions in CLAUDE.md and AGENTS.md [BETA]
-Usage: sonar architecture install-skill [--global] [--force]
-
-Options:
-  --global   Install the skill in the home directory, without coding instructions
-  --force   Replace a SKILL.md that was not written by this command
+### sonar architecture install-skill
+Show how to get the architecture skill from the SonarQube plugin [DEPRECATED]
+This command is deprecated since 1.14.0 and will be removed in a future version. Use 'sonar integrate <agent>' instead.
+Usage: sonar architecture install-skill
 
 ### sonar system
 System diagnostics and maintenance commands for the SonarQube CLI installation
 
 ### sonar system status
 Show overall system status: authentication, installed binaries, and integrations
-Usage: sonar system status [--format <value>] [--json]
+Usage: sonar system status [--format <value>]
 
 Options:
   --format  <string>   Output format
-  --json   Output as JSON for machine consumption [DEPRECATED] This option is deprecated since 1.9 and will be removed in a future version. Use '--format json' instead.
 
 ### sonar system reset
 Reset the CLI to factory defaults: remove tokens, binaries, integrations, cached files, and local stats data. Pass --all to also remove CLI configuration (sonar config).
