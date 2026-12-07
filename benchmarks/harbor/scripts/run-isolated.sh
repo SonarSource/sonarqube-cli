@@ -8,8 +8,8 @@ WORKDIR="${RUN_ROOT}/work"
 SOURCE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT_PATH="${WORKDIR}/harbor/scripts/run-isolated.sh"
 AGENT_PATH="${AGENT_HOME}/.local/bin:${AGENT_HOME}/.local/share/sonarqube-cli/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-INSTALL_ENV=ARTIFACTORY_USER,ARTIFACTORY_ACCESS_TOKEN,HARBOR_VERSION,HARBOR_PYTHON_VERSION,UV_VERSION,AGENT,CODEX_VERSION,AGENT_PLUGIN,AGENT_PLUGIN_REF,CLI_UNDER_TEST
-RUN_ENV=AGENT,MODEL,JOB_NAME,TASK,HB_SONAR_TOKEN,HB_SONAR_ORG,HB_SONAR_SERVER,HB_SONAR_API_URL,HB_AGENT_PLUGIN_DIR,HB_AGENT_PLUGIN_REF,HARBOR_HOST_ENVIRONMENT_ALLOW
+INSTALL_ENV=ARTIFACTORY_USER,ARTIFACTORY_ACCESS_TOKEN,HARBOR_VERSION,HARBOR_PYTHON_VERSION,UV_VERSION,AGENT,CODEX_VERSION,AGENT_PLUGIN,AGENT_PLUGIN_REF,AGENT_PLUGIN_COMMIT,CLI_UNDER_TEST
+RUN_ENV=AGENT,MODEL,JOB_NAME,TASK,HB_SONAR_TOKEN,HB_SONAR_ORG,HB_SONAR_SERVER,HB_SONAR_API_URL,HB_AGENT_PLUGIN_DIR,HB_AGENT_PLUGIN_REF,HB_AGENT_PLUGIN_COMMIT,HARBOR_HOST_ENVIRONMENT_ALLOW
 AGENT_PLUGIN_REPO=https://github.com/SonarSource/sonarqube-agent-plugins.git
 AGENT_PLUGIN_DIR="${AGENT_HOME}/sonarqube-agent-plugins"
 ROOT_DIR_NAMES=(app logs tests solution installed-agent)
@@ -85,7 +85,14 @@ install_agent() {
 
 install_agent_plugin() {
   [[ "${AGENT_PLUGIN}" == with ]] || return 0
-  git clone --quiet --depth 1 --branch "${AGENT_PLUGIN_REF}" "${AGENT_PLUGIN_REPO}" "${AGENT_PLUGIN_DIR}"
+  if [[ -z "${AGENT_PLUGIN_COMMIT:-}" ]]; then
+    git clone --quiet --depth 1 --branch "${AGENT_PLUGIN_REF}" "${AGENT_PLUGIN_REPO}" "${AGENT_PLUGIN_DIR}"
+  else
+    # The plan job resolved the ref, so every job of a run installs the same commit, a pull request's included.
+    git init --quiet "${AGENT_PLUGIN_DIR}"
+    git -C "${AGENT_PLUGIN_DIR}" fetch --quiet --depth 1 "${AGENT_PLUGIN_REPO}" "${AGENT_PLUGIN_COMMIT}"
+    git -C "${AGENT_PLUGIN_DIR}" checkout --quiet --detach FETCH_HEAD
+  fi
   echo "SonarQube agent plugin: ${AGENT_PLUGIN_REF} ($(git -C "${AGENT_PLUGIN_DIR}" rev-parse --short HEAD))"
 }
 
@@ -208,13 +215,14 @@ stop_and_collect() {
 }
 
 select_agent_plugin() {
-  export AGENT_PLUGIN="${AGENT_PLUGIN:-without}" HB_AGENT_PLUGIN_DIR= HB_AGENT_PLUGIN_REF=
+  export AGENT_PLUGIN="${AGENT_PLUGIN:-without}" HB_AGENT_PLUGIN_DIR= HB_AGENT_PLUGIN_REF= HB_AGENT_PLUGIN_COMMIT=
   case "${AGENT_PLUGIN}" in
     without) ;;
     with)
       : "${AGENT_PLUGIN_REF:?AGENT_PLUGIN_REF must be set to install the agent plugin}"
       HB_AGENT_PLUGIN_DIR="${AGENT_PLUGIN_DIR}"
       HB_AGENT_PLUGIN_REF="${AGENT_PLUGIN_REF}"
+      HB_AGENT_PLUGIN_COMMIT="${AGENT_PLUGIN_COMMIT:-}"
       ;;
     *)
       echo "AGENT_PLUGIN must be 'with' or 'without', got '${AGENT_PLUGIN}'" >&2

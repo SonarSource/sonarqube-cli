@@ -4,12 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       agent_plugin:
-        description: SonarQube agent plugin in the agent environment
+        description: "SonarQube agent plugin: without, with (the AGENT_PLUGIN_REF release), or compare (base ref against candidate ref)"
         type: choice
         default: without
         options:
           - without
           - with
+          - compare
+      agent_plugin_base_ref:
+        description: "compare only: agent plugin base, a branch, tag, commit or pull request (#123)"
+        type: string
+        default: master
+      agent_plugin_candidate_ref:
+        description: "compare only: agent plugin candidate, usually a pull request (#123 or pull/123), or a branch, tag or commit"
+        type: string
+        default: ""
       task_secrets_context_prompt:
         description: "Task: secrets-context--prompt"
         type: boolean
@@ -182,7 +191,9 @@ jobs:
           MODEL: ${{ matrix.agent.provider }}/${{ matrix.agent.model }}
           JOB_NAME: ${{ matrix.os }}
           TASK: ${{ matrix.task }}
-          AGENT_PLUGIN: ${{ matrix.plugin }}
+          AGENT_PLUGIN: ${{ matrix.plugin == 'without' && 'without' || 'with' }}
+          AGENT_PLUGIN_REF: ${{ matrix.plugin_ref }}
+          AGENT_PLUGIN_COMMIT: ${{ matrix.plugin_commit }}
           HB_SONAR_ADMIN_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).HB_SONAR_ADMIN_TOKEN }}
           CLI_BINARY: ${{ inputs.cli_ref != '' && format('{0}/cli-under-test/sonarqube-cli', runner.temp) || '' }}
           HB_SONAR_PROJECT: ${{ fromJSON('{"onboard-existing-project--onboard":"techsq-cli-e2e_harbor-existing-project","onboard-monorepo--onboard":"techsq-cli-e2e_harbor-monorepo-api,techsq-cli-e2e_harbor-monorepo-web,techsq-cli-e2e_harbor-monorepo-worker"}')[matrix.task] || 'techsq-cli-e2e_sonarqube-cli' }}
@@ -235,13 +246,15 @@ jobs:
           MODEL: ${{ matrix.agent.model }}
           ATTEMPT: ${{ matrix.attempt }}
           AGENT_PLUGIN: ${{ matrix.plugin }}
+          AGENT_PLUGIN_REF: ${{ matrix.plugin_ref }}
+          AGENT_PLUGIN_COMMIT: ${{ matrix.plugin_commit }}
         run: |
           rm -rf reduced-jobs missing-jobs
           trial="missing-jobs/${OS}/${TASK}__missing-${AGENT}-${MODEL}-plugin-${AGENT_PLUGIN}-${ATTEMPT}"
           mkdir -p "${trial}/agent"
           jq -n --arg name "${AGENT}" --arg model "${MODEL}" '{agent: {name: $name, model_name: $model}}' > "${trial}/config.json"
-          jq -n --arg plugin "${AGENT_PLUGIN}" --arg ref "${AGENT_PLUGIN_REF}" \
-            'if $plugin == "with" then {installed: true, ref: $ref} else {installed: false} end' > "${trial}/agent/sonarqube-agent-plugin.json"
+          jq -n --arg plugin "${AGENT_PLUGIN}" --arg ref "${AGENT_PLUGIN_REF}" --arg commit "${AGENT_PLUGIN_COMMIT}" \
+            'if $plugin == "without" then {installed: false} else {installed: true, ref: $ref, commit: $commit} end' > "${trial}/agent/sonarqube-agent-plugin.json"
           bun benchmarks/harbor/report/reduce-job.ts missing-jobs reduced-jobs
 
       - name: Upload the missing trial record
@@ -353,7 +366,8 @@ jobs:
     name: Publish the Harbor site
     runs-on: sonar-xs
     needs: report
-    if: ${{ !cancelled() && needs.report.outputs.release-report == 'true' }}
+    # The site draws the trials of a run as one variant, so a plugin comparison stays in the run summary.
+    if: ${{ !cancelled() && needs.report.outputs.release-report == 'true' && inputs.agent_plugin != 'compare' }}
     permissions:
       id-token: write
       contents: read

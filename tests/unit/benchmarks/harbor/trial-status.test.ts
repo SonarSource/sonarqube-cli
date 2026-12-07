@@ -33,7 +33,7 @@ interface TrialFixture {
   name: string;
   reward: number;
   exception?: boolean;
-  marker?: { installed: boolean; ref?: string };
+  marker?: { installed: boolean; ref?: string; commit?: string };
   init?: object;
   status: 'PASS' | 'FAIL' | 'ERROR';
 }
@@ -116,4 +116,34 @@ describe('reduceTrial() status', () => {
       expect(trial.detail.status).toBe(fixture.status);
     });
   }
+
+  it('labels a plugin variant with its ref and short commit, so a base and a candidate stay apart', () => {
+    const trialDir = join(workDir, 'trial__abc');
+    writeTrial(trialDir, {
+      name: 'candidate',
+      reward: 1,
+      marker: {
+        installed: true,
+        ref: 'pull/42',
+        commit: '0123456789abcdef0123456789abcdef01234567',
+      },
+      init: INIT_WITH_PLUGIN,
+      status: 'PASS',
+    });
+
+    expect(reduceTrial(trialDir, 'linux').summary.plugin).toBe('with pull/42 (0123456)');
+  });
+
+  it('labels a plugin variant with its ref alone when the marker has no commit', () => {
+    const trialDir = join(workDir, 'trial__abc');
+    writeTrial(trialDir, {
+      name: 'release',
+      reward: 1,
+      marker: { installed: true, ref: '2.7.0' },
+      init: INIT_WITH_PLUGIN,
+      status: 'PASS',
+    });
+
+    expect(reduceTrial(trialDir, 'linux').summary.plugin).toBe('with 2.7.0');
+  });
 });

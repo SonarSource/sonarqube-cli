@@ -9,7 +9,8 @@ if [[ -z "$plugin_dir" ]]; then
   exit 0
 fi
 # Written before installing, so a trial whose install fails still reports the variant it asked for.
-jq -n --arg ref "${HB_AGENT_PLUGIN_REF:-}" '{installed: true, ref: $ref}' > "$marker"
+jq -n --arg ref "${HB_AGENT_PLUGIN_REF:-}" --arg commit "${HB_AGENT_PLUGIN_COMMIT:-}" \
+  '{installed: true, ref: $ref, commit: $commit}' > "$marker"
 version="$(jq -r .version "$plugin_dir/.claude-plugin/plugin.json")"
 case "$AGENT" in
   claude-code)
@@ -33,5 +34,5 @@ case "$AGENT" in
     exit 1
     ;;
 esac
-jq -n --arg ref "${HB_AGENT_PLUGIN_REF:-}" --arg version "$version" \
-  '{installed: true, ref: $ref, version: $version}' > "$marker"
+jq -n --arg ref "${HB_AGENT_PLUGIN_REF:-}" --arg commit "${HB_AGENT_PLUGIN_COMMIT:-}" --arg version "$version" \
+  '{installed: true, ref: $ref, commit: $commit, version: $version}' > "$marker"
