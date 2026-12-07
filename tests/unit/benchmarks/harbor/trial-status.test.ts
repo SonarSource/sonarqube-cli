@@ -124,14 +124,14 @@ describe('reduceTrial() status', () => {
       reward: 1,
       marker: {
         installed: true,
-        ref: 'pull/42',
+        ref: 'feature/skill',
         commit: '0123456789abcdef0123456789abcdef01234567',
       },
       init: INIT_WITH_PLUGIN,
       status: 'PASS',
     });
 
-    expect(reduceTrial(trialDir, 'linux').summary.plugin).toBe('with pull/42 (0123456)');
+    expect(reduceTrial(trialDir, 'linux').summary.plugin).toBe('with feature/skill (0123456)');
   });
 
   it('labels a plugin variant with its ref alone when the marker has no commit', () => {

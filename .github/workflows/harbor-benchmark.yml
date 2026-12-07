@@ -12,11 +12,11 @@ on:
           - with
           - compare
       agent_plugin_base_ref:
-        description: "compare only: agent plugin base, a branch, tag, commit or pull request (#123)"
+        description: "compare only: agent plugin base branch or tag"
         type: string
         default: master
       agent_plugin_candidate_ref:
-        description: "compare only: agent plugin candidate, usually a pull request (#123 or pull/123), or a branch, tag or commit"
+        description: "compare only: agent plugin candidate branch, such as the branch of a pull request"
         type: string
         default: ""
       task_secrets_context_prompt:

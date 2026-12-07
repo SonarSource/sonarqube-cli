@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,8 +39,6 @@ def select_tasks(inputs: dict) -> list[str]:
 
 
 PLUGIN_CHOICES = ("without", "with", "compare")
-PULL_REQUEST = re.compile(r"(?:#|pull/|refs/pull/|https://github\.com/SonarSource/sonarqube-agent-plugins/pull/)(\d+)(?:/.*)?")
-COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def ls_remote(patterns: list[str]) -> dict[str, str]:
@@ -56,25 +53,16 @@ def ls_remote(patterns: list[str]) -> dict[str, str]:
 
 
 def resolve_plugin_ref(ref: str) -> tuple[str, str]:
-    """Returns the label of a ref of the agent plugin repository and the commit it points to."""
+    """Returns a branch or tag of the agent plugin repository and the commit it points to."""
     ref = ref.strip()
     if not ref:
         fail("An agent plugin ref is empty")
-    if COMMIT.fullmatch(ref):
-        return ref[:7], ref
-    pull = PULL_REQUEST.fullmatch(ref)
-    if pull:
-        name = f"refs/pull/{pull.group(1)}/head"
-        sha = ls_remote([name]).get(name)
-        if not sha:
-            fail(f"No pull request #{pull.group(1)} in {AGENT_PLUGIN_REPO}")
-        return f"pull/{pull.group(1)}", sha
     refs = ls_remote([f"refs/tags/{ref}", f"refs/heads/{ref}"])
     # An annotated tag lists its own object and, with ^{}, the commit it points to.
     for name in (f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}"):
         if name in refs:
             return ref, refs[name]
-    fail(f"'{ref}' is not a branch, a tag, a pull request (#123 or pull/123) or a full commit of {AGENT_PLUGIN_REPO}")
+    fail(f"'{ref}' is not a branch or a tag of {AGENT_PLUGIN_REPO}")
 
 
 def plugin_variant(variant: str, ref: str) -> dict:
@@ -94,7 +82,7 @@ def select_plugin(inputs: dict) -> list[dict]:
         return [plugin_variant("with", os.environ.get("AGENT_PLUGIN_REF", ""))]
     candidate = (inputs.get("agent_plugin_candidate_ref") or "").strip()
     if not candidate:
-        fail("agent_plugin compare needs agent_plugin_candidate_ref: a pull request (#123 or pull/123), a branch, a tag or a commit")
+        fail("agent_plugin compare needs agent_plugin_candidate_ref: the branch to compare with the base")
     variants = [
         plugin_variant("base", inputs.get("agent_plugin_base_ref") or "master"),
         plugin_variant("candidate", candidate),
