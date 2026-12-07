@@ -169,6 +169,90 @@ describe('shared legacy Context Augmentation skill', () => {
     await harness.dispose();
   });
 
+  it(
+    'removes a standalone Codex skill when upgrading while logged out',
+    async () => {
+      const root = harness.cwd.path;
+      const skill = harness.cwd.file(relativePath);
+      const state = harness
+        .state()
+        .withCliVersion('1.4.0.3748')
+        .withContextAugmentationBinaryInstalled()
+        .withInstalledIntegrationFeature(codexIntegration, VORTEX_FEATURE_ID, 'project', root)
+        .build(join(harness.cliHome.path, 'bin'));
+      const record = state.integrations.installed[0].features[0];
+      record.featureId = CONTEXT_AUGMENTATION_FEATURE_ID;
+      record.resources = [
+        {
+          id: CONTEXT_AUGMENTATION_SKILL_RESOURCE_ID,
+          resourceType: 'whole-file',
+          path: skill.path,
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          updatedByCliVersion: '1.4.0.3748',
+        },
+      ];
+      delete record.subfeatures;
+      harness.state().withRawState(JSON.stringify(state));
+      harness.cwd.writeFile(relativePath, legacyContent);
+
+      const result = await harness.run('system status');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('you are not logged in');
+      const installed = loadState(harness).integrations.installed[0];
+      expect(installed.features.map((feature) => feature.featureId)).toEqual([VORTEX_FEATURE_ID]);
+      expect(skill.exists()).toBe(false);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'keeps a failed reset target so retry can remove the shared skill',
+    async () => {
+      const home = harness.userHome.path;
+      const skill = harness.userHome.file(relativePath);
+      const cursorHooks = join('.cursor', 'hooks.json');
+      const state = harness
+        .state()
+        .withInstalledIntegrationFeature(codexIntegration, VORTEX_FEATURE_ID, 'global', home)
+        .withInstalledIntegrationFeature(cursorIntegration, VORTEX_FEATURE_ID, 'global', home)
+        .withInstalledIntegrationFeature(
+          cursorIntegration,
+          VORTEX_FEATURE_ID,
+          'project',
+          harness.cwd.path,
+        )
+        .build();
+      recordLegacyOwner(state, CODEX_INTEGRATION_ID);
+      recordLegacyOwner(state, CURSOR_INTEGRATION_ID);
+      harness.state().withRawState(JSON.stringify(state));
+      harness.userHome.writeFile(relativePath, legacyContent);
+      harness.userHome.writeFile(cursorHooks, '{');
+
+      const reset = await harness.run('system reset --force');
+
+      expect(reset.exitCode).toBe(0);
+      expect(reset.stdout).toContain('contains invalid JSON');
+      expect(skill.asText()).toBe(legacyContent);
+      const saved = loadState(harness);
+      expect(saved.integrations.installed).toMatchObject([
+        {
+          integrationId: CURSOR_INTEGRATION_ID,
+          features: [{ featureId: VORTEX_FEATURE_ID, scope: 'global', targetRoot: home }],
+        },
+      ]);
+      harness.state().withRawState(JSON.stringify(saved));
+      harness.userHome.writeFile(cursorHooks, '{}');
+
+      const retry = await harness.run('system reset --force');
+
+      expect(retry.exitCode).toBe(0);
+      expect(retry.stdout).toContain('CLI has been successfully reset');
+      expect(skill.exists()).toBe(false);
+    },
+    { timeout: 30000 },
+  );
+
   it.each(['codex', 'cursor'] as const)(
     'preserves an unrecorded skill when installing %s',
     async (agent) => {

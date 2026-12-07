@@ -32,17 +32,21 @@ import type {
 } from '@/core/state/state.ts';
 import { type Console, type PhaseItem, phaseItem } from '@/core/ui/console.ts';
 
+export type RemovedIntegrationFeature = Pick<
+  InstalledIntegrationFeature,
+  'featureId' | 'scope' | 'targetRoot'
+> & { integrationStateId: string };
+
 export interface IntegrationResetResult {
   item: PhaseItem;
-  integrationFeatures: Array<{ integrationStateId: string; featureId: string }>;
+  integrationFeatures: RemovedIntegrationFeature[];
 }
 
 type FeatureRemoveOutcome =
-  | { status: 'removed'; integrationStateId: string; featureId: string }
-  | { status: 'failed'; message: string };
+  { status: 'removed'; feature: RemovedIntegrationFeature } | { status: 'failed'; message: string };
 
 interface DeclarativeIntegrationReset {
-  integrationFeatures: Array<{ integrationStateId: string; featureId: string }>;
+  integrationFeatures: RemovedIntegrationFeature[];
   failed: string[];
   removedFeatures: number;
 }
@@ -65,17 +69,14 @@ async function removeDeclarativeIntegrations(
   supportedIntegrations: IntegrationRegistry,
   console: Console,
 ): Promise<DeclarativeIntegrationReset> {
-  const integrationFeatures: Array<{ integrationStateId: string; featureId: string }> = [];
+  const integrationFeatures: RemovedIntegrationFeature[] = [];
   const failed: string[] = [];
   let removedFeatures = 0;
 
   const removals = removeFeaturesSequentially(state, supportedIntegrations, console);
   for await (const outcome of removals) {
     if (outcome.status === 'removed') {
-      integrationFeatures.push({
-        integrationStateId: outcome.integrationStateId,
-        featureId: outcome.featureId,
-      });
+      integrationFeatures.push(outcome.feature);
       removedFeatures += 1;
     } else {
       failed.push(outcome.message);
@@ -142,8 +143,12 @@ async function tryRemoveInstalledFeature(
     removeInstalledFeature(state, context, declaration, featureDeclaration);
     return {
       status: 'removed',
-      integrationStateId: installed.id,
-      featureId: installedFeature.featureId,
+      feature: {
+        integrationStateId: installed.id,
+        featureId: installedFeature.featureId,
+        scope: installedFeature.scope,
+        targetRoot: installedFeature.targetRoot,
+      },
     };
   } catch (err) {
     return {

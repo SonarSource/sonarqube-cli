@@ -75,11 +75,9 @@ async function reconcileIntegration(
   }
 
   const originalFeatures = [...installedIntegration.features];
-  const { applications, removedUnknownFeatures } = buildReconcileApplications(
-    integration,
-    installedIntegration,
-  );
-  let stateChanged = removedUnknownFeatures;
+  const featuresById = new Map(integration.features.map((feature) => [feature.id, feature]));
+  const applications = buildReconcileApplications(integration, featuresById, originalFeatures);
+  let stateChanged = false;
 
   try {
     const installedFeatures = await integrationInstaller.applyAndRecordFeatures(
@@ -105,6 +103,14 @@ async function reconcileIntegration(
       `Declarative reconciliation failed for ${integration.id}: ${(err as Error).message}`,
     );
   }
+  // Legacy cleanup needs the predecessor's resource records to check ownership.
+  const knownFeatures = installedIntegration.features.filter((feature) =>
+    featuresById.has(feature.featureId),
+  );
+  if (knownFeatures.length !== installedIntegration.features.length) {
+    installedIntegration.features = knownFeatures;
+    stateChanged = true;
+  }
   restoreFailedReplacements(installedIntegration, originalFeatures, applications);
 
   return stateChanged;
@@ -112,24 +118,17 @@ async function reconcileIntegration(
 
 function buildReconcileApplications(
   integration: IntegrationDeclaration,
-  installedIntegration: InstalledIntegration,
-): { applications: FeatureApplication[]; removedUnknownFeatures: boolean } {
-  const featuresById = new Map(integration.features.map((feature) => [feature.id, feature]));
+  featuresById: Map<string, FeatureDeclaration>,
+  installedFeatures: InstalledIntegrationFeature[],
+): FeatureApplication[] {
   const replacementApplications = migrateReplacedFeatures(
     integration,
     featuresById,
-    installedIntegration.features,
+    installedFeatures,
   );
-  const knownFeatures = installedIntegration.features.filter((feature) =>
-    featuresById.has(feature.featureId),
-  );
-  const removedUnknownFeatures = knownFeatures.length !== installedIntegration.features.length;
-  if (removedUnknownFeatures) {
-    installedIntegration.features = knownFeatures;
-  }
 
   const applications: FeatureApplication[] = [];
-  for (const installedFeature of knownFeatures) {
+  for (const installedFeature of installedFeatures) {
     const application = createFeatureApplication(
       featuresById,
       installedFeature.featureId,
@@ -145,7 +144,7 @@ function buildReconcileApplications(
   }
   applications.push(...replacementApplications);
 
-  return { applications, removedUnknownFeatures };
+  return applications;
 }
 
 /**
