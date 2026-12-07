@@ -91,7 +91,11 @@ export async function authorizeOrganization(
 
   const url = devOpsBindingUrl(auth, orgKey);
   console.print(`Link the organization to your DevOps platform: ${url}`);
-  return waitInBrowser(url, console, (stepConsole) =>
+  const browserUrl = new URL(url);
+  browserUrl.searchParams.set('utm_source', 'sonarqube-cli');
+  browserUrl.searchParams.set('utm_medium', 'cli');
+  browserUrl.searchParams.set('utm_campaign', 'init-org-binding');
+  return waitInBrowser(browserUrl.toString(), console, (stepConsole) =>
     stepConsole.withSpinner('Waiting for the authorization', () =>
       waitForAlmKey(api, orgKey, Date.now() + AUTHORIZATION_TIMEOUT_MS),
     ),
