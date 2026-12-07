@@ -63,7 +63,7 @@ export async function analyzeSqaa(
   const run = await runSqaaAnalysis({ ...options, format }, ctx.connection, execution);
   if (!run) return;
   const { prepared, tally } = run;
-  if (prepared.files.displayPaths.length === 0) {
+  if (format !== 'json' && prepared.files.displayPaths.length === 0) {
     console.text(
       prepared.ignored.length === 0
         ? 'Vortex analysis: no files in the change set to analyze.'
