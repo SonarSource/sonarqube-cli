@@ -215,9 +215,9 @@ function noProjectForRoot(
   };
 }
 
-/** Binding needs SonarQube Cloud and a remote supported by `remoteRepositorySlug`. */
-function canBind({ remote }: MonorepoRoot, { auth }: DetectDeps): boolean {
-  return auth.connectionType === 'cloud' && !!remote && remoteRepositorySlug(remote) !== null;
+/** Binding needs a remote supported by `remoteRepositorySlug`. */
+function canBind({ remote }: MonorepoRoot): boolean {
+  return !!remote && remoteRepositorySlug(remote) !== null;
 }
 
 /**
@@ -282,7 +282,7 @@ function onboardSelectedRoot(
             reason: `Project '${root.mapping.projectKey}' does not exist in ${deps.auth.orgKey ?? 'the active organization'}, and --link never creates one.`,
             failure: 'no_project_available',
           })
-        : Promise.resolve(noProjectForRoot(root.path, canBind(root, deps)));
+        : Promise.resolve(noProjectForRoot(root.path, canBind(root)));
     case 'other-org': {
       const active = deps.auth.orgKey ?? 'the active one';
       return Promise.resolve({

@@ -481,6 +481,64 @@ describe('sonar init: Server binding', () => {
     );
 
     it(
+      'keeps the bind hint and cancellation reason after binding is declined',
+      async () => {
+        harness.state().withTelemetryEnabled();
+        const server = await start();
+        const session = harness.runInteractive(`init ${roots}`, { extraEnv: ENV });
+        await session.decline('Bind the 2 new projects');
+        await session.decline('Set up your coding agents');
+        const result = await session.waitFinish();
+        expect(result.stdout).toContain('or use --bind.');
+        const events = readProjectInitEvents(harness.sonarUserHome.path);
+        expect(events).toHaveLength(2);
+        for (const event of events) expect(event.event_payload.failure_reason).toBe('cancelled');
+        expectNoCreation(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'reports the supported remote requirement for every new folder',
+      async () => {
+        git(
+          ['remote', 'set-url', 'origin', 'https://example.org/team/repository.git'],
+          harness.cwd.path,
+        );
+        const server = await start();
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('Failed (2)');
+        expect(output.match(/--bind is unavailable:/g)).toHaveLength(2);
+        expect(output).toContain('GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote');
+        expect(output).not.toContain('SonarQube Cloud only');
+        expectNoCreation(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'does not treat a project key or repository name as an edition rejection',
+      async () => {
+        const server = await start((s) =>
+          s.withBoundProjectFailure(
+            'repository',
+            409,
+            "project key 'acme_monorepo_api' already exists with a different name",
+          ),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('Failed (2)');
+        expect(output).toContain('acme_monorepo_api');
+        expect(output).not.toContain('Enterprise Edition');
+        expect(creations(server)).toHaveLength(2);
+        expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
       'rejects ambiguous settings before creation',
       async () => {
         const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
@@ -543,6 +601,13 @@ describe('sonar init: Server binding', () => {
           expect(result.stdout + result.stderr).toContain(
             'Administration > DevOps Platform Integration',
           );
+          const output = result.stdout + result.stderr;
+          expect(output).toContain('Failed (2)');
+          if (explicit) {
+            expect(output).not.toContain('No project was linked or created');
+          } else {
+            expect(output).toContain('No project was linked or created');
+          }
           expectNoCreation(server);
           expectOneBindDecision();
         },

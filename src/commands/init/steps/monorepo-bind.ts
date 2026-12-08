@@ -24,11 +24,8 @@ import { CloudBackend } from '@/commands/import/cloud-backend.ts';
 import { ImportApiClient } from '@/commands/import/import-api.ts';
 import type { ImportPlan } from '@/commands/import/import-backend.ts';
 import { resolveAlmKey, type ResolvedOrg } from '@/commands/import/resolve-options.ts';
-import {
-  ServerImportApiClient,
-  ServerImportUnavailableError,
-} from '@/commands/import/server/server-import-api.ts';
-import { ServerBackend, ServerImportDeclinedError } from '@/commands/import/server-backend.ts';
+import { ServerImportUnavailableError } from '@/commands/import/server/server-import-api.ts';
+import { ServerImportDeclinedError } from '@/commands/import/server-backend.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
@@ -38,7 +35,7 @@ import type { MonorepoRootResult } from '../init-outcome.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import { classifyInitFailure } from '../telemetry/failure-reason.ts';
 import type { InitFailureReason, InitStepOutcome } from '../telemetry/init-telemetry.ts';
-import { authorizeUnlessLinked } from './bind.ts';
+import { authorizeUnlessLinked, createServerBindingBackend } from './bind.ts';
 import { resolveBindingOrganization } from './binding-organization.ts';
 import type { DetectDeps } from './detect.ts';
 import { describeFailure, isRunFatal } from './linked-projects.ts';
@@ -186,21 +183,8 @@ async function bindServerRoots(
   noun: string,
   deps: DetectDeps,
 ): Promise<MonorepoRootResult[] | undefined> {
-  const { auth, http, console, interactive, dryRun } = deps;
-  const backend = new ServerBackend(
-    new ServerImportApiClient(http, auth.serverUrl),
-    auth.serverUrl,
-    {
-      command: 'sonar init',
-      confirmPatConnection: async () =>
-        requireAnswer(
-          await console.confirmPrompt(
-            'Connect your DevOps platform personal access token in the browser now?',
-            true,
-          ),
-        ),
-    },
-  );
+  const { console, interactive, dryRun } = deps;
+  const backend = createServerBindingBackend(deps);
   const options = {
     repo: [slug],
     dopSetting: deps.dopSetting,
@@ -356,7 +340,10 @@ function bindingFailureReason(
   server: boolean,
 ): string {
   const reason = detail ?? `The import did not report project '${projectKey}'.`;
-  return server && /monorepo|edition/i.test(detail ?? '')
+  const editionRejected =
+    /monorepo (?:bindings? )?(?:is |are )?(?:not supported|unsupported|requires?)/i.test(reason) ||
+    /requires? (?:SonarQube Server )?Enterprise Edition/i.test(reason);
+  return server && editionRejected
     ? `${reason.replaceAll(/\s+/g, ' ').trim()} Monorepo bindings require SonarQube Server Enterprise Edition or higher.`
     : reason;
 }
