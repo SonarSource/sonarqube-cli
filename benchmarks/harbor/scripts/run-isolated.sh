@@ -85,14 +85,9 @@ install_agent() {
 
 install_agent_plugin() {
   [[ "${AGENT_PLUGIN}" == with ]] || return 0
-  if [[ -z "${AGENT_PLUGIN_COMMIT:-}" ]]; then
-    git clone --quiet --depth 1 --branch "${AGENT_PLUGIN_REF}" "${AGENT_PLUGIN_REPO}" "${AGENT_PLUGIN_DIR}"
-  else
-    # The plan job resolved the ref, so every job of a run installs the same commit, a pull request's included.
-    git init --quiet "${AGENT_PLUGIN_DIR}"
-    git -C "${AGENT_PLUGIN_DIR}" fetch --quiet --depth 1 "${AGENT_PLUGIN_REPO}" "${AGENT_PLUGIN_COMMIT}"
-    git -C "${AGENT_PLUGIN_DIR}" checkout --quiet --detach FETCH_HEAD
-  fi
+  git init --quiet "${AGENT_PLUGIN_DIR}"
+  git -C "${AGENT_PLUGIN_DIR}" fetch --quiet --depth 1 "${AGENT_PLUGIN_REPO}" "${AGENT_PLUGIN_COMMIT}"
+  git -C "${AGENT_PLUGIN_DIR}" checkout --quiet --detach FETCH_HEAD
   echo "SonarQube agent plugin: ${AGENT_PLUGIN_REF} ($(git -C "${AGENT_PLUGIN_DIR}" rev-parse --short HEAD))"
 }
 
@@ -220,9 +215,10 @@ select_agent_plugin() {
     without) ;;
     with)
       : "${AGENT_PLUGIN_REF:?AGENT_PLUGIN_REF must be set to install the agent plugin}"
+      : "${AGENT_PLUGIN_COMMIT:?AGENT_PLUGIN_COMMIT must be set to install the agent plugin}"
       HB_AGENT_PLUGIN_DIR="${AGENT_PLUGIN_DIR}"
       HB_AGENT_PLUGIN_REF="${AGENT_PLUGIN_REF}"
-      HB_AGENT_PLUGIN_COMMIT="${AGENT_PLUGIN_COMMIT:-}"
+      HB_AGENT_PLUGIN_COMMIT="${AGENT_PLUGIN_COMMIT}"
       ;;
     *)
       echo "AGENT_PLUGIN must be 'with' or 'without', got '${AGENT_PLUGIN}'" >&2
