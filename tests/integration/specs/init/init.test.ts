@@ -1340,6 +1340,7 @@ describe('sonar init', () => {
           `Organization '${ORG}' is not linked to your DevOps platform`,
         );
         expect(result.stderr).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stderr).not.toContain('utm_');
         expect(result.stdout).not.toContain('Would create a project bound');
       },
       TIMEOUT,
@@ -1442,6 +1443,7 @@ describe('sonar init', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('Created project');
         expect(result.stdout).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stdout).not.toContain('utm_');
         expect(provisionRequests(server)).toHaveLength(1);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
       },
@@ -1482,6 +1484,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stderr).not.toContain('utm_');
         expect(provisionRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
@@ -1605,6 +1608,7 @@ describe('sonar init', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('Created project');
         expect(result.stdout).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stdout).not.toContain('utm_');
         expect(provisionRequests(server)).toHaveLength(1);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
       },
@@ -1659,6 +1663,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stderr).not.toContain('utm_');
         expect(provisionRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
@@ -1872,6 +1877,7 @@ describe('sonar init', () => {
           `Organization '${ORG}' is not linked to your DevOps platform`,
         );
         expect(result.stderr).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stderr).not.toContain('utm_');
         expect(projectsCreated(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
@@ -2051,6 +2057,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain(`/organizations/${ORG}/edit?category=binding`);
+        expect(result.stdout).not.toContain('utm_');
         expect(result.stdout).toContain('Created project');
       },
       TIMEOUT,
