@@ -19,6 +19,7 @@
  */
 
 import {
+  type ChooseFoldersOptions,
   chooseProjectFolders,
   FolderSelectionCancelledError,
 } from '@/commands/link/choose-folder.ts';
@@ -58,7 +59,7 @@ async function readLinkedItems(targetDir: string): Promise<ConfigItem[]> {
  */
 export async function pickFolders(
   projectRoot: string,
-  monorepo: boolean,
+  { monorepo, suggestProject }: Pick<ChooseFoldersOptions, 'monorepo' | 'suggestProject'>,
   { console }: Pick<DetectDeps, 'console'>,
   picker: FolderPicker = new TreeFolderPicker(console),
 ): Promise<FolderSelection> {
@@ -66,7 +67,7 @@ export async function pickFolders(
   const items = await readLinkedItems(targetDir);
   const folders = await chooseProjectFolders(
     targetDir,
-    { inGitRepository, items, monorepo },
+    { inGitRepository, items, monorepo, suggestProject },
     picker,
     console,
   );
@@ -98,7 +99,7 @@ export async function chooseLinkFolder(
   for (;;) {
     let selection: FolderSelection;
     try {
-      selection = await pickFolders(projectRoot, false, deps);
+      selection = await pickFolders(projectRoot, { monorepo: false }, deps);
     } catch (error) {
       if (error instanceof FolderSelectionCancelledError) {
         return { cancelled: true };

@@ -52,7 +52,21 @@ describe('sonar init: repository bound to several projects', () => {
     initGitRepo(harness.cwd.path);
     harness.cwd.writeFile('api/package.json', '{}');
     harness.cwd.writeFile('web/package.json', '{}');
+    harness.cwd.writeFile('docs/package.json', '{}');
   });
+
+  /** The connection the fake server records, which `.sonar-config.json` entries must match. */
+  let connection: { serverUrl: string; organization?: string } = { serverUrl: '' };
+
+  /** Maps folders to projects in `.sonar-config.json`, as an earlier run would have. */
+  function mapFolders(entries: [projectKey: string, path: string][]) {
+    harness.cwd.writeFile(
+      '.sonar-config.json',
+      JSON.stringify({
+        projects: entries.map(([projectKey, path]) => ({ projectKey, path, ...connection })),
+      }),
+    );
+  }
 
   afterEach(async () => {
     await harness.dispose();
@@ -106,6 +120,7 @@ describe('sonar init: repository bound to several projects', () => {
         keys.forEach((key) => builder.withProject(key));
         const server = await builder.start();
         harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
+        connection = { serverUrl: server.recordedAuthServerUrl(), organization: ORG };
         return server;
       },
     },
@@ -132,6 +147,7 @@ describe('sonar init: repository bound to several projects', () => {
         keys.forEach((key) => builder.withProject(key));
         const server = await builder.start();
         harness.withAuth(server.baseUrl(), TOKEN);
+        connection = { serverUrl: server.baseUrl() };
         return server;
       },
     },
@@ -164,7 +180,7 @@ describe('sonar init: repository bound to several projects', () => {
     );
 
     it(
-      'links each ticked folder to the bound project its generated key names',
+      'starts with the folders ticked whose generated key a bound project has, and links them',
       async () => {
         const apiKey = keyFor('api');
         const webKey = keyFor('web');
@@ -174,8 +190,9 @@ describe('sonar init: repository bound to several projects', () => {
         const session = harness.runInteractive('init');
         await session.waitText(`This repo has 2 SonarQube projects: ${apiKey}, ${webKey}`);
         await session.waitText('Choose the project folders');
-        await tick(session, 'api', 1);
-        await tick(session, 'web', 2);
+        await session.waitText('2 selected');
+        expect(session.output()).toContain(`→ ${apiKey}`);
+        expect(session.output()).toContain(`→ ${webKey}`);
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -183,6 +200,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout + result.stderr).not.toContain(UNCHECKED);
         expect(result.stdout).not.toContain('Choose the SonarQube project for');
+        expect(result.stdout + result.stderr).not.toContain('no folder yet');
         expect(linkedPaths()).toEqual([
           [apiKey, 'api'],
           [webKey, 'web'],
@@ -210,6 +228,148 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.exitCode).toBe(0);
         expect(linkedPaths()).toEqual([['web-key', 'web']]);
         expect(creations(server)).toHaveLength(0);
+        expect(result.stdout + result.stderr).toContain(
+          "1 SonarQube project of this repo has no folder yet: api-key. Run 'sonar init' to choose their folders, or name them with 'sonar init --monorepo --root <folder>=<key>'.",
+        );
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'keeps a folder the user unticks out, and names its project as having no folder',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('2 selected');
+        session.write('web');
+        await session.waitText('1 match');
+        session.keyTab();
+        await session.waitText('1 selected');
+        session.write('\x7f'.repeat('web'.length));
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(linkedPaths()).toEqual([[apiKey, 'api']]);
+        expect(result.stdout + result.stderr).toContain(
+          `1 SonarQube project of this repo has no folder yet: ${webKey}.`,
+        );
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'offers only the bound projects without a folder when one folder is mapped already',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey]);
+        mapFolders([[apiKey, 'api']]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText(
+          `This repo has 2 SonarQube projects, and 1 has no folder yet: ${webKey}`,
+        );
+        await session.waitText('1 selected');
+        expect(session.output()).toContain(`linked to ${apiKey}`);
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).not.toContain('of this repo has no folder yet');
+        expect(linkedPaths()).toEqual([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'does not say everything is set up while a bound project has no folder',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey, 'docs-key']);
+        mapFolders([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+
+        const result = await harness.run('init --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('This directory is already linked to the SonarQube projects');
+        expect(output).not.toContain('Nothing left to set up.');
+        expect(output).toContain(
+          "1 SonarQube project of this repo has no folder yet: docs-key. Run 'sonar init' to choose their folders",
+        );
+        expect(linkedPaths()).toEqual([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'opens the folders for the missing project in a terminal once the others are mapped',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey, 'docs-key']);
+        mapFolders([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText(
+          'This repo has 3 SonarQube projects, and 1 has no folder yet: docs-key',
+        );
+        await tick(session, 'docs', 1);
+        session.keyEnter();
+        await session.waitText('Choose the SonarQube project for docs');
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).not.toContain('Nothing left to set up.');
+        expect(linkedPaths()).toEqual([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+          ['docs-key', 'docs'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'says nothing is left once every bound project has a folder',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey]);
+        mapFolders([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+
+        const result = await harness.run('init --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Nothing left to set up.');
+        expect(result.stdout + result.stderr).not.toContain('no folder yet');
       },
       TIMEOUT,
     );
