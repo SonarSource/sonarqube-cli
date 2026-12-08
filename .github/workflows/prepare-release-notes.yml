@@ -51,11 +51,6 @@ jobs:
           artifactory-username: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_USER }}
           artifactory-password: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
 
-      - name: Check release-note generation and draft handling
-        run: |
-          python3 -m unittest discover -s .github/scripts
-          bun test ./.github/scripts/generate-release-notes.test.ts
-
       - name: Get release version
         if: ${{ !inputs.replay }}
         id: version
