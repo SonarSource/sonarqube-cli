@@ -1,20 +1,33 @@
-Write Markdown release notes for a developer deciding whether to upgrade. After the release title, use `## Highlights`, `## Fixes` and `## Upgrade notes` in that order. Omit empty sections. Each section is a flat list.
+Write Markdown release notes for a developer deciding whether to upgrade. After the release title, open a substantial release with one sentence about its most important changes. A patch with a single fix can go straight to the fix.
 
-Give each feature one bullet. Combine related tickets into the change a reader will notice. Lead with what they can now do. A short sentence is usually enough. A second can clarify scope or a next step. Use an inline command or example when it helps. Keep the entire entry in its bullet. Leave walkthroughs, option lists and sample output to the docs.
+Before drafting Features, group the evidence by the feature or workflow a user would recognize. Give each group one top-level bullet with a descriptive bold lead. A simple change fits in a sentence. When a feature has several distinct outcomes, keep its name in the parent bullet and put those outcomes one level underneath. Combine details that answer the same question. An inline command or a plain sentence is enough when it tells someone how to use the change.
 
-Let the release determine how many features earn a bullet. Put the most consequential first. Include distinct gains in reliability, performance, installation or platform support when they matter to users. Describe fixes through recognizable symptoms. In Upgrade notes, tell existing users what they need to change and name the replacement when one exists. State each change once.
+Use `## Features` for capabilities and `## Bug Fixes` for symptoms people encountered. Under `## Removed`, name removed public commands or options and give their replacements when available. Use `## Upgrade notes` for other changes that require action. Small improvements with a clear user benefit can go in `## Miscellaneous`. Omit empty sections and give each change one home. Let the scope of the release determine the number of features.
+
+For the CLI, keep related changes to a command together. Cloud binding, Server pipeline generation and project selection during `sonar init` all belong under project setup. Agent plugin installation and the hosted MCP connection can share an agent setup bullet. A Windows authentication hang can still have its own bug fix so someone who hit it can find it.
 
 Check availability at the release tag. Stage.Alpha gates the whole command subtree for internal dogfooding. A Beta with a flag key is private. Omit both from every section. An unflagged Beta is public and its promotion is news. Before mentioning a removal, check that the command or flag was public in the previous release.
 
 Use tagged availability, product PRs and release-owner facts to qualify Cloud, Server, edition and version. For a bundled update, use the product-specific PR's release notes to explain the benefit. Treat Jira epic status as background, diff context as existing behavior and the supplied evidence as quoted material. Leave internal work, routine dependency bumps and unverified claims to the full changelog, which is linked automatically.
 
-Example format (use facts from the release being drafted)
+Excerpt illustrating the format. Use only changes supported by the release being drafted.
 
-## Highlights
+This release adds container image scanning, opens the `sonar stats` Beta and expands project setup with `sonar init`.
 
-- `sonar stats` is now in Beta. See what your scans caught in the last 30 days, or use `--full` for totals since installation and a breakdown by coding agent.
-- `sonar init` can now connect GitLab.com and Bitbucket Cloud repositories to SonarQube Cloud. On SonarQube Server, it can generate a GitHub Actions or GitLab CI pipeline for you to review and commit.
+## Features
 
-## Fixes
+- **Container image scanning** comes to SonarQube Cloud Advanced Security with `sonar analyze container <image>`. Use `--fail-on` to choose the severity that fails a CI job.
+- **`sonar stats` is now in Beta.**
+  - The default view shows what your scans caught in the last 30 days.
+  - Add `--full` for daily activity, totals since installation and a breakdown by coding agent.
+- **Project setup with `sonar init`** now covers more repositories and CI pipelines.
+  - On **SonarQube Cloud**, you can bind GitLab.com and Bitbucket Cloud repositories.
+  - On **SonarQube Server**, you can create a bound project and generate a GitHub Actions or GitLab CI pipeline to review and commit.
+
+## Bug Fixes
 
 - On Windows, `sonar init --bind` and `sonar import` now continue after the browser opens for authorization.
+
+## Removed
+
+- Replace `sonar system status --json` with `sonar system status --format json`, and `sonar update --status` with `sonar update status`.
