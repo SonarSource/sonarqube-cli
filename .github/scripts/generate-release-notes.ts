@@ -39,6 +39,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
 const DEFAULT_MODEL = 'claude-sonnet-4-6';
+const EDITORIAL_BRIEF = readFileSync(new URL('./release-notes-brief.md', import.meta.url), 'utf8');
 // Adaptive thinking and the final Markdown share this limit.
 const MAX_TOKENS = 8192;
 const ERROR_BODY_PREVIEW_CHARS = 500;
@@ -377,7 +378,6 @@ function buildPrompt(
 
   return [
     `Write GitHub release notes starting with # SonarQube CLI v${short}.`,
-    readFileSync(new URL('./release-notes-brief.md', import.meta.url), 'utf8'),
     'Release evidence',
     'Tagged command registrations and lifecycle (parent stages apply to children):',
     evidence.availability,
@@ -407,6 +407,7 @@ export async function callAnthropic(
     body: JSON.stringify({
       model,
       max_tokens: MAX_TOKENS,
+      system: EDITORIAL_BRIEF,
       messages: [{ role: 'user', content: prompt }],
     }),
   });
@@ -492,7 +493,7 @@ async function main(): Promise<void> {
     if (args.out) {
       console.error('Note: --out is ignored in --dry-run mode (prompt is written to stdout).');
     }
-    process.stdout.write(`${prompt}\n`);
+    process.stdout.write(`${EDITORIAL_BRIEF}\n\n${prompt}\n`);
     return;
   }
 

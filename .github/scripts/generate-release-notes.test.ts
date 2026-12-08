@@ -39,6 +39,9 @@ test('rejects truncated Markdown even if the response contains text', async () =
   );
   try {
     await expect(callAnthropic('fixture', 'test-model', 'evidence')).rejects.toThrow('truncated');
+    const payload = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(payload.system).toContain('at most five user tasks');
+    expect(payload.messages).toEqual([{ role: 'user', content: 'evidence' }]);
   } finally {
     fetch.mockRestore();
   }
