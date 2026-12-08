@@ -65,9 +65,6 @@ h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
 .verdict-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .verdict-tag.good { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
 .verdict-tag.bad { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
-.fails { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
-.fails a { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); text-decoration: none; font-size: 14px; }
-.fails a:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .st { font: 600 11px/1.6 var(--mono); padding: 0 6px; border-radius: 4px; }
 .st.FAIL { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
 .st.ERROR { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
@@ -116,7 +113,7 @@ h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
 .meter i { display: block; height: 100%; background: var(--pass); }
 .run-vs { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .run-vs .worse { color: var(--fail); font-weight: 600; } .run-vs .better { color: var(--pass); font-weight: 600; }
-.tasks, .run-fail, .run-actions { position: relative; z-index: 1; }
+.tasks, .run-actions { position: relative; z-index: 1; }
 .tasks { display: flex; flex-wrap: wrap; gap: 5px; }
 .task { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--mono); text-decoration: none; color: var(--ink-2); }
 .task:hover { box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
@@ -124,9 +121,6 @@ h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .run-actions .chip { padding: 4px 10px; font-size: 12.5px; background: var(--card); }
 .run-actions .chip[aria-pressed="true"] { background: var(--run); border-color: var(--run); color: #fff; }
-.run-fail { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
-.run-fail a { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px 2px 4px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); text-decoration: none; background: var(--card); }
-.run-fail a:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .former { margin: 18px 0 0; font-size: 14px; color: var(--ink-2); }
 .former a { margin-left: 6px; }
 .empty { padding: 24px 28px; border-radius: 14px; border: 1.5px dashed var(--line-2); color: var(--ink-2); }
@@ -249,7 +243,6 @@ const DATA = JSON.parse(decodeURIComponent('__HOME_DATA__'));
 const ref = DATA.reference;
 const runs = DATA.recent || [];
 const former = DATA.former || [];
-const ID = /^[\w.-]+$/;
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -289,18 +282,6 @@ const question = id => (TASKS[id] && TASKS[id].question) || id;
 const runLabel = r => 'CLI ' + r.version + (r.plugin ? ' · plugin ' + r.plugin : '');
 const refLabel = (ref, commit) => /^[0-9a-f]{40}$/.test(ref) ? 'commit ' + ref.slice(0, 7) : ref + (commit ? ' @ ' + commit.slice(0, 7) : '');
 
-const failsOf = {};
-async function loadFails(id) {
-  if (!ID.test(id)) return [];
-  try {
-    const r = await fetch('runs/' + encodeURIComponent(id) + '/run.json', { cache: 'no-cache' });
-    if (!r.ok) return null;
-    const j = await r.json();
-    if (j.schemaVersion !== 2) return null;
-    return (j.trials || []).filter(t => t.status !== 'PASS' && ID.test(t.id)).map(t => ({ id: t.id, task: t.task, status: t.status }));
-  } catch (e) { return null; }
-}
-
 function compare(run) {
   if (!ref || !run) return null;
   const refTasks = new Map(ref.tasks.map(t => [t.id, t]));
@@ -319,17 +300,6 @@ function render(focusSel) {
   if (focusSel) { const f = document.querySelector(focusSel); if (f) f.focus(); }
 }
 
-function failList(runId, cls, max) {
-  const fails = failsOf[runId];
-  if (!fails || !fails.length) return null;
-  const ul = el('ul', { class: cls, 'aria-label': 'Trials that did not pass' });
-  for (const f of fails.slice(0, max || fails.length))
-    ul.append(el('li', {}, el('a', { href: trialHref(runId, f.id) }, el('span', { class: 'st ' + f.status, text: f.status }),
-      cls === 'fails' ? question(f.task) : f.task, cls === 'fails' ? el('span', { class: 'mono', text: 'trial ' + f.id.split('__').pop() }) : null)));
-  if (max && fails.length > max) ul.append(el('li', {}, el('a', { href: runHref(runId), text: '+' + (fails.length - max) + ' more' })));
-  return ul;
-}
-
 function hero() {
   const box = el('section', { class: 'hero', 'aria-labelledby': 'h-answer' });
   const run = runs.find(r => r.runId === selected);
@@ -342,27 +312,26 @@ function hero() {
     const [p, t] = totals(ref);
     box.append(el('p', { class: 'kicker', text: 'Reference, CLI ' + ref.version + ', ' + date(ref.date) }),
       el('h1', { id: 'h-answer', tabindex: '-1' }, 'Reference run: ', el('span', { class: 'n-ref', text: pctOf(p, t) }), ' of trials passed (' + p + ' of ' + t + ').'),
-      el('p', { class: 'hint', text: 'No run since the reference. Start the “Harbor Benchmark” workflow to compare a new CLI build with it.' }),
-      failList(ref.runId, 'fails') || '');
+      el('p', { class: 'hint', text: 'No run since the reference. Start the “Harbor Benchmark” workflow to compare a new CLI build with it.' }));
     return box;
   }
   const [rp, rt] = totals(run);
   const c = compare(run);
+  box.append(el('h1', { id: 'h-answer', tabindex: '-1' }, runLabel(run) + ', ' + date(run.date) + ': ',
+    el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + ').'));
   if (!c || !c.shared.length) {
-    box.append(el('h1', { id: 'h-answer', tabindex: '-1' }, el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + ').'),
-      el('p', { class: 'hint', text: ref ? 'This run shares no task with the reference, so it is not compared.' : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
+    box.append(el('p', { class: 'hint', text: ref ? 'This run shares no task with the reference, so it is not compared.' : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
   } else {
     const P = pctPair(c.run, c.ref);
-    box.append(el('h1', { id: 'h-answer', tabindex: '-1' }, el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + c.run[0] + ' of ' + c.run[1] + '), against ',
-      el('span', { class: 'n-ref', text: P[1] }), ' for the reference.'));
+    box.append(el('p', { class: 'hint' }, 'On the ' + plural(c.shared.length, 'task') + ' shared with the reference (CLI ' + ref.version + '): ',
+      el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + c.run[0] + ' of ' + c.run[1] + '), against ',
+      el('span', { class: 'n-ref', text: P[1] }), ' for the reference (' + c.ref[0] + ' of ' + c.ref[1] + ').'));
     const v = el('div', { class: 'verdict' });
     v.append(c.worse.length ? el('span', { class: 'verdict-tag bad', text: plural(c.worse.length, 'task') + ' did worse' }) : el('span', { class: 'verdict-tag good', text: 'No task did worse' }));
     if (c.better.length) v.append(el('span', { class: 'verdict-tag good', text: plural(c.better.length, 'task') + ' did better' }));
     box.append(v);
   }
-  const fails = failsOf[run.runId];
-  if (fails && fails.length) box.append(el('p', { class: 'hint', text: 'Trials that did not pass:' }), failList(run.runId, 'fails'));
-  else if (fails) box.append(el('p', { class: 'hint' }, 'Every trial passed. ', el('a', { href: runHref(run.runId), text: 'Open the run' }), ' for time, tokens and steps.'));
+  if (rp === rt) box.append(el('p', { class: 'hint' }, 'Every trial passed. ', el('a', { href: runHref(run.runId), text: 'Open the run' }), ' for time, tokens and steps.'));
   return box;
 }
 
@@ -442,7 +411,6 @@ function runCard(run, isRef) {
       task.id, miss ? el('span', { class: 'bad', 'aria-label': miss + ' did not pass', text: '✕' + miss }) : null));
   }
   card.append(chips);
-  const fl = failList(run.runId, 'run-fail', 4); if (fl) card.append(fl);
   if (!isRef && ref) {
     const on = run.runId === selected;
     const b = el('button', { type: 'button', class: 'chip', 'data-sel': run.runId, 'aria-pressed': String(on), text: on ? 'Compared above' : 'Compare with the reference' });
@@ -482,11 +450,9 @@ function footer() {
 }
 
 render();
-const ids = [...new Set([...runs.map(r => r.runId), ref && ref.runId].filter(Boolean))];
 Promise.all([
   fetch('tasks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null)
     .then(j => { if (j && j.schemaVersion === 2) for (const t of j.tasks || []) TASKS[t.id] = t; }).catch(() => {}),
-  ...ids.map(id => loadFails(id).then(f => { failsOf[id] = f; })),
 ]).then(() => render());
 })();
 </script>
