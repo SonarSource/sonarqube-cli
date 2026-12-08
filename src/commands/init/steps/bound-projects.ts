@@ -53,7 +53,7 @@ export async function assignBoundProjects(
       `${describeBound(projectKeys.length, missing.length)}. Name the folder of each: sonar init --monorepo --root <folder>=<key> ...\n${keyList}`,
     );
   }
-  console.info(`${describeBound(projectKeys.length, missing.length)}: ${missing.join(', ')}`);
+  console.info(`${describeBound(projectKeys.length, missing.length)}: ${listKeys(missing)}`);
   const boundKeyOf = boundKeyFinder(missing, remote, deps);
   const folders = await pickBoundFolders(projectRoot, boundKeyOf, deps);
   const { targetDir } = await resolveProjectTarget(projectRoot);
@@ -94,7 +94,14 @@ function describeBound(total: number, missing: number): string {
   if (missing === total) {
     return bound;
   }
-  return `${bound}, and ${missing} ${missing === 1 ? 'has' : 'have'} no folder yet`;
+  return `${bound}, and ${missing} ${missing === 1 ? 'has' : 'have'} no folder here`;
+}
+
+/** A monorepo can bind hundreds of projects, so a sentence names the first few and counts the rest. */
+function listKeys(keys: readonly string[], max = 5): string {
+  const shown = keys.slice(0, max).join(', ');
+  const more = keys.length - max;
+  return more > 0 ? `${shown}, …and ${more} more` : shown;
 }
 
 /** The bound key a folder generates, if any; cached, since the tree asks again for each folder it shows. */
@@ -129,17 +136,21 @@ async function pickBoundFolders(
   }
 }
 
-/** A bound project nobody gave a folder is not onboarded, so the user hears which and how to add it. */
+/**
+ * A bound project nobody gave a folder is not onboarded. A checkout may leave projects out on
+ * purpose, so the warning says how to add them without assuming it is a mistake.
+ */
 export function warnUnassigned(keys: readonly string[], console: DetectDeps['console']): void {
   if (keys.length === 0) {
     return;
   }
-  const subject =
-    keys.length === 1
-      ? '1 SonarQube project of this repo has'
-      : `${keys.length} SonarQube projects of this repo have`;
+  const one = keys.length === 1;
+  const subject = one
+    ? '1 SonarQube project of this repo has'
+    : `${keys.length} SonarQube projects of this repo have`;
+  const [folder, them] = one ? ['its folder', 'it'] : ['their folders', 'them'];
   console.warn(
-    `${subject} no folder yet: ${keys.join(', ')}. Run 'sonar init' to choose their folders, or name them with 'sonar init --monorepo --root <folder>=<key>'.`,
+    `${subject} no folder here: ${listKeys(keys)}. If that is not intentional, run 'sonar init' to choose ${folder}, or name ${them} with 'sonar init --monorepo --root <folder>=<key>'.`,
   );
 }
 
