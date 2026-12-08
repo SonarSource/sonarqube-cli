@@ -395,7 +395,9 @@ export async function importHandler(
       );
     }
     reportOutcome(succeeded, failed, skipped.length, outroLink, console);
-    onboarding?.completed();
+    if (succeeded > 0) {
+      onboarding?.completed();
+    }
     return;
   }
 
