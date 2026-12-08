@@ -41,7 +41,7 @@ const ANTHROPIC_API_VERSION = '2023-06-01';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const EDITORIAL_BRIEF = readFileSync(new URL('./release-notes-brief.md', import.meta.url), 'utf8');
 // Adaptive thinking and the final Markdown share this limit.
-const MAX_TOKENS = 8192;
+const MAX_TOKENS = 16_384;
 const ERROR_BODY_PREVIEW_CHARS = 500;
 const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
 

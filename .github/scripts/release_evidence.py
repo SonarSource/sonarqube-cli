@@ -88,15 +88,22 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def registration_sources(ref):
+    # Public docs are refreshed after release. Read registrations at the exact revision.
+    for path in git("ls-tree", "-r", "--name-only", ref, "src/commands").splitlines():
+        if path.endswith(("/command-tree.ts", "/register.ts")):
+            yield git("show", f"{ref}:{path}").splitlines()
+
+
 def availability(upper, previous):
-    # Generated documentation is refreshed after release. Read the declarations at the selected tag.
-    paths = git("ls-tree", "-r", "--name-only", upper, "src/commands").splitlines()
-    paths = [p for p in paths if p.endswith(("/command-tree.ts", "/register.ts"))]
-    declarations = []
-    for path in paths:
-        for line in git("show", f"{upper}:{path}").splitlines():
-            if re.search(r"\.(?:command|stage)\(", line):
-                declarations.append(line.strip())
+    declarations = [line.strip() for lines in registration_sources(upper) for line in lines
+                    if re.search(r"\.(?:command|stage)\(|\bStage\.", line)]
+    if previous:
+        # Keep the flag or command next to its old gate so removed private options can be identified.
+        old_gates = ["\n".join(lines[max(0, i - 5):i + 1]) for lines in registration_sources(previous)
+                     for i, line in enumerate(lines) if re.search(r"\bStage\.(?:Alpha|Beta)\b", line)]
+        if old_gates:
+            declarations.extend([f"Lifecycle excerpts at {previous} (before this release):", *old_gates])
     return "\n".join(declarations)
 
 

@@ -3,10 +3,24 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from release_evidence import notes_for_commits, release_section
+from release_evidence import availability, notes_for_commits, release_section
 
 
 class ReleaseEvidenceTest(unittest.TestCase):
+    @patch("release_evidence.registration_sources")
+    def test_distinguishes_public_beta_from_previous_private_options(self, sources):
+        sources.side_effect = [
+            [["root.command('stats')", "  .stage(Stage.Beta())",
+              "root.command('admin')", "  .stage(Stage.Alpha)", "  .command('onboard-ci')"]],
+            [["root.command('stats')", "  .stage(Stage.Alpha)", "  .addOption(new SonarOption(",
+              "    '--since <date>',", "    'Start date',", "  ).stage(Stage.Alpha))"]],
+        ]
+        current, previous = availability("v2", "v1").split("Lifecycle excerpts at v1")
+        self.assertIn("root.command('stats')\n.stage(Stage.Beta())", current)
+        self.assertIn("root.command('admin')\n.stage(Stage.Alpha)\n.command('onboard-ci')", current)
+        self.assertNotIn("--since", current)
+        self.assertIn("'--since <date>'", previous)
+
     def test_section_keeps_subheadings_and_stops_at_template_footer(self):
         body = "# Release Notes\n### Navigation\nC++ definitions.\n____\nUpdates the package pin."
         self.assertEqual(release_section(body), "### Navigation\nC++ definitions.")
