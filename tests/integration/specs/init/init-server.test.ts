@@ -541,11 +541,13 @@ describe('sonar init: Server binding', () => {
     it(
       'rejects ambiguous settings before creation',
       async () => {
+        harness.state().withTelemetryEnabled();
         const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
         const result = await harness.run(`init ${roots} --bind --non-interactive`);
         expect(result.exitCode).toBe(2);
         expect(result.stderr).toContain('--dop-setting <key>');
         expectNoCreation(server);
+        expectOneBindDecision('failed');
       },
       TIMEOUT,
     );
@@ -594,7 +596,7 @@ describe('sonar init: Server binding', () => {
             );
           }
           expectNoCreation(server);
-          expectOneBindDecision();
+          expectOneBindDecision('declined');
         },
         TIMEOUT,
       );
@@ -624,7 +626,7 @@ describe('sonar init: Server binding', () => {
               expect(event.event_payload.failure_reason).toBe('no_project_available');
           }
           expectNoCreation(server);
-          expectOneBindDecision(explicit ? 'success' : 'skipped');
+          expectOneBindDecision(explicit ? 'failed' : 'skipped');
         },
         TIMEOUT,
       );

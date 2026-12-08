@@ -223,8 +223,12 @@ async function bindServerRoots(
     const plan = await backend.plan(options, console);
     return await importPlannedBatch(roots, slug, noun, plan, deps);
   } catch (error) {
-    if (error instanceof ServerImportUnavailableError && deps.intent?.kind !== 'bind') {
+    if (error instanceof ServerImportDeclinedError) {
+      bindOutcome = 'declined';
+    } else if (error instanceof ServerImportUnavailableError && deps.intent?.kind !== 'bind') {
       bindOutcome = 'skipped';
+    } else {
+      bindOutcome = 'failed';
     }
     return handleServerBindingFailure(roots, deps, error);
   } finally {
