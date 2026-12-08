@@ -80,6 +80,7 @@ describe('sonar init', () => {
   }
 
   const NO_PROJECT = 'No SonarQube project exists for this directory yet.';
+  const NO_PROJECT_OPTIONS = 'No Sonar project exists for this directory yet.';
 
   function withImportableRepo(alm: string, slug: string) {
     return (server: ReturnType<typeof newCloudServer>) =>
@@ -219,7 +220,7 @@ describe('sonar init', () => {
       const result = await harness.run('init');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain(NO_PROJECT);
+      expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
     },
     TIMEOUT,
   );
@@ -236,7 +237,7 @@ describe('sonar init', () => {
       const result = await harness.run('init --path frontend');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain(NO_PROJECT);
+      expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
     },
     TIMEOUT,
   );
@@ -252,7 +253,7 @@ describe('sonar init', () => {
       const result = await harness.run('init');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain(NO_PROJECT);
+      expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
       expect(result.stdout).not.toContain('Nothing left to set up');
     },
     TIMEOUT,
@@ -324,7 +325,7 @@ describe('sonar init', () => {
       const result = await harness.run('init');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain(NO_PROJECT);
+      expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
       expect(result.stdout).not.toContain('Nothing left to set up');
     },
     TIMEOUT,
@@ -394,7 +395,7 @@ describe('sonar init', () => {
       const result = await harness.run('init');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain(NO_PROJECT);
+      expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
       expect(result.stderr).not.toContain('local_only');
     },
     TIMEOUT,
@@ -431,8 +432,8 @@ describe('sonar init', () => {
       const result = await harness.run('init');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain(NO_PROJECT);
-      expect(result.stderr).toContain("Run 'sonar init' again with --link <key>.");
+      expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
+      expect(result.stderr).toContain('Link an existing project:   sonar init --link <key>');
       expect(server.getRecordedRequests().some((r) => r.path === '/api/projects/create')).toBe(
         false,
       );
@@ -479,7 +480,7 @@ describe('sonar init', () => {
   );
 
   it(
-    'leaves --bind out of the options it lists when the remote cannot be bound',
+    'lists --bind as not possible when the remote cannot be bound',
     async () => {
       await signInToCloud(() => {});
       withRemote('https://gitlab.example.com/example/repository.git');
@@ -487,8 +488,8 @@ describe('sonar init', () => {
       const result = await harness.run('init --non-interactive');
 
       expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain("Run 'sonar init' again with --link <key>.");
-      expect(result.stderr).not.toContain('--bind');
+      expect(result.stderr).toContain('Link an existing project:   sonar init --link <key>');
+      expect(result.stderr).toContain('sonar init --bind   (not possible here:');
     },
     TIMEOUT,
   );
@@ -1356,7 +1357,7 @@ describe('sonar init', () => {
         const result = await harness.run('init --non-interactive --dry-run');
 
         expect(result.exitCode).toBe(2);
-        expect(result.stderr).toContain(NO_PROJECT);
+        expect(result.stderr).toContain(NO_PROJECT_OPTIONS);
       },
       TIMEOUT,
     );
@@ -3583,7 +3584,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(2);
         const output = result.stdout + result.stderr;
-        expect(output).toContain("Run 'sonar init' again with --link <key>.");
+        expect(output).toContain('Link an existing project:   sonar init --link <key>');
         expect(output).not.toContain('--create');
         expect(createRequests(server)).toEqual([]);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);

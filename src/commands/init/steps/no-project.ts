@@ -21,7 +21,6 @@
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { ProjectsClient } from '@/core/server/projects.ts';
 
-import { missingDecision } from '../decision.ts';
 import type { InitOutcome, NoProjectPath } from '../init-outcome.ts';
 import { generateProjectProposal } from '../key-proposal.ts';
 import type { DetectDeps } from './detect.ts';
@@ -76,7 +75,19 @@ export async function findProjectUnderGeneratedKey(
   return existing?.key;
 }
 
-function reportNoProject({ console, interactive, intent }: DetectDeps): InitOutcome {
+function noProjectOptions(orgKey: string | undefined): InvalidOptionError {
+  const where = orgKey === undefined ? '' : ` in ${orgKey}`;
+  return new InvalidOptionError(
+    'No Sonar project exists for this directory yet.',
+    [
+      'Link an existing project:   sonar init --link <key>',
+      'Create one bound to the repo: sonar init --bind   (not possible here: no git remote)',
+      `Your token can't create projects${where}. Ask an admin, or create it in the UI and link it.`,
+    ].join('\n  → '),
+  );
+}
+
+function reportNoProject({ auth, console, interactive, intent }: DetectDeps): InitOutcome {
   if (intent?.kind === 'link') {
     throw new NoProjectAvailableError(
       new InvalidOptionError(
@@ -87,7 +98,7 @@ function reportNoProject({ console, interactive, intent }: DetectDeps): InitOutc
   }
   // A run without a terminal binds whenever it can, so only linking a named project is left.
   if (!interactive) {
-    throw new NoProjectAvailableError(missingDecision(NO_PROJECT, ['--link <key>']));
+    throw new NoProjectAvailableError(noProjectOptions(auth.orgKey));
   }
   console.info(
     `${NO_PROJECT} Creating a project without repository binding is not supported.`,
