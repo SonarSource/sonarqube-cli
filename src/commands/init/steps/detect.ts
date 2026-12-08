@@ -156,6 +156,25 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
 
   // Only the server binding proves the project exists; a key in local config may name none.
   const binding = await lookupRemoteBinding(deps, remote);
+  return pathForBinding(binding, { projectRoot, remote, mapped, onPath }, deps);
+}
+
+/** The onboarding path for what the server binds the git remote to. */
+function pathForBinding(
+  binding: GitRemoteBinding,
+  {
+    projectRoot,
+    remote,
+    mapped,
+    onPath,
+  }: {
+    projectRoot: string;
+    remote: string;
+    mapped: readonly { projectKey: string; projectRoot: string }[];
+    onPath: CompleteProjectMapping[];
+  },
+  deps: DetectDeps,
+): Promise<InitPath> | InitPath {
   switch (binding.kind) {
     case 'in-org':
       return {
@@ -165,6 +184,10 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         projectKey: binding.projectKey,
       };
     case 'several':
+      // `--bind` asks for one more project bound to the repository, which a monorepo may well want.
+      if (deps.intent?.kind === 'bind') {
+        break;
+      }
       return {
         path: 'bound-several',
         projectRoot,
@@ -173,7 +196,7 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         linked: mapped.filter(({ projectKey }) => binding.projectKeys.includes(projectKey)),
       };
     case 'other-org':
-      throw otherOrganizationError(auth, recordedOtherOrganization(onPath, auth));
+      throw otherOrganizationError(deps.auth, recordedOtherOrganization(onPath, deps.auth));
     case 'unknown':
       deps.console.info(
         'Could not check whether this repository is already bound; continuing without that check.',
@@ -214,6 +237,7 @@ async function completeOrMissing(
     remote,
     projectKeys: binding.projectKeys,
     linked: mapped.filter(({ projectKey }) => !unassignedKeys.includes(projectKey)),
+    complete: { ...complete, unassignedKeys },
   };
 }
 

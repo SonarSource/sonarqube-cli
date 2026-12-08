@@ -41,6 +41,12 @@ function okJsonResponse(body: unknown): Response {
   } as Response;
 }
 
+/** The URL a mocked `fetch` was called with, whatever form it took. */
+function urlOf(input: string | URL | Request): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 describe('ProjectBindingsClient', () => {
   let client: ProjectBindingsClient;
   let fetchSpy: ReturnType<typeof spyOn>;
@@ -63,7 +69,7 @@ describe('ProjectBindingsClient', () => {
       const key = await client.getProjectKeyByGitRemote(remoteUrl).orThrow();
       expect(key).toBe('my-project');
       expect(lastFetchUrl(fetchSpy)).toBe(
-        `${SERVER_URL}/api/v2/dop-translation/project-bindings?repositoryUrl=${encodeURIComponent(remoteUrl)}`,
+        `${SERVER_URL}/api/v2/dop-translation/project-bindings?repositoryUrl=${encodeURIComponent(remoteUrl)}&pageIndex=1&pageSize=500`,
       );
     });
 
@@ -91,7 +97,7 @@ describe('ProjectBindingsClient', () => {
       const key = await client.getProjectKeyByGitRemote(remoteWithCredentials).orThrow();
       expect(key).toBe('my-project');
       expect(lastFetchUrl(fetchSpy)).toBe(
-        `${SERVER_URL}/api/v2/dop-translation/project-bindings?repositoryUrl=${encodeURIComponent(sanitizedRemote)}`,
+        `${SERVER_URL}/api/v2/dop-translation/project-bindings?repositoryUrl=${encodeURIComponent(sanitizedRemote)}&pageIndex=1&pageSize=500`,
       );
     });
 
@@ -296,6 +302,90 @@ describe('ProjectBindingsClient', () => {
       expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
         kind: 'several',
         projectKeys: ['project-a', 'project-b'],
+      });
+    });
+
+    it('reads every page of SonarQube Server bindings for a large monorepo', async () => {
+      const firstPage = Array.from({ length: 500 }, (_, i) => ({
+        projectId: `id-${i}`,
+        projectKey: `key-${i}`,
+      }));
+      fetchSpy = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          okJsonResponse({
+            projectBindings: firstPage,
+            page: { pageIndex: 1, pageSize: 500, total: 501 },
+          }),
+        )
+        .mockResolvedValueOnce(
+          okJsonResponse({
+            projectBindings: [{ projectId: 'id-500', projectKey: 'key-500' }],
+            page: { pageIndex: 2, pageSize: 500, total: 501 },
+          }),
+        );
+      const binding = await client.resolveGitRemoteBinding(remoteUrl).orThrow();
+      expect(binding.kind).toBe('several');
+      expect(binding.kind === 'several' && binding.projectKeys).toHaveLength(501);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(new URL(String(fetchSpy.mock.calls[1][0])).searchParams.get('pageIndex')).toBe('2');
+    });
+
+    it('is unknown on SonarQube Server when a later page fails', async () => {
+      fetchSpy = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          okJsonResponse({
+            projectBindings: [{ projectId: 'id-1', projectKey: 'key-1' }],
+            page: { pageIndex: 1, pageSize: 1, total: 2 },
+          }),
+        )
+        .mockResolvedValueOnce({ ...okJsonResponse({}), ok: false, status: 500 });
+      expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
+        kind: 'unknown',
+      });
+    });
+
+    it('looks up many SonarCloud bindings in batches that keep each URL short', async () => {
+      const ids = Array.from({ length: 120 }, (_, i) => `proj:${i}`);
+      const keysOf = (url: string) =>
+        (new URL(url).searchParams.get('projectIds') ?? '').split(',').map((id) => `key-${id}`);
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((input: string | URL | Request) => {
+        const url = urlOf(input);
+        if (url.includes('/dop-translation/project-bindings')) {
+          return Promise.resolve(
+            okJsonResponse({ bindings: ids.map((projectId) => ({ projectId })) }),
+          );
+        }
+        return Promise.resolve(okJsonResponse({ components: keysOf(url).map((key) => ({ key })) }));
+      }) as typeof fetch);
+
+      const binding = await cloudClient.resolveGitRemoteBinding(remoteUrl, 'my-org').orThrow();
+
+      expect(binding.kind === 'several' && binding.projectKeys).toHaveLength(120);
+      const searches = (fetchSpy.mock.calls as [string | URL | Request][])
+        .map(([input]) => new URL(urlOf(input)))
+        .filter((url) => url.pathname.endsWith('/search_projects'));
+      expect(
+        searches.map((url) => (url.searchParams.get('projectIds') ?? '').split(',').length),
+      ).toEqual([50, 50, 20]);
+    });
+
+    it('is unknown when one SonarCloud batch answers unusably', async () => {
+      const ids = Array.from({ length: 60 }, (_, i) => `proj:${i}`);
+      let searches = 0;
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((input: string | URL | Request) => {
+        if (urlOf(input).includes('/dop-translation/project-bindings')) {
+          return Promise.resolve(
+            okJsonResponse({ bindings: ids.map((projectId) => ({ projectId })) }),
+          );
+        }
+        searches++;
+        return Promise.resolve(
+          okJsonResponse(searches === 1 ? { components: [{ key: 'a' }] } : {}),
+        );
+      }) as typeof fetch);
+
+      expect(await cloudClient.resolveGitRemoteBinding(remoteUrl, 'my-org').orThrow()).toEqual({
+        kind: 'unknown',
       });
     });
 

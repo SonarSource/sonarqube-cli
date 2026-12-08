@@ -66,6 +66,8 @@ export type InitPath =
       projectKeys: readonly string[];
       /** The bound projects `.sonar-config.json` already maps, with their folders. */
       linked: readonly { projectKey: string; projectRoot: string }[];
+      /** The file already linked this directory: what the run reports if the user backs out. */
+      complete?: Extract<InitPath, { path: 'complete' }>;
     }
   /** No project exists yet and the user agreed to bind the new one to the repository. */
   | {

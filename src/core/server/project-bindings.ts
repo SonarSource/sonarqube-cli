@@ -26,7 +26,7 @@ import type { HttpClientError } from './errors.ts';
 import { stripGitRemoteUrlUserinfo } from './git-remote-url.ts';
 import type { SonarHttpClient } from './http-client.ts';
 import { hasNextPage, type Paging } from './paging.ts';
-import { MAX_PAGE_SIZE } from './projects.ts';
+import { MAX_PAGE_SIZE, PROJECT_IDS_PER_REQUEST } from './projects.ts';
 
 const DOP_PLATFORMS = ['github', 'gitlab', 'azure', 'bitbucket', 'bitbucketcloud'] as const;
 
@@ -114,22 +114,46 @@ export class ProjectBindingsClient {
     });
   }
 
-  /** Bound project keys; null when the remote is bound to none, undefined when the answer was unusable. */
+  /**
+   * Bound project keys over every page; null when the remote is bound to none, undefined when any
+   * page was unusable. A monorepo can bind more projects than one page holds.
+   */
   private getSqsProjectKeysByRemoteUrl(
     remoteUrl: string,
   ): ResultAsync<string[] | null | undefined, HttpClientError> {
-    const endpoint = `/api/v2/dop-translation/project-bindings?repositoryUrl=${encodeURIComponent(remoteUrl)}`;
-    return this.client
-      .getSafe<{
-        projectBindings: Array<{ projectId: string; projectKey: string }>;
-      }>(endpoint)
-      .map((result) => {
-        const bindings = result.response.ok ? result.value?.projectBindings : undefined;
-        if (!Array.isArray(bindings)) {
-          return undefined;
-        }
-        return bindings.length === 0 ? null : uniqueValues(bindings.map((b) => b.projectKey));
-      });
+    const fetchPage = (
+      pageIndex: number,
+      found: Array<string | undefined>,
+    ): ResultAsync<Array<string | undefined> | undefined, HttpClientError> =>
+      this.client
+        .getSafe<{
+          projectBindings: Array<{ projectId: string; projectKey: string }>;
+          page?: Paging;
+        }>('/api/v2/dop-translation/project-bindings', {
+          repositoryUrl: remoteUrl,
+          pageIndex,
+          pageSize: MAX_PAGE_SIZE,
+        })
+        .andThen((result) => {
+          const bindings = result.response.ok ? result.value?.projectBindings : undefined;
+          if (!Array.isArray(bindings)) {
+            return okAsync(undefined);
+          }
+          const keys = [...found, ...bindings.map((b) => b.projectKey)];
+          const page = result.value?.page;
+          // An answer without paging is a single page.
+          const last =
+            !page ||
+            bindings.length === 0 ||
+            !hasNextPage({ ...page, pageIndex, pageSize: page.pageSize || MAX_PAGE_SIZE });
+          return last ? okAsync(keys) : fetchPage(pageIndex + 1, keys);
+        });
+    return fetchPage(1, []).map((keys) => {
+      if (keys === undefined) {
+        return undefined;
+      }
+      return keys.length === 0 ? null : uniqueValues(keys);
+    });
   }
 
   /** Bound project ids; null when the remote is bound to none, undefined when the answer was unusable. */
@@ -148,8 +172,30 @@ export class ProjectBindingsClient {
       });
   }
 
-  /** Keys of the organization's projects with these ids; undefined when the response was unusable. */
+  /**
+   * Keys of the organization's projects with these ids; undefined when any response was unusable.
+   * The ids go in batches, which keeps each URL short and each answer on one page.
+   */
   private searchSonarCloudProjectKeysByIds(
+    projectIds: string[],
+    orgKey: string,
+  ): ResultAsync<string[] | undefined, HttpClientError> {
+    let keys: ResultAsync<string[] | undefined, HttpClientError> = okAsync([]);
+    for (let start = 0; start < projectIds.length; start += PROJECT_IDS_PER_REQUEST) {
+      const batch = projectIds.slice(start, start + PROJECT_IDS_PER_REQUEST);
+      // Chained rather than parallel: a few small requests at most, and one failure ends them.
+      keys = keys.andThen((found) =>
+        found === undefined
+          ? okAsync(undefined)
+          : this.searchSonarCloudProjectKeyBatch(batch, orgKey).map(
+              (batchKeys) => batchKeys && [...found, ...batchKeys],
+            ),
+      );
+    }
+    return keys;
+  }
+
+  private searchSonarCloudProjectKeyBatch(
     projectIds: string[],
     orgKey: string,
   ): ResultAsync<string[] | undefined, HttpClientError> {
@@ -157,7 +203,7 @@ export class ProjectBindingsClient {
       .getSafe<{ components: Array<{ key: string }> }>('/api/components/search_projects', {
         projectIds: projectIds.join(','),
         organization: orgKey,
-        ps: MAX_PAGE_SIZE,
+        ps: PROJECT_IDS_PER_REQUEST,
       })
       .map((result) => {
         if (!result.response.ok) {

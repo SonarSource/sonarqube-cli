@@ -268,15 +268,43 @@ async function run(
     : deps;
   const detected = await detectInitPath(projectRoot, pickingDeps);
   if (detected.path === 'bound-several') {
-    const roots = await assignBoundProjects(detected, deps);
-    telemetry.markMonorepo();
-    return { outcome: await runMonorepoRoots(projectRoot, deps, roots, false), auth };
+    const assigned = await assignBoundOrBackOut(detected, deps, telemetry);
+    if ('complete' in assigned) {
+      const project = telemetry.detected(initPathIdOf(assigned.complete));
+      return { outcome: await runDetectedPath(assigned.complete, deps, project), auth };
+    }
+    return { outcome: await runMonorepoRoots(projectRoot, deps, assigned.roots, false), auth };
   }
   const project = telemetry.detected(initPathIdOf(detected));
   if (detected.path === 'no-project' && !project.has('project_bind')) {
     project.record('project_bind', 'skipped');
   }
   return { outcome: await runDetectedPath(detected, pickingDeps, project), auth };
+}
+
+/**
+ * Leaving the prompts of a directory the file already links reports what is linked, as a run that
+ * never offered the missing projects would; anywhere else it ends the onboarding. Every other run
+ * onboards, or fails onboarding, a monorepo.
+ */
+async function assignBoundOrBackOut(
+  detected: Extract<InitPath, { path: 'bound-several' }>,
+  deps: DetectDeps,
+  telemetry: InitTelemetryRecorder,
+): Promise<
+  { roots: readonly MonorepoRootOption[] } | { complete: Extract<InitPath, { path: 'complete' }> }
+> {
+  try {
+    const roots = await assignBoundProjects(detected, deps);
+    telemetry.markMonorepo();
+    return { roots };
+  } catch (error) {
+    if (error instanceof OnboardingCancelledError && detected.complete) {
+      return { complete: detected.complete };
+    }
+    telemetry.markMonorepo();
+    throw error;
+  }
 }
 
 async function runMonorepoRoots(
