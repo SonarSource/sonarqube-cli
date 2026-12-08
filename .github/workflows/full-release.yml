@@ -3,6 +3,10 @@ name: Automate release
 on:
   workflow_dispatch:
     inputs:
+      notes-reviewed:
+        description: 'I reviewed the release notes'
+        type: boolean
+        default: false
       short-description:
         description: 'A short description for the release ticket'
         required: true
@@ -15,37 +19,37 @@ on:
 
 jobs:
   check-draft-exists:
-    name: Check draft release exists
+    name: Verify reviewed release notes
     runs-on: sonar-xs
     # contents: write is required — draft releases are only visible to tokens with write access.
     permissions:
       contents: write
     outputs:
       release-version: ${{ steps.version.outputs.release-version }}
+      draft-id: ${{ steps.review.outputs.draft-id }}
+      notes-artifact: reviewed-release-notes-${{ github.run_attempt }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Get release version
         id: version
         uses: SonarSource/release-github-actions/get-release-version@279e14e6c7636163516a5ccb93b0e29005bbd776 # 1.9.15
         with:
           branch: ${{ inputs.branch }}
 
-      - name: Verify draft release exists for expected version
+      - name: Verify and snapshot the reviewed draft
+        id: review
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.version.outputs.release-version }}
-        run: |
-          echo "Expecting a draft release tagged '$VERSION'."
-          IS_DRAFT=$(gh release view "$VERSION" --json isDraft -q '.isDraft' 2>/dev/null || echo "missing")
-          if [ "$IS_DRAFT" = "true" ]; then
-            echo "Found a draft release tagged '$VERSION'. Proceeding."
-          elif [ "$IS_DRAFT" = "false" ]; then
-            echo "::error::Release '$VERSION' already exists and is published. Aborting to avoid duplicate publication."
-            exit 1
-          else
-            echo "::error::No draft release tagged '$VERSION' found. Run prepare-release-notes.yml first to generate and review the release notes."
-            exit 1
-          fi
+          REVIEWED: ${{ inputs.notes-reviewed }}
+        run: bash .github/scripts/release-draft.sh review
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: reviewed-release-notes-${{ github.run_attempt }}
+          path: reviewed-release-notes.md
+          if-no-files-found: error
 
   release:
     name: Release
@@ -131,28 +135,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Copy draft body to published release and delete draft
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.check-draft-exists.outputs.notes-artifact }}
+
+      - name: Publish the reviewed snapshot and clean up its draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          DRAFT_VERSION: ${{ needs.check-draft-exists.outputs.release-version }}
+          DRAFT_ID: ${{ needs.check-draft-exists.outputs.draft-id }}
           RELEASED_VERSION: ${{ needs.release.outputs.released-version }}
-        run: |
-          set -euo pipefail
-          echo "Copying notes from draft '$DRAFT_VERSION' to published release '$RELEASED_VERSION'..."
-          gh release view "$DRAFT_VERSION" --json body --jq '.body' > release-notes.md
-          gh release edit "$RELEASED_VERSION" --notes-file release-notes.md
-
-          IS_DRAFT=$(gh release view "$DRAFT_VERSION" --json isDraft -q '.isDraft' 2>/dev/null || echo "missing")
-          if [ "$IS_DRAFT" = "true" ]; then
-            echo "Deleting draft release '$DRAFT_VERSION'..."
-            gh release delete "$DRAFT_VERSION" --yes
-          elif [ "$DRAFT_VERSION" = "$RELEASED_VERSION" ]; then
-            echo "Release '$RELEASED_VERSION' was published from the draft in place; notes copied, skipping delete."
-          else
-            echo "No draft release '$DRAFT_VERSION' to delete (isDraft=$IS_DRAFT)."
-          fi
-          echo "Done."
+        run: bash .github/scripts/release-draft.sh publish
 
   publish-chocolatey:
     name: Publish Chocolatey package
