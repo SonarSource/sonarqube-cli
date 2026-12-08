@@ -353,7 +353,7 @@ function render(app, ctx) {
       el('span', { text: 'On the ' + plural(shared.length, 'task') + ' both ran, against reference CLI ' + compareTo.run.cliVersion + '.' })));
   } else {
     app.append(el('h1', {}, el('span', { class: isRef ? 'n-ref' : 'n-run', text: pctOf(passed, judged(all).length) }), ' of trials passed (' + passed + ' of ' + judged(all).length + errorNote(all) + ').'));
-    app.append(el('div', { class: 'verdict' }, el('span', { class: 'tag plain', text: isRef ? 'This is the reference: other runs are compared with it' : isFormer ? 'A former reference: only its summary is kept' : ref ? 'No task in common with the reference' : 'No reference yet to compare with' })));
+    app.append(el('div', { class: 'verdict' }, el('span', { class: 'tag plain', text: isRef ? 'This is the reference: other runs are compared with it' : isFormer ? 'A former reference: only its summary is kept' : ref ? ([...mine.keys()].some(k => theirs.has(k)) ? 'Every trial of the tasks in common with the reference ended in an error' : 'No task in common with the reference') : 'No reference yet to compare with' })));
   }
   app.append(el('div', { class: 'meta' }, el('span', { text: plural(mine.size, 'task') + ', ' + plural(info.attempts, 'attempt') + ' asked per task' }),
     all.length < mine.size * info.attempts ? el('span', { text: plural(mine.size * info.attempts - all.length, 'trial') + ' missing: a machine was lost' }) : null,
@@ -414,6 +414,7 @@ function render(app, ctx) {
       notes.append(el('span', { text: plural(noMeasure.length, 'trial') + ' with no ' + m.label.toLowerCase() + ', not on the chart:' }), ul);
     }
     if (!other && compareTo) notes.append(el('span', { text: 'The reference did not run this task, so it is not compared.' }));
+    if (other && !(judged(other).length && judged(list).length)) notes.append(el('span', { text: 'Every trial of this task ended in an error, here or in the reference, so it is not compared.' }));
     if (notes.childNodes.length) sec.append(notes);
     if (!isFormer) sec.append(trialTable(info, list, m));
     app.append(sec);

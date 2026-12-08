@@ -204,6 +204,7 @@ const median = xs => { const s = xs.filter(x => x != null).sort((a, b) => a - b)
 async function getJSON(p) { const r = await fetch(p, { cache: 'no-cache' }); if (!r.ok) throw new Error('missing'); const j = await r.json(); if (j.schemaVersion !== 2) throw new Error('schema'); return j; }
 
 const judged = ts => ts.filter(t => t.status !== 'ERROR');
+const emptyLabel = ts => ts.length ? 'errors only' : 'not run';
 const errorNote = ts => { const n = ts.length - judged(ts).length; return n ? ', ' + n + (n === 1 ? ' error' : ' errors') : ''; };
 
 const MEASURES = [
@@ -233,14 +234,14 @@ function taskCard(task, versions, m, q) {
   const W = 520, L = 46, R = 16, T = 18, B = 34, H = 170;
   const max = m.max ? m.max() : niceMax(Math.max(...have.map(p => p.val), 0) * 1.1);
   const X = i => L + (W - L - R) * (versions.length === 1 ? 0.5 : i / (versions.length - 1)), Y = v => T + (H - T - B) * (1 - v / max);
-  const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': m.label + ' for ' + task + ' by version: ' + pts.map(p => p.v.version + ' ' + (p.val == null ? 'not run' : m.fmt(p.val))).join(', ') });
+  const s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': m.label + ' for ' + task + ' by version: ' + pts.map(p => p.v.version + ' ' + (p.val == null ? emptyLabel(p.ts) : m.fmt(p.val))).join(', ') });
   if (have.length) for (let i = 0; i <= 4; i++) { const v = max * i / 4; s.append(svg('line', { class: 'gl', x1: L, x2: W - R, y1: Y(v), y2: Y(v) }), txt({ class: 'ax', x: L - 8, y: Y(v) + 4, 'text-anchor': 'end' }, m.fmt(v))); }
   pts.forEach((p, i) => s.append(txt({ class: 'ax', x: X(i), y: H - 12, 'text-anchor': 'middle' }, p.v.version)));
   let d = '', pen = false;
   pts.forEach((p, i) => { if (p.val == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i) + ',' + Y(p.val); pen = true; });
   if (d) s.append(svg('path', { class: 'lin', d }));
   pts.forEach((p, i) => {
-    if (p.val == null) { s.append(txt({ class: 'gap', x: X(i), y: Y(max / 2), 'text-anchor': 'middle' }, 'not run')); return; }
+    if (p.val == null) { s.append(txt({ class: 'gap', x: X(i), y: Y(max / 2), 'text-anchor': 'middle' }, emptyLabel(p.ts))); return; }
     const a = svg('a', { class: 'pt-link', href: runHref(p.v.runId), 'aria-label': p.v.version + ': ' + m.fmt(p.val) + '. Open this run' });
     a.append(Object.assign(svg('title'), { textContent: p.v.version + ', ' + date(p.v.date) + ': ' + m.fmt(p.val) + (m.key === 'success' ? ' (' + p.ts.filter(t => t.status === 'PASS').length + ' of ' + judged(p.ts).length + errorNote(p.ts) + ')' : '') }),
       svg('circle', { class: 'pt' + (p.v.current ? ' now' : ''), cx: X(i), cy: Y(p.val), r: 5.5 }));
@@ -270,7 +271,7 @@ function render(app, versions, tasks) {
   app.append(el('div', { class: 'bar' }, chips, el('span', { class: 'chips-label', text: m.key === 'success' ? 'Share of trials that passed' : 'Median per trial; ' + m.better + ' is better' })));
   const allTasks = [...new Set(versions.flatMap(v => v.trials.map(t => t.task)))].sort();
   app.append(el('div', { class: 'grid' }, allTasks.map(t => taskCard(t, versions, m, q))));
-  app.append(el('footer', {}, 'A version that did not run a task shows “not run” there, never zero. Click a point to open that reference run.'));
+  app.append(el('footer', {}, 'A version that did not run a task shows “not run” there, never zero, and a version where every trial ended in an error shows “errors only”. Click a point to open that reference run.'));
 }
 
 (async () => {

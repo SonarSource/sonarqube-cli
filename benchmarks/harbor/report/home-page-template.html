@@ -287,7 +287,7 @@ function compare(run) {
   const worse = shared.filter(s => rate(s.run) < rate(s.ref) - 1e-9);
   const better = shared.filter(s => rate(s.run) > rate(s.ref) + 1e-9);
   const sum = side => shared.reduce((a, s) => [a[0] + s[side].passed, a[1] + s[side].total], [0, 0]);
-  return { shared, worse, better, run: sum('run'), ref: sum('ref'), onlyRun: run.tasks.filter(t => !refTasks.has(t.id)).map(t => t.id) };
+  return { shared, worse, better, run: sum('run'), ref: sum('ref'), onlyRun: run.tasks.filter(t => !refTasks.has(t.id)).map(t => t.id), errorsOnly: run.tasks.filter(t => refTasks.has(t.id) && !(t.total && refTasks.get(t.id).total)).map(t => t.id) };
 }
 
 let selected = runs.length ? runs[0].runId : null;
@@ -318,7 +318,7 @@ function hero() {
   box.append(el('h1', { id: 'h-answer', tabindex: '-1' }, runLabel(run) + ', ' + date(run.date) + ': ',
     el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + errorNote(errorsOf(run)) + ').'));
   if (!c || !c.shared.length) {
-    box.append(el('p', { class: 'hint', text: ref ? 'This run shares no task with the reference, so it is not compared.' : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
+    box.append(el('p', { class: 'hint', text: ref ? (c && c.errorsOnly.length ? 'Every trial of the tasks shared with the reference ended in an error, so this run is not compared.' : 'This run shares no task with the reference, so it is not compared.') : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
   } else {
     const P = pctPair(c.run, c.ref);
     box.append(el('p', { class: 'hint' }, 'On the ' + plural(c.shared.length, 'task') + ' shared with the reference (CLI ' + ref.version + '): ',
@@ -383,6 +383,7 @@ function comparison() {
       bars(m, s), delta(m, s)));
   sec.append(list);
   if (c.onlyRun.length) sec.append(el('p', { class: 'only', text: 'Not compared, because the reference did not run it: ' + c.onlyRun.join(', ') + '.' }));
+  if (c.errorsOnly.length) sec.append(el('p', { class: 'only', text: 'Not compared, because every trial ended in an error, here or in the reference: ' + c.errorsOnly.join(', ') + '.' }));
   return sec;
 }
 
@@ -397,7 +398,7 @@ function runCard(run, isRef) {
   card.append(el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: 'width:' + (t ? p / t * 100 : 0) + '%' })));
   if (!isRef && ref) {
     const c = compare(run), line = el('p', { class: 'run-vs' });
-    if (!c.shared.length) line.append('No task in common with the reference.');
+    if (!c.shared.length) line.append(c.errorsOnly.length ? 'Every trial of the tasks in common with the reference ended in an error.' : 'No task in common with the reference.');
     else if (c.worse.length) line.append(el('span', { class: 'worse', text: plural(c.worse.length, 'task') + ' worse' }), ' than the reference: ' + c.worse.map(s => s.id).join(', '));
     else line.append(el('span', { class: 'better', text: 'No task worse' }), ' than the reference' + (c.shared.length < ref.tasks.length ? ', on ' + plural(c.shared.length, 'shared task') : ''));
     card.append(line);
