@@ -2724,6 +2724,70 @@ describe('analyze agentic — --format json', () => {
   );
 
   it(
+    'outputs an empty JSON report when the change set is empty',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+
+      harness
+        .state()
+        .withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG)
+        .withSqaaFeature(harness.cwd.path, TEST_PROJECT, TEST_ORG, server.baseUrl());
+
+      commitFile(harness.cwd.path, 'README.md', 'hello');
+
+      const result = await harness.run('analyze agentic --format json');
+
+      expect(result.exitCode).toBe(0);
+      const report = JSON.parse(result.stdout) as {
+        files: unknown[];
+        ignored: unknown[];
+        failures: unknown[];
+        summary: { totalIssues: number; totalFailures: number };
+      };
+      expect(report.files).toHaveLength(0);
+      expect(report.ignored).toHaveLength(0);
+      expect(report.failures).toHaveLength(0);
+      expect(report.summary.totalIssues).toBe(0);
+      expect(report.summary.totalFailures).toBe(0);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'outputs a JSON report listing the ignored files when all change-set files are excluded',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+
+      harness
+        .state()
+        .withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG)
+        .withSqaaFeature(harness.cwd.path, TEST_PROJECT, TEST_ORG, server.baseUrl());
+
+      commitFile(harness.cwd.path, 'README.md', 'hello');
+      writeFileSync(join(harness.cwd.path, 'image.bin'), Buffer.alloc(1));
+
+      const result = await harness.run('analyze agentic --format json');
+
+      expect(result.exitCode).toBe(0);
+      const report = JSON.parse(result.stdout) as {
+        files: unknown[];
+        ignored: { path: string; reason: string }[];
+      };
+      expect(report.files).toHaveLength(0);
+      expect(report.ignored).toEqual([{ path: 'image.bin', reason: 'binary' }]);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
     'outputs valid JSON report for change-set mode with ignored files',
     async () => {
       const server = await harness
