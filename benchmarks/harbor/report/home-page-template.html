@@ -65,9 +65,6 @@ h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
 .verdict-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .verdict-tag.good { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
 .verdict-tag.bad { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
-.st { font: 600 11px/1.6 var(--mono); padding: 0 6px; border-radius: 4px; }
-.st.FAIL { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
-.st.ERROR { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .hint { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
@@ -255,7 +252,6 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const svgEl = (tag, attrs = {}) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
 const runHref = id => 'run.html?run=' + encodeURIComponent(id);
-const trialHref = (run, trial) => 'trial.html?run=' + encodeURIComponent(run) + '&trial=' + encodeURIComponent(trial);
 const taskHref = id => 'task.html?task=' + encodeURIComponent(id);
 const date = (iso, withTime) => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', year: 'numeric' }; if (withTime) Object.assign(o, { hour: '2-digit', minute: '2-digit' }); return d.toLocaleString('en-GB', o); };
 const ago = iso => { const s = (Date.now() - new Date(iso)) / 1000; if (!(s >= 0)) return ''; if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; const d = Math.round(s / 86400); return d === 1 ? 'yesterday' : d + ' days ago'; };
