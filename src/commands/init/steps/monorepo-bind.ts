@@ -232,7 +232,6 @@ function handleServerBindingFailure(
   const { console } = deps;
   const required = deps.intent?.kind === 'bind';
   if (error instanceof ServerImportDeclinedError) {
-    recordBindDecision(roots, deps, 'declined', 'cancelled');
     return required
       ? allFailed(
           roots,
@@ -244,10 +243,8 @@ function handleServerBindingFailure(
   if (error instanceof ServerImportUnavailableError && !required) {
     console.warn(error.message);
     if (error.remediationHint) console.info(error.remediationHint);
-    recordBindDecision(roots, deps, 'skipped');
     return undefined;
   }
-  recordBindDecision(roots, deps, 'failed', classifyInitFailure(error));
   if (isRunFatal(error) || error instanceof InvalidOptionError) throw error;
   return allFailed(roots, describeFailure(error), classifyInitFailure(error));
 }
@@ -359,7 +356,7 @@ function bindingFailureReason(
   server: boolean,
 ): string {
   const reason = detail ?? `The import did not report project '${projectKey}'.`;
-  return server
+  return server && /monorepo|edition/i.test(detail ?? '')
     ? `${reason.replaceAll(/\s+/g, ' ').trim()} Monorepo bindings require SonarQube Server Enterprise Edition or higher.`
     : reason;
 }

@@ -511,6 +511,7 @@ describe('sonar init: Server binding', () => {
       it(
         `creates nothing after token refusal (explicit: ${explicit})`,
         async () => {
+          harness.state().withTelemetryEnabled();
           const server = await start((s) => s.withPatResponse(AZURE.key, MISSING));
           const session = harness.runInteractive(`init ${roots}${explicit ? ' --bind' : ''}`, {
             extraEnv: ENV,
@@ -525,6 +526,7 @@ describe('sonar init: Server binding', () => {
               'The personal access token was not connected. Nothing was created.',
             );
           expectNoCreation(server);
+          expectOneBindDecision();
         },
         TIMEOUT,
       );
@@ -532,6 +534,7 @@ describe('sonar init: Server binding', () => {
       it(
         `handles missing integration (explicit: ${explicit})`,
         async () => {
+          harness.state().withTelemetryEnabled();
           const server = await start((s) => s.withDopSettings([]));
           const result = await harness.run(
             `init ${roots} --non-interactive${explicit ? ' --bind' : ''}`,
@@ -541,6 +544,7 @@ describe('sonar init: Server binding', () => {
             'Administration > DevOps Platform Integration',
           );
           expectNoCreation(server);
+          expectOneBindDecision();
         },
         TIMEOUT,
       );
@@ -582,6 +586,32 @@ describe('sonar init: Server binding', () => {
       },
       TIMEOUT,
     );
+    function expectOneBindDecision() {
+      const events = readProjectInitEvents(harness.sonarUserHome.path);
+      expect(events).toHaveLength(2);
+      for (const event of events) {
+        expect(
+          event.event_payload.steps.filter((step: string) => step.startsWith('project_bind:')),
+        ).toEqual(['project_bind:success']);
+      }
+    }
+
+    it.each([403, 409])(
+      'does not suggest an edition upgrade for an unrelated failure (%s)',
+      async (status) => {
+        harness.state().withTelemetryEnabled();
+        const server = await start((s) =>
+          s.withBoundProjectFailure('repository', status, 'Project creation denied'),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        expect(result.stdout + result.stderr).toContain('Failed (2)');
+        expect(result.stdout + result.stderr).not.toContain('Enterprise Edition');
+        expect(creations(server)).toHaveLength(2);
+        expectOneBindDecision();
+      },
+      TIMEOUT,
+    );
+
     it(
       'records a bind decision for each folder',
       async () => {
