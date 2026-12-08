@@ -180,12 +180,14 @@ describe('reduceTrial() status', () => {
     writeReducedTrial('baseline', { name: 'baseline', reward: 0, status: 'FAIL' }, 12);
     const incomplete = summarize(plan);
     expect(incomplete.exitCode).toBe(1);
-    expect(incomplete.stdout.toString()).toContain('0/1 (1 missing)');
+    expect(incomplete.stdout.toString()).toContain('0 of 0 passed (1 missing)');
 
     writeReducedTrial('candidate', { name: 'candidate', reward: 1, status: 'PASS' }, 9);
     const complete = summarize(plan);
     expect(complete.exitCode).toBe(0);
-    expect(complete.stdout.toString()).toContain('| `task-a` | 0/1 | 1/1 | 12.0 → 9.0 (-3.0) |');
+    expect(complete.stdout.toString()).toContain(
+      '| `task-a` | 0 of 1 passed | 1 of 1 passed | 12.0 → 9.0 (-3.0) |',
+    );
     expect(summarize('').exitCode).toBe(1);
 
     writeReducedTrial(
@@ -193,6 +195,11 @@ describe('reduceTrial() status', () => {
       { name: 'candidate', reward: 1, exception: true, status: 'ERROR' },
       9,
     );
-    expect(summarize(plan).exitCode).toBe(1);
+    const withError = summarize(plan);
+    expect(withError.exitCode).toBe(1);
+    expect(withError.stdout.toString()).toContain(
+      '| `task-a` | 0 of 1 passed | 0 of 0 passed, 1 error |',
+    );
+    expect(withError.stdout.toString()).toContain('0 of 1 trial passed, 1 error');
   });
 });

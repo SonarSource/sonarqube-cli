@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTaskDescriptions } from './task-descriptions.ts';
+import { countStatuses, describePassed, type StatusCounts } from './trial-counts.ts';
 import {
   readReducedTrials,
   type PluginVariant,
@@ -49,12 +50,18 @@ function rowOf({ summary, metrics }: ReducedTrial): Row {
 
 const PASSED_ICON = '✅';
 const FAILED_ICON = '❌';
+const ERROR_ICON = '⚠️';
 
 const STATUS_ICON: Record<Status, string> = {
   PASS: PASSED_ICON,
   FAIL: FAILED_ICON,
-  ERROR: '⚠️',
+  ERROR: ERROR_ICON,
 };
+
+function markOf({ failed, errors }: StatusCounts): string {
+  if (failed > 0) return FAILED_ICON;
+  return errors > 0 ? ERROR_ICON : PASSED_ICON;
+}
 
 function present(value: number | null, format: (n: number) => string): string | null {
   return value === null ? null : format(value);
@@ -163,7 +170,7 @@ const CLOSE_INDENT = '</dd></dl>'.repeat(FOLD_DEPTH);
 
 function renderTaskSection(group: Row[]): string[] {
   const [first] = group;
-  const passed = group.filter((row) => row.status === 'PASS').length;
+  const counts = countStatuses(group);
   const time = present(
     average(group.map((row) => row.agentSeconds)),
     (n) => `Avg time ${n.toFixed(0)} s`,
@@ -172,8 +179,7 @@ function renderTaskSection(group: Row[]): string[] {
     average(group.map((row) => row.costUsd)),
     (n) => `Avg cost $${n.toFixed(4)}`,
   );
-  const mark = passed === group.length ? PASSED_ICON : FAILED_ICON;
-  const result = `${mark} ${passed} of ${group.length} passed`;
+  const result = `${markOf(counts)} ${describePassed(counts, '')}`;
   const figures = [result, time, cost].filter(Boolean).join(GAP);
   return [
     ...hardBreaks([
@@ -209,11 +215,11 @@ function renderTaskSections(groups: Row[][]): string[] {
 
 function renderAgentSection(sectionRows: Row[]): string[] {
   const [first] = sectionRows;
-  const passed = sectionRows.filter((row) => row.status === 'PASS').length;
+  const counts = countStatuses(sectionRows);
   const groups = groupTrials(sectionRows);
-  const mark = passed === sectionRows.length ? PASSED_ICON : FAILED_ICON;
+  const mark = markOf(counts);
   const cost = present(total(sectionRows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`);
-  const result = `${passed} of ${plural(sectionRows.length, 'trial')} passed`;
+  const result = describePassed(counts, 'trial');
   const notLoaded = sectionRows.filter((row) => !row.pluginLoaded).length;
   const figures = [
     result,
@@ -251,9 +257,9 @@ interface Comparison {
 
 function renderComparison(rows: Row[], { tasks, attempts, variants }: Comparison): string[] {
   const passes = (trials: Row[]) => {
-    const count = trials.filter((row) => row.status === 'PASS').length;
+    const result = describePassed(countStatuses(trials), '');
     const missing = attempts - trials.length;
-    return missing > 0 ? `${count}/${attempts} (${missing} missing)` : `${count}/${attempts}`;
+    return missing > 0 ? `${result} (${missing} missing)` : result;
   };
   return [
     '### Plugin comparison',
@@ -291,14 +297,13 @@ function compareAverage(
 }
 
 function renderReport(rows: Row[], comparison: Comparison | null): string {
-  const passed = rows.filter((row) => row.status === 'PASS').length;
-  const mark = passed === rows.length ? PASSED_ICON : FAILED_ICON;
+  const counts = countStatuses(rows);
   const lines = [
     '## Harbor benchmark',
     '',
     'Each trial is one attempt by an AI coding agent at a task. An automatic check decides pass or fail.',
     '',
-    `${comparison ? '' : `${mark} `}${passed} of ${plural(rows.length, 'trial')} passed, ${
+    `${comparison ? '' : `${markOf(counts)} `}${describePassed(counts, 'trial')}, ${
       present(total(rows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`) ?? '-'
     } in total`,
     '',
