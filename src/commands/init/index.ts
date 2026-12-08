@@ -340,7 +340,7 @@ async function monorepoRootsToOnboard(
     return named;
   }
   try {
-    const selection = await pickFolders(projectRoot, true, deps);
+    const selection = await pickFolders(projectRoot, { monorepo: true }, deps);
     return selection.kind === 'monorepo' ? selection.roots : named;
   } catch (error) {
     throw error instanceof FolderSelectionCancelledError ? new OnboardingCancelledError() : error;
@@ -422,7 +422,7 @@ async function noProject(
 
 /** The file says the directory is set up; the remote may disagree, which is reported but never repaired. */
 async function checkCompleteLinks(
-  { projectRoot, projects }: Extract<InitPath, { path: 'complete' }>,
+  { projectRoot, projects, unassignedKeys }: Extract<InitPath, { path: 'complete' }>,
   deps: DetectDeps,
 ): Promise<Extract<InitOutcome, { kind: 'complete' }>> {
   const issues = await findLinkedProjectIssues(
@@ -436,7 +436,7 @@ async function checkCompleteLinks(
   const projectKeys = projects
     .map(({ projectKey }) => projectKey)
     .filter((projectKey) => !unavailable.has(projectKey));
-  return { kind: 'complete', projectKeys, issues };
+  return { kind: 'complete', projectKeys, issues, ...(unassignedKeys && { unassignedKeys }) };
 }
 
 function fallBack(

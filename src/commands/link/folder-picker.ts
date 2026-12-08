@@ -36,6 +36,8 @@ export interface FolderPickerOptions {
   rootLabel?: string;
   /** Shown next to a folder in the tree and in search results, e.g. what it is linked to. */
   annotate?: (folder: string) => string | undefined;
+  /** Ticks a folder the first time it is shown; the user can still untick it. */
+  preselect?: (folder: string) => boolean;
 }
 
 export interface FolderPicker {
@@ -84,6 +86,7 @@ export class TreeFolderPicker implements FolderPicker {
         allFolders ??= listAllFolders(root);
         return this.searchResults(root, matchFolders(await allFolders, query), options);
       },
+      preselect: options.preselect,
       noun: 'folders',
     };
   }

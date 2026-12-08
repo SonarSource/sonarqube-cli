@@ -37,6 +37,8 @@ export type InitPath =
       path: 'complete';
       projectRoot: string;
       projects: readonly { projectKey: string; projectRoot: string }[];
+      /** Projects the server binds to the repository that the file gives no folder yet. */
+      unassignedKeys?: readonly string[];
     }
   /**
    * A project of the active organization already exists for this repository: the server binds the
@@ -62,6 +64,8 @@ export type InitPath =
       projectRoot: string;
       remote: string;
       projectKeys: readonly string[];
+      /** The bound projects `.sonar-config.json` already maps, with their folders. */
+      linked: readonly { projectKey: string; projectRoot: string }[];
     }
   /** No project exists yet and the user agreed to bind the new one to the repository. */
   | {
@@ -137,7 +141,13 @@ export type InitOutcome =
    * `.sonar-config.json` already linked this directory to the active connection. `projectKeys` are
    * those the remote did not rule out; `issues` are the links it could not confirm.
    */
-  | { kind: 'complete'; projectKeys: readonly string[]; issues: readonly LinkedProjectIssue[] }
+  | {
+      kind: 'complete';
+      projectKeys: readonly string[];
+      issues: readonly LinkedProjectIssue[];
+      /** Projects bound to the repository without a folder yet, so not everything is set up. */
+      unassignedKeys?: readonly string[];
+    }
   /** The directory `projectRoot` was mapped to a project that already existed on the server. */
   | { kind: 'linked'; projectKey: string; projectRoot: string }
   /** A project bound to the repository was created and mapped to the directory `projectRoot`. */

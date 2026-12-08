@@ -20,6 +20,7 @@
 
 import { FolderSelectionCancelledError } from '@/commands/link/choose-folder.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import { resolveProjectTarget } from '@/core/project-discovery/link-target.ts';
 import { resolveContainedPath } from '@/core/project-discovery/shared-project-config.ts';
 
@@ -36,54 +37,110 @@ const LEAVE_OUT = '';
 
 /**
  * Pairs each project bound to the repository with the folder it analyzes, as `--root <folder>=<key>`
- * would. Never creates a project: a folder the user leaves without one is not onboarded.
+ * would. Never creates a project: a folder the user leaves without one is not onboarded. Projects
+ * `.sonar-config.json` already maps keep their folder.
  */
 export async function assignBoundProjects(
-  { projectRoot, remote, projectKeys }: BoundSeveralPath,
+  { projectRoot, remote, projectKeys, linked }: BoundSeveralPath,
   deps: DetectDeps,
 ): Promise<MonorepoRootOption[]> {
   const { console } = deps;
+  const linkedKeys = new Set(linked.map(({ projectKey }) => projectKey));
+  const missing = projectKeys.filter((key) => !linkedKeys.has(key));
   if (!deps.interactive) {
-    const keyList = projectKeys.map((key) => '  ' + key).join('\n');
+    const keyList = missing.map((key) => '  ' + key).join('\n');
     throw new CommandFailedError(
-      `This repo has ${projectKeys.length} SonarQube projects. Name the folder of each: sonar init --monorepo --root <folder>=<key> ...\n${keyList}`,
+      `${describeBound(projectKeys.length, missing.length)}. Name the folder of each: sonar init --monorepo --root <folder>=<key> ...\n${keyList}`,
     );
   }
-  console.info(`This repo has ${projectKeys.length} SonarQube projects: ${projectKeys.join(', ')}`);
-  const folders = await pickBoundFolders(projectRoot, deps);
+  console.info(`${describeBound(projectKeys.length, missing.length)}: ${missing.join(', ')}`);
+  const boundKeyOf = boundKeyFinder(missing, remote, deps);
+  const folders = await pickBoundFolders(projectRoot, boundKeyOf, deps);
   const { targetDir } = await resolveProjectTarget(projectRoot);
+  const linkedKeyOf = new Map(
+    linked.map(({ projectKey, projectRoot: root }) => [canonicalizePath(root), projectKey]),
+  );
 
   // Matched first, so a folder asked about later is never offered a key another folder generates.
-  const remaining = new Set(projectKeys);
+  const remaining = new Set(missing);
   const keyed = folders.map(({ path }) => {
-    const resolved = resolveContainedPath(targetDir, path) ?? targetDir;
-    const generated = generateProjectProposal(resolved, remote, deps.auth.orgKey).projectKey;
-    const matched = remaining.delete(generated);
+    const resolved = canonicalizePath(resolveContainedPath(targetDir, path) ?? targetDir);
+    const recorded = linkedKeyOf.get(resolved);
+    if (recorded) {
+      return { path, projectKey: recorded };
+    }
+    const generated = boundKeyOf(resolved);
+    const matched = generated !== undefined && remaining.delete(generated);
     return { path, projectKey: matched ? generated : undefined };
   });
 
   // One folder's prompt finishes before the next starts, and sees the keys taken so far.
-  return keyed.reduce(async (previous, { path, projectKey }) => {
-    const roots = await previous;
+  const roots = await keyed.reduce(async (previous, { path, projectKey }) => {
+    const assigned = await previous;
     const chosen = projectKey ?? (await chooseBoundProject(path, remaining, deps));
     if (chosen) {
       remaining.delete(chosen);
-      roots.push({ path, projectKey: chosen });
+      assigned.push({ path, projectKey: chosen });
     }
-    return roots;
+    return assigned;
   }, Promise.resolve<MonorepoRootOption[]>([]));
+  warnUnassigned([...remaining], console);
+  return roots;
+}
+
+/** `This repo has 3 SonarQube projects`, saying how many lack a folder when some have one. */
+function describeBound(total: number, missing: number): string {
+  const bound = `This repo has ${total} SonarQube projects`;
+  if (missing === total) {
+    return bound;
+  }
+  return `${bound}, and ${missing} ${missing === 1 ? 'has' : 'have'} no folder yet`;
+}
+
+/** The bound key a folder generates, if any; cached, since the tree asks again for each folder it shows. */
+function boundKeyFinder(
+  projectKeys: readonly string[],
+  remote: string,
+  { auth }: DetectDeps,
+): (folder: string) => string | undefined {
+  const bound = new Set(projectKeys);
+  const cache = new Map<string, string | undefined>();
+  return (folder) => {
+    // The key hashes the path from the git root, so `/var` and `/private/var` must agree.
+    const canonical = canonicalizePath(folder);
+    if (!cache.has(canonical)) {
+      const { projectKey } = generateProjectProposal(canonical, remote, auth.orgKey);
+      cache.set(canonical, bound.has(projectKey) ? projectKey : undefined);
+    }
+    return cache.get(canonical);
+  };
 }
 
 async function pickBoundFolders(
   projectRoot: string,
+  suggestProject: (folder: string) => string | undefined,
   deps: DetectDeps,
 ): Promise<MonorepoRootOption[]> {
   try {
-    const selection = await pickFolders(projectRoot, true, deps);
+    const selection = await pickFolders(projectRoot, { monorepo: true, suggestProject }, deps);
     return selection.kind === 'monorepo' ? selection.roots : [{ path: '.' }];
   } catch (error) {
     throw error instanceof FolderSelectionCancelledError ? new OnboardingCancelledError() : error;
   }
+}
+
+/** A bound project nobody gave a folder is not onboarded, so the user hears which and how to add it. */
+export function warnUnassigned(keys: readonly string[], console: DetectDeps['console']): void {
+  if (keys.length === 0) {
+    return;
+  }
+  const subject =
+    keys.length === 1
+      ? '1 SonarQube project of this repo has'
+      : `${keys.length} SonarQube projects of this repo have`;
+  console.warn(
+    `${subject} no folder yet: ${keys.join(', ')}. Run 'sonar init' to choose their folders, or name them with 'sonar init --monorepo --root <folder>=<key>'.`,
+  );
 }
 
 /** Null when the user leaves the folder out, or every bound project already has a folder. */

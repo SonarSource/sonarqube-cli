@@ -23,6 +23,7 @@ import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import type { DryRunAction, InitOutcome, MonorepoRootResult } from './init-outcome.ts';
+import { warnUnassigned } from './steps/bound-projects.ts';
 import {
   isUnavailable,
   type LinkedProjectIssue,
@@ -144,7 +145,9 @@ function describe(outcome: InitOutcome, auth: ResolvedAuth | undefined, dryRun: 
               `This directory is already linked to the SonarQube ${noun} ${keys} in .sonar-config.json.`,
             ]
           : []),
-        ...(outcome.issues.some(isUnavailable) ? [] : ['Nothing left to set up.']),
+        ...(outcome.issues.some((issue) => isUnavailable(issue)) || outcome.unassignedKeys?.length
+          ? []
+          : ['Nothing left to set up.']),
       ];
     }
     case 'linked':
@@ -170,6 +173,9 @@ export function renderInitOutcome(
 ): void {
   for (const line of describe(outcome, auth, dryRun)) {
     console.print(line);
+  }
+  if (outcome.kind === 'complete') {
+    warnUnassigned(outcome.unassignedKeys ?? [], console);
   }
   if (auth) {
     reportLinkedProjectIssues(linkedProjectIssues(outcome), auth, console);
