@@ -53,6 +53,7 @@ Local runs target production SonarQube Cloud and do not install the agent plugin
    ```
 
 4. If the task needs an existing SonarQube project, create it in the staging organization. Then add its key to the `HB_SONAR_PROJECT` map in the workflow, so the run token can read it.
+5. If the prompt contains a secret, add its format to `report/redact.ts` first. Otherwise it reaches the SIP upload and the secret check of its quality gate blocks publication.
 
 ## Security
 
