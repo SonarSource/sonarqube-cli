@@ -591,7 +591,9 @@ describe('sonar init: Server binding', () => {
       expect(events).toHaveLength(2);
       for (const event of events) {
         expect(
-          event.event_payload.steps.filter((step: string) => step.startsWith('project_bind:')),
+          (event.event_payload.steps as string[]).filter((step) =>
+            step.startsWith('project_bind:'),
+          ),
         ).toEqual(['project_bind:success']);
       }
     }
