@@ -61,6 +61,24 @@ function bindableSlug(remote: string | undefined): string | null {
   return remoteRepositorySlug(remote);
 }
 
+/**
+ * Nothing creates a project without binding, so a root left without one fails with how to map one.
+ * `--bind` is suggested only when it could create the root's project.
+ */
+export function noProjectForRoot(
+  path: string,
+  bindable: boolean,
+  failure: InitFailureReason = bindable ? 'cancelled' : 'no_project_available',
+): MonorepoRootResult {
+  const bind = bindable ? ', or use --bind' : '';
+  return {
+    path,
+    kind: 'failed',
+    failure,
+    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with --root ${path}=<project key>${bind}.`,
+  };
+}
+
 function allFailed(
   roots: readonly BindableRoot[],
   reason: string,
@@ -124,7 +142,7 @@ export async function bindNewRoots(
         true,
       ),
     );
-  recordBindDecision(roots, deps, consent ? 'success' : 'declined');
+  if (org || !consent) recordBindDecision(roots, deps, consent ? 'success' : 'declined');
   if (!consent) {
     return undefined;
   }
@@ -191,6 +209,7 @@ async function bindServerRoots(
     nonInteractive: !interactive,
     allowImportedRepo: true,
   };
+  let bindOutcome: InitStepOutcome = 'success';
   try {
     if (dryRun) {
       const preview = await backend.prepare(options, console, true);
@@ -204,7 +223,12 @@ async function bindServerRoots(
     const plan = await backend.plan(options, console);
     return await importPlannedBatch(roots, slug, noun, plan, deps);
   } catch (error) {
+    if (error instanceof ServerImportUnavailableError && deps.intent?.kind !== 'bind') {
+      bindOutcome = 'skipped';
+    }
     return handleServerBindingFailure(roots, deps, error);
+  } finally {
+    recordBindDecision(roots, deps, bindOutcome);
   }
 }
 
@@ -227,7 +251,7 @@ function handleServerBindingFailure(
   if (error instanceof ServerImportUnavailableError && !required) {
     console.warn(error.message);
     if (error.remediationHint) console.info(error.remediationHint);
-    return undefined;
+    return roots.map(({ path }) => noProjectForRoot(path, false));
   }
   if (isRunFatal(error) || error instanceof InvalidOptionError) throw error;
   return allFailed(roots, describeFailure(error), classifyInitFailure(error));

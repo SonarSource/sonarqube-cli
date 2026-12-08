@@ -579,10 +579,20 @@ describe('sonar init: Server binding', () => {
           await session.decline('Set up your coding agents');
           const result = await session.waitFinish();
           expect(result.exitCode).toBe(0);
-          if (explicit)
-            expect(result.stdout + result.stderr).toContain(
+          const output = result.stdout + result.stderr;
+          expect(output).toContain('Failed (2)');
+          if (explicit) {
+            expect(
+              output.match(/The personal access token was not connected. Nothing was created./g),
+            ).toHaveLength(2);
+            expect(output).not.toContain('No project was linked or created');
+          } else {
+            expect(output.match(/No project was linked or created/g)).toHaveLength(2);
+            expect(output).toContain('or use --bind.');
+            expect(output).not.toContain(
               'The personal access token was not connected. Nothing was created.',
             );
+          }
           expectNoCreation(server);
           expectOneBindDecision();
         },
@@ -607,9 +617,14 @@ describe('sonar init: Server binding', () => {
             expect(output).not.toContain('No project was linked or created');
           } else {
             expect(output).toContain('No project was linked or created');
+            expect(output).not.toContain('or use --bind');
+            const events = readProjectInitEvents(harness.sonarUserHome.path);
+            expect(events).toHaveLength(2);
+            for (const event of events)
+              expect(event.event_payload.failure_reason).toBe('no_project_available');
           }
           expectNoCreation(server);
-          expectOneBindDecision();
+          expectOneBindDecision(explicit ? 'success' : 'skipped');
         },
         TIMEOUT,
       );
@@ -651,7 +666,7 @@ describe('sonar init: Server binding', () => {
       },
       TIMEOUT,
     );
-    function expectOneBindDecision() {
+    function expectOneBindDecision(outcome = 'success') {
       const events = readProjectInitEvents(harness.sonarUserHome.path);
       expect(events).toHaveLength(2);
       for (const event of events) {
@@ -659,7 +674,7 @@ describe('sonar init: Server binding', () => {
           (event.event_payload.steps as string[]).filter((step) =>
             step.startsWith('project_bind:'),
           ),
-        ).toEqual(['project_bind:success']);
+        ).toEqual([`project_bind:${outcome}`]);
       }
     }
 

@@ -56,7 +56,7 @@ import {
   reportLinkedProjectIssues,
 } from './linked-projects.ts';
 import { linkCommand, writeMapping } from './mapping.ts';
-import { type BindableRoot, bindNewRoots } from './monorepo-bind.ts';
+import { type BindableRoot, bindNewRoots, noProjectForRoot } from './monorepo-bind.ts';
 
 /** Where a mapped root stands against the active connection, before anything runs for it. */
 type RootStatus =
@@ -195,24 +195,6 @@ async function mapExistingRoot(
   await writeMapping(auth, mapping.projectKey, mapping.projectRoot, console, 'found', true);
   console.success(`Mapped ${path} to project '${mapping.projectKey}'.`);
   return { path, kind: 'linked', projectKey: mapping.projectKey };
-}
-
-/**
- * Nothing creates a project without binding, so a root left without one fails with how to map one.
- * `--bind` is suggested only when it could create the root's project.
- */
-function noProjectForRoot(
-  path: string,
-  bindable: boolean,
-  failure: InitFailureReason = bindable ? 'cancelled' : 'no_project_available',
-): MonorepoRootResult {
-  const bind = bindable ? ', or use --bind' : '';
-  return {
-    path,
-    kind: 'failed',
-    failure,
-    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with --root ${path}=<project key>${bind}.`,
-  };
 }
 
 /** Binding needs a remote supported by `remoteRepositorySlug`. */
