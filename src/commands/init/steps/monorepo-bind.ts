@@ -24,6 +24,12 @@ import { CloudBackend } from '@/commands/import/cloud-backend.ts';
 import { ImportApiClient } from '@/commands/import/import-api.ts';
 import type { ImportPlan } from '@/commands/import/import-backend.ts';
 import { resolveAlmKey, type ResolvedOrg } from '@/commands/import/resolve-options.ts';
+import {
+  ServerImportApiClient,
+  ServerImportUnavailableError,
+} from '@/commands/import/server/server-import-api.ts';
+import { ServerBackend, ServerImportDeclinedError } from '@/commands/import/server-backend.ts';
+import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
 
@@ -49,10 +55,10 @@ export interface BindableRoot {
 
 /**
  * The repository slug the new roots can be bound through, or null when they cannot be: binding
- * needs SonarQube Cloud and a supported public remote.
+ * needs a supported public remote.
  */
-function bindableSlug(remote: string | undefined, { auth }: DetectDeps): string | null {
-  if (!remote || auth.connectionType !== 'cloud') {
+function bindableSlug(remote: string | undefined): string | null {
+  if (!remote) {
     return null;
   }
   return remoteRepositorySlug(remote);
@@ -94,29 +100,22 @@ export async function bindNewRoots(
   }
   // `--bind` is the consent to bind, so what it cannot do is reported as a failure.
   const required = deps.intent?.kind === 'bind';
-  const slug = bindableSlug(remote, deps);
+  const slug = bindableSlug(remote);
   if (slug === null) {
     recordBindDecision(roots, deps, required ? 'failed' : 'skipped');
     return required
       ? allFailed(
           roots,
-          '--bind is unavailable: it needs SonarQube Cloud and a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote. Nothing was created.',
+          '--bind is unavailable: it needs a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote. Nothing was created.',
         )
       : undefined;
   }
-  const { auth, http, console, dryRun } = deps;
-  const api = new ImportApiClient(http);
   let org: ResolvedOrg | undefined;
-  try {
-    org = await resolveBindingOrganization(deps);
-  } catch (error) {
-    recordBindDecision(roots, deps, 'failed', classifyInitFailure(error));
-    throw error;
+  if (deps.auth.connectionType === 'cloud') {
+    org = await resolveCloudOrganization(roots, deps);
+    if (!org) return undefined;
   }
-  if (!org) {
-    recordBindDecision(roots, deps, 'skipped', 'permission');
-    return undefined;
-  }
+  const { console } = deps;
   const noun = roots.length === 1 ? 'project' : 'projects';
   // Without a terminal, binding is the default: nobody is there to decline it.
   const consent =
@@ -133,6 +132,39 @@ export async function bindNewRoots(
     return undefined;
   }
 
+  return org
+    ? bindCloudRoots(roots, slug, noun, org, deps)
+    : bindServerRoots(roots, slug, noun, deps);
+}
+
+async function resolveCloudOrganization(
+  roots: readonly BindableRoot[],
+  deps: DetectDeps,
+): Promise<ResolvedOrg | undefined> {
+  let org: ResolvedOrg | undefined;
+  try {
+    org = await resolveBindingOrganization(deps);
+  } catch (error) {
+    recordBindDecision(roots, deps, 'failed', classifyInitFailure(error));
+    throw error;
+  }
+  if (!org) {
+    recordBindDecision(roots, deps, 'skipped', 'permission');
+    return undefined;
+  }
+  return org;
+}
+
+async function bindCloudRoots(
+  roots: readonly BindableRoot[],
+  slug: string,
+  noun: string,
+  org: ResolvedOrg,
+  deps: DetectDeps,
+): Promise<MonorepoRootResult[] | undefined> {
+  const required = deps.intent?.kind === 'bind';
+  const { auth, http, console, dryRun } = deps;
+  const api = new ImportApiClient(http);
   const linkedAlmKey = await resolveAlmKey(api, org.key, org.almKey);
   // The browser authorization and the import both change things, so a preview stops short of them.
   if (dryRun) {
@@ -146,6 +178,78 @@ export async function bindNewRoots(
       : undefined;
   }
   return importBatch(roots, slug, noun, { ...org, almKey }, api, deps);
+}
+
+async function bindServerRoots(
+  roots: readonly BindableRoot[],
+  slug: string,
+  noun: string,
+  deps: DetectDeps,
+): Promise<MonorepoRootResult[] | undefined> {
+  const { auth, http, console, interactive, dryRun } = deps;
+  const backend = new ServerBackend(
+    new ServerImportApiClient(http, auth.serverUrl),
+    auth.serverUrl,
+    {
+      command: 'sonar init',
+      confirmPatConnection: async () =>
+        requireAnswer(
+          await console.confirmPrompt(
+            'Connect your DevOps platform personal access token in the browser now?',
+            true,
+          ),
+        ),
+    },
+  );
+  const options = {
+    repo: [slug],
+    dopSetting: deps.dopSetting,
+    nonInteractive: !interactive,
+    allowImportedRepo: true,
+  };
+  try {
+    if (dryRun) {
+      const preview = await backend.prepare(options, console, true);
+      if (preview.authorizationNeeded) {
+        console.info(
+          'The DevOps platform personal access token would first be connected in the browser.',
+        );
+      }
+      return roots.map(({ path, projectKey }) => ({ path, kind: 'would-bind', projectKey }));
+    }
+    const plan = await backend.plan(options, console);
+    return await importPlannedBatch(roots, slug, noun, plan, deps);
+  } catch (error) {
+    return handleServerBindingFailure(roots, deps, error);
+  }
+}
+
+function handleServerBindingFailure(
+  roots: readonly BindableRoot[],
+  deps: DetectDeps,
+  error: unknown,
+): MonorepoRootResult[] | undefined {
+  const { console } = deps;
+  const required = deps.intent?.kind === 'bind';
+  if (error instanceof ServerImportDeclinedError) {
+    recordBindDecision(roots, deps, 'declined', 'cancelled');
+    return required
+      ? allFailed(
+          roots,
+          'The personal access token was not connected. Nothing was created.',
+          'cancelled',
+        )
+      : undefined;
+  }
+  if (error instanceof ServerImportUnavailableError && !required) {
+    console.warn(error.message);
+    if (error.remediationHint) console.info(error.remediationHint);
+    recordBindDecision(roots, deps, 'skipped');
+    return undefined;
+  }
+  recordBindDecision(roots, deps, 'failed', classifyInitFailure(error));
+  if (isRunFatal(error) || error instanceof InvalidOptionError) throw error;
+  return allFailed(roots, describeFailure(error), classifyInitFailure(error));
 }
 
 function previewBindings(
@@ -185,6 +289,17 @@ async function importBatch(
     // The repository cannot be imported at all, which every root shares; the summary says so per root.
     return allFailed(roots, describeFailure(error), classifyInitFailure(error));
   }
+  return importPlannedBatch(roots, slug, noun, plan, deps);
+}
+
+async function importPlannedBatch(
+  roots: readonly BindableRoot[],
+  slug: string,
+  noun: string,
+  plan: ImportPlan,
+  deps: DetectDeps,
+): Promise<MonorepoRootResult[]> {
+  const { console } = deps;
   const { selection } = plan;
   if (selection.kind !== 'batch' || selection.repos.length !== 1) {
     const reason = selection.kind === 'batch' ? selection.skipped[0]?.reason : undefined;
@@ -223,7 +338,7 @@ async function mapCreatedRoot(
     return {
       path,
       kind: 'failed',
-      reason: verdict?.detail ?? `The import did not report project '${projectKey}'.`,
+      reason: bindingFailureReason(projectKey, verdict?.detail, auth.connectionType !== 'cloud'),
     };
   }
   try {
@@ -236,4 +351,15 @@ async function mapCreatedRoot(
     }
     return { path, kind: 'failed', reason: describeFailure(error) };
   }
+}
+
+function bindingFailureReason(
+  projectKey: string,
+  detail: string | undefined,
+  server: boolean,
+): string {
+  const reason = detail ?? `The import did not report project '${projectKey}'.`;
+  return server
+    ? `${reason.replaceAll(/\s+/g, ' ').trim()} Monorepo bindings require SonarQube Server Enterprise Edition or higher.`
+    : reason;
 }
