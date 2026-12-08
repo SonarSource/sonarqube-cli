@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { countStatuses } from './trial-counts.ts';
+
 const DATA_PLACEHOLDER = '__HOME_DATA__';
 
 export interface HomeRunFile {
@@ -32,6 +34,7 @@ interface HomeTask {
   id: string;
   passed: number;
   total: number;
+  errors: number;
   steps: number | null;
   tokens: number | null;
   seconds: number | null;
@@ -65,14 +68,18 @@ function summarize(file: HomeRunFile): HomeRun {
     cliRef: file.run.cliRef ?? null,
     cliCommit: file.run.cliCommit ?? null,
     date: file.run.date,
-    tasks: [...byTask].map(([id, trials]) => ({
-      id,
-      passed: trials.filter((trial) => trial.status === 'PASS').length,
-      total: trials.length,
-      steps: median(trials.map((trial) => trial.stepCount)),
-      tokens: median(trials.map((trial) => trial.tokens)),
-      seconds: median(trials.map((trial) => trial.agentSeconds)),
-    })),
+    tasks: [...byTask].map(([id, trials]) => {
+      const counts = countStatuses(trials);
+      return {
+        id,
+        passed: counts.passed,
+        total: counts.passed + counts.failed,
+        errors: counts.errors,
+        steps: median(trials.map((trial) => trial.stepCount)),
+        tokens: median(trials.map((trial) => trial.tokens)),
+        seconds: median(trials.map((trial) => trial.agentSeconds)),
+      };
+    }),
   };
 }
 
