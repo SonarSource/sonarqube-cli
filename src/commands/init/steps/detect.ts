@@ -158,6 +158,13 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         remote,
         projectKey: binding.projectKey,
       };
+    case 'several':
+      return {
+        path: 'bound-several',
+        projectRoot,
+        remote,
+        projectKeys: binding.projectKeys,
+      };
     case 'other-org':
       throw otherOrganizationError(auth, recordedOtherOrganization(onPath, auth));
     case 'unknown':
