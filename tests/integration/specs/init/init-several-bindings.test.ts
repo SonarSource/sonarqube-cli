@@ -200,7 +200,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout + result.stderr).not.toContain(UNCHECKED);
         expect(result.stdout).not.toContain('Choose the SonarQube project for');
-        expect(result.stdout + result.stderr).not.toContain('no folder yet');
+        expect(result.stdout + result.stderr).not.toContain('no folder here');
         expect(linkedPaths()).toEqual([
           [apiKey, 'api'],
           [webKey, 'web'],
@@ -229,7 +229,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(linkedPaths()).toEqual([['web-key', 'web']]);
         expect(creations(server)).toHaveLength(0);
         expect(result.stdout + result.stderr).toContain(
-          "1 SonarQube project of this repo has no folder yet: api-key. Run 'sonar init' to choose their folders, or name them with 'sonar init --monorepo --root <folder>=<key>'.",
+          "1 SonarQube project of this repo has no folder here: api-key. If that is not intentional, run 'sonar init' to choose its folder, or name it with 'sonar init --monorepo --root <folder>=<key>'.",
         );
       },
       TIMEOUT,
@@ -257,7 +257,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.exitCode).toBe(0);
         expect(linkedPaths()).toEqual([[apiKey, 'api']]);
         expect(result.stdout + result.stderr).toContain(
-          `1 SonarQube project of this repo has no folder yet: ${webKey}.`,
+          `1 SonarQube project of this repo has no folder here: ${webKey}. If that is not intentional`,
         );
       },
       TIMEOUT,
@@ -274,7 +274,7 @@ describe('sonar init: repository bound to several projects', () => {
 
         const session = harness.runInteractive('init');
         await session.waitText(
-          `This repo has 2 SonarQube projects, and 1 has no folder yet: ${webKey}`,
+          `This repo has 2 SonarQube projects, and 1 has no folder here: ${webKey}`,
         );
         await session.waitText('1 selected');
         expect(session.output()).toContain(`linked to ${apiKey}`);
@@ -283,7 +283,7 @@ describe('sonar init: repository bound to several projects', () => {
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout + result.stderr).not.toContain('of this repo has no folder yet');
+        expect(result.stdout + result.stderr).not.toContain('of this repo has no folder here');
         expect(linkedPaths()).toEqual([
           [apiKey, 'api'],
           [webKey, 'web'],
@@ -310,7 +310,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(output).toContain('This directory is already linked to the SonarQube projects');
         expect(output).not.toContain('Nothing left to set up.');
         expect(output).toContain(
-          "1 SonarQube project of this repo has no folder yet: docs-key. Run 'sonar init' to choose their folders",
+          "1 SonarQube project of this repo has no folder here: docs-key. If that is not intentional, run 'sonar init' to choose its folder",
         );
         expect(linkedPaths()).toEqual([
           [apiKey, 'api'],
@@ -334,7 +334,7 @@ describe('sonar init: repository bound to several projects', () => {
 
         const session = harness.runInteractive('init');
         await session.waitText(
-          'This repo has 3 SonarQube projects, and 1 has no folder yet: docs-key',
+          'This repo has 3 SonarQube projects, and 1 has no folder here: docs-key',
         );
         await tick(session, 'docs', 1);
         session.keyEnter();
@@ -355,6 +355,33 @@ describe('sonar init: repository bound to several projects', () => {
     );
 
     it(
+      'names only the first few of many bound projects without a folder',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        const others = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+        await start([apiKey, webKey, ...others]);
+        mapFolders([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+
+        const result = await harness.run('init --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).toContain(
+          "7 SonarQube projects of this repo have no folder here: p1, p2, p3, p4, p5, …and 2 more. If that is not intentional, run 'sonar init' to choose their folders, or name them with",
+        );
+        expect(result.stdout + result.stderr).not.toContain('p6');
+        expect(linkedPaths()).toEqual([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
       'says nothing is left once every bound project has a folder',
       async () => {
         const apiKey = keyFor('api');
@@ -369,7 +396,7 @@ describe('sonar init: repository bound to several projects', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('Nothing left to set up.');
-        expect(result.stdout + result.stderr).not.toContain('no folder yet');
+        expect(result.stdout + result.stderr).not.toContain('no folder here');
       },
       TIMEOUT,
     );
