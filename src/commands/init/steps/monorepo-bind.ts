@@ -105,6 +105,11 @@ function recordBindDecision(
  * so this never runs per root. Resolves to each root's result, or to undefined when the roots are
  * not bound: the user declined, or the repository cannot be bound.
  */
+/** Whether new roots can be created and bound here, so a prompt offers creation only where it works. */
+export function canBindNewRoots(remote: string | undefined, deps: DetectDeps): boolean {
+  return bindableSlug(remote, deps) !== null;
+}
+
 export async function bindNewRoots(
   roots: readonly BindableRoot[],
   remote: string | undefined,

@@ -92,6 +92,7 @@ describe('sonar init: repository bound to several projects', () => {
           r.method === 'POST' &&
           (r.path === '/api/v2/dop-translation/bound-projects' ||
             r.path === '/api/alm_integrations/import_github_project' ||
+            r.path === '/api/alm_integration/provision_monorepo_projects' ||
             r.path === '/api/projects/create'),
       );
   }
@@ -227,7 +228,7 @@ describe('sonar init: repository bound to several projects', () => {
     );
 
     it(
-      'asks which bound project a folder is when its generated key names none, and never creates one',
+      'asks which bound project a folder is when its generated key names none, and creates nothing for the first choice',
       async () => {
         const server = await start(['web-key', 'api-key']);
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
@@ -247,6 +248,82 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.stdout + result.stderr).toContain(
           "1 SonarQube project of this repo has no folder here: api-key. If that is not intentional, run 'sonar init' to choose its folder, or name it with 'sonar init --monorepo --root <folder>=<key>'.",
         );
+      },
+      TIMEOUT,
+    );
+
+    it.skipIf(organization === undefined)(
+      'creates a new bound project for a folder when the user picks the option after the bound keys',
+      async () => {
+        const server = await start(['web-key', 'api-key'], { bindable: true });
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('Choose the project folders');
+        await tick(session, 'web', 1);
+        session.keyEnter();
+        await session.waitText('Create a new project for this folder');
+        session.keyDown();
+        session.keyDown();
+        session.keyEnter();
+        await session.waitText('to the repository');
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(1);
+        expect(linkedPaths().map(([, path]) => path)).toEqual(['web']);
+        expect(linkedPaths()[0]?.[0]).not.toMatch(/^(web|api)-key$/);
+      },
+      TIMEOUT,
+    );
+
+    it.skipIf(organization !== undefined)(
+      'offers no new project where one cannot be created',
+      async () => {
+        const server = await start(['web-key', 'api-key']);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('Choose the project folders');
+        await tick(session, 'web', 1);
+        session.keyEnter();
+        await session.waitText('Choose the SonarQube project for web');
+        expect(session.output()).not.toContain('Create a new project for this folder');
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        await session.waitFinish();
+
+        expect(creations(server)).toHaveLength(0);
+      },
+      TIMEOUT,
+    );
+
+    it.skipIf(organization === undefined)(
+      'still offers a new project for a folder once every bound project has a folder',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        const server = await start([apiKey, webKey], { bindable: true });
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('2 selected');
+        await tick(session, 'docs', 3);
+        session.keyEnter();
+        await session.waitText('Choose the SonarQube project for docs');
+        expect(session.output()).toContain('Create a new project for this folder');
+        session.keyEnter();
+        await session.waitText('to the repository');
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).not.toContain('was left out');
+        expect(creations(server)).toHaveLength(1);
+        expect(linkedPaths().map(([, path]) => path)).toContain('docs');
       },
       TIMEOUT,
     );

@@ -30,15 +30,19 @@ import { generateProjectProposal } from '../key-proposal.ts';
 import type { MonorepoRootOption } from '../options.ts';
 import type { DetectDeps } from './detect.ts';
 import { pickFolders } from './folder-selection.ts';
+import { canBindNewRoots } from './monorepo-bind.ts';
 
 type BoundSeveralPath = Extract<InitPath, { path: 'bound-several' }>;
 
 const LEAVE_OUT = '';
+// Keys never contain a space, so neither choice can collide with a project key.
+const CREATE_NEW = ' create';
 
 /**
  * Pairs each project bound to the repository with the folder it analyzes, as `--root <folder>=<key>`
- * would. Never creates a project: a folder the user leaves without one is not onboarded. Projects
- * `.sonar-config.json` already maps keep their folder.
+ * would. A folder the user gives no bound project may get a new one: it is returned without a key,
+ * as a bare `--root <folder>` is, and the monorepo run creates it. Projects `.sonar-config.json`
+ * already maps keep their folder.
  */
 export async function assignBoundProjects(
   { projectRoot, remote, projectKeys, linked }: BoundSeveralPath,
@@ -63,6 +67,7 @@ export async function assignBoundProjects(
 
   // Matched first, so a folder asked about later is never offered a key another folder generates.
   const remaining = new Set(missing);
+  const canCreate = canBindNewRoots(remote, deps);
   const keyed = folders.map(({ path }) => {
     const resolved = canonicalizePath(resolveContainedPath(targetDir, path) ?? targetDir);
     const recorded = linkedKeyOf.get(resolved);
@@ -77,8 +82,10 @@ export async function assignBoundProjects(
   // One folder's prompt finishes before the next starts, and sees the keys taken so far.
   const roots = await keyed.reduce(async (previous, { path, projectKey }) => {
     const assigned = await previous;
-    const chosen = projectKey ?? (await chooseBoundProject(path, remaining, deps));
-    if (chosen) {
+    const chosen = projectKey ?? (await chooseBoundProject(path, remaining, canCreate, deps));
+    if (chosen === CREATE_NEW) {
+      assigned.push({ path });
+    } else if (chosen) {
       remaining.delete(chosen);
       assigned.push({ path, projectKey: chosen });
     }
@@ -154,13 +161,14 @@ export function warnUnassigned(keys: readonly string[], console: DetectDeps['con
   );
 }
 
-/** Null when the user leaves the folder out, or every bound project already has a folder. */
+/** A bound key, `CREATE_NEW`, or null when the user leaves the folder out or nothing can be chosen. */
 async function chooseBoundProject(
   path: string,
   remaining: ReadonlySet<string>,
+  canCreate: boolean,
   { console }: DetectDeps,
 ): Promise<string | null> {
-  if (remaining.size === 0) {
+  if (remaining.size === 0 && !canCreate) {
     console.warn(
       `${path} was left out: every SonarQube project of this repo already has a folder.`,
     );
@@ -170,6 +178,7 @@ async function chooseBoundProject(
   const choice = requireAnswer(
     await console.selectPrompt(`Choose the SonarQube project for ${path}`, [
       ...[...remaining].map((key) => ({ value: key, label: key })),
+      ...(canCreate ? [{ value: CREATE_NEW, label: 'Create a new project for this folder' }] : []),
       { value: LEAVE_OUT, label: 'Leave this folder out' },
     ]),
   );
