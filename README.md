@@ -241,8 +241,7 @@ Supported formats: `json` (default), `table`, `toon`, `csv`.
 ```bash
 cd your-project-directory
 sonar analyze --file file.ext
-# Analyzes uncommitted changes for new issues
-# Only shows issues YOU introduced in your changes
+# Analyzes the named file instead of the git change set
 ```
 
 **Common options:**
@@ -250,7 +249,7 @@ sonar analyze --file file.ext
 ```bash
 sonar analyze --file src/myfile.ts          # Analyze a specific file
 sonar analyze --base main                   # Analyze changes vs main branch
-sonar analyze --branch feature-xyz          # Set branch context
+sonar analyze agentic --branch feature-xyz  # Set branch context (agentic analysis only)
 ```
 
 ---
