@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 
 import { callAnthropic, fetchJiraTickets } from './generate-release-notes.ts';
 
@@ -40,7 +41,9 @@ test('rejects truncated Markdown even if the response contains text', async () =
   try {
     await expect(callAnthropic('fixture', 'test-model', 'evidence')).rejects.toThrow('truncated');
     const payload = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-    expect(payload.system).toContain('at most five user tasks');
+    expect(payload.system).toBe(
+      readFileSync(new URL('./release-notes-brief.md', import.meta.url), 'utf8'),
+    );
     expect(payload.messages).toEqual([{ role: 'user', content: 'evidence' }]);
   } finally {
     fetch.mockRestore();
