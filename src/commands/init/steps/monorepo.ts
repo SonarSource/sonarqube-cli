@@ -612,7 +612,7 @@ async function onboardInOrder(
     const done = await previous;
     const project = telemetry?.projectLabelled(root.path);
     telemetry?.setActiveProject(project);
-    const createsProject = root.status.kind === 'new' && bound.has(root.path);
+    const createsProject = root.status.kind === 'new' && attemptedBinding(bound.get(root.path));
     if (createsProject) {
       project?.setPath('bound_new');
     }
@@ -626,6 +626,13 @@ async function onboardInOrder(
   }, Promise.resolve([]));
   telemetry?.setActiveProject(undefined);
   return results;
+}
+
+/** A root that the batch left without a project (no binding was possible) never tried to create one. */
+function attemptedBinding(result: MonorepoRootResult | undefined): boolean {
+  return (
+    result !== undefined && !(result.kind === 'failed' && result.failure === 'no_project_available')
+  );
 }
 
 /** The path a root is expected to take, before it runs; `recordRootResult` settles it. */

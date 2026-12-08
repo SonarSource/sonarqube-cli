@@ -210,6 +210,7 @@ async function bindServerRoots(
     allowImportedRepo: true,
   };
   let bindOutcome: InitStepOutcome = 'success';
+  let bindFailure: InitFailureReason | undefined;
   try {
     if (dryRun) {
       const preview = await backend.prepare(options, console, true);
@@ -229,10 +230,14 @@ async function bindServerRoots(
       bindOutcome = 'skipped';
     } else {
       bindOutcome = 'failed';
+      // A rethrown error ends the run before any root records its own stop.
+      if (isRunFatal(error) || error instanceof InvalidOptionError) {
+        bindFailure = classifyInitFailure(error);
+      }
     }
     return handleServerBindingFailure(roots, deps, error);
   } finally {
-    recordBindDecision(roots, deps, bindOutcome);
+    recordBindDecision(roots, deps, bindOutcome, bindFailure);
   }
 }
 

@@ -548,6 +548,10 @@ describe('sonar init: Server binding', () => {
         expect(result.stderr).toContain('--dop-setting <key>');
         expectNoCreation(server);
         expectOneBindDecision('failed');
+        for (const event of readProjectInitEvents(harness.sonarUserHome.path)) {
+          expect(event.event_payload.stopped_at).toBe('project_bind');
+          expect(event.event_payload.failure_reason).toBe('unknown');
+        }
       },
       TIMEOUT,
     );
@@ -622,8 +626,12 @@ describe('sonar init: Server binding', () => {
             expect(output).not.toContain('or use --bind');
             const events = readProjectInitEvents(harness.sonarUserHome.path);
             expect(events).toHaveLength(2);
-            for (const event of events)
+            for (const event of events) {
               expect(event.event_payload.failure_reason).toBe('no_project_available');
+              expect(event.event_payload.init_path).toBe('no_project');
+              expect(event.event_payload.stopped_at).toBe('link');
+              expect(event.event_payload.steps).not.toContain('create_project:failed');
+            }
           }
           expectNoCreation(server);
           expectOneBindDecision(explicit ? 'failed' : 'skipped');
