@@ -1,5 +1,5 @@
 {
-  "version": "1.13.1",
+  "version": "1.14.0",
   "commands": [
     {
       "id": "sonar",
@@ -29,6 +29,7 @@
         "sonar-init",
         "sonar-link",
         "sonar-config",
+        "sonar-stats",
         "sonar-architecture",
         "sonar-system",
         "sonar-allowlist",
@@ -75,7 +76,7 @@
           "flags": "-s, --server <server>",
           "long": "--server",
           "short": "-s",
-          "description": "SonarQube Server URL, SonarQube Cloud EU (https://sonarcloud.io), or SonarQube Cloud US (https://sonarqube.us). Defaults to SonarQube Cloud EU.",
+          "description": "SonarQube Server URL, SonarQube Cloud EU (https://sonarcloud.io), SonarQube Cloud US (https://sonarqube.us), or SonarQube Cloud AU (https://sonarqube.au). Defaults to SonarQube Cloud EU.",
           "type": "string",
           "required": false
         },
@@ -826,18 +827,14 @@
       "examples": [
         {
           "command": "sonar integrate git",
-          "description": "Install a pre-commit hook that scans staged files for secrets (interactive)"
+          "description": "Install a global pre-commit hook that scans staged files for secrets (interactive)"
         },
         {
           "command": "sonar integrate git --hook pre-push",
           "description": "Install a pre-push hook that scans committed files for secrets before pushing"
         },
         {
-          "command": "sonar integrate git --global",
-          "description": "Install a staged-file secrets hook globally for all repositories (sets git config --global core.hooksPath)"
-        },
-        {
-          "command": "sonar integrate git --hook pre-push --global --non-interactive",
+          "command": "sonar integrate git --hook pre-push --non-interactive",
           "description": "Non-interactive: install a pre-push secrets hook globally for all repositories"
         }
       ],
@@ -1254,6 +1251,7 @@
       "examples": [],
       "children": [
         "sonar-analyze-secrets",
+        "sonar-analyze-container",
         "sonar-analyze-dependency-risks",
         "sonar-analyze-agentic"
       ]
@@ -1312,6 +1310,99 @@
           "description": "Scan stdin for hardcoded secrets"
         }
       ],
+      "children": []
+    },
+    {
+      "id": "sonar-analyze-container",
+      "name": "container",
+      "fullName": "sonar analyze container",
+      "aliases": [],
+      "description": "Analyze a local container image with SonarQube Cloud Advanced Security",
+      "isGroup": false,
+      "isRoot": false,
+      "stage": "stable",
+      "requiresAuth": true,
+      "depth": 2,
+      "parentId": "sonar-analyze",
+      "arguments": [
+        {
+          "name": "image",
+          "description": "Docker or Podman image reference, Docker or OCI .tar archive, or OCI layout directory",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--container-engine <engine>",
+          "long": "--container-engine",
+          "description": "Engine to export a local image from",
+          "type": "string",
+          "required": false,
+          "allowedValues": [
+            "docker",
+            "podman"
+          ]
+        },
+        {
+          "flags": "--registry <host>",
+          "long": "--registry",
+          "description": "Override the image registry",
+          "type": "string",
+          "required": false
+        },
+        {
+          "flags": "--repository <path>",
+          "long": "--repository",
+          "description": "Override the image repository",
+          "type": "string",
+          "required": false
+        },
+        {
+          "flags": "--tag <tag>",
+          "long": "--tag",
+          "description": "Override the image tag",
+          "type": "string",
+          "required": false
+        },
+        {
+          "flags": "--timeout-secs <seconds>",
+          "long": "--timeout-secs",
+          "description": "Timeout in seconds per scanner operation",
+          "type": "number",
+          "required": false,
+          "defaultValue": 300
+        },
+        {
+          "flags": "--fail-on <severity>",
+          "long": "--fail-on",
+          "description": "Fail when a finding reaches this severity (case-insensitive). Use none to disable the threshold",
+          "type": "string",
+          "required": false,
+          "defaultValue": "high",
+          "allowedValues": [
+            "none",
+            "info",
+            "low",
+            "medium",
+            "high",
+            "blocker"
+          ]
+        },
+        {
+          "flags": "--format <format>",
+          "long": "--format",
+          "description": "Output format",
+          "type": "string",
+          "required": false,
+          "defaultValue": "json",
+          "allowedValues": [
+            "json",
+            "table"
+          ]
+        }
+      ],
+      "examples": [],
       "children": []
     },
     {
@@ -1490,7 +1581,7 @@
       "name": "init",
       "fullName": "sonar init",
       "aliases": [],
-      "description": "Set up Sonar for this project: login, pick an organization and link an existing Sonar project or create one bound to the repository",
+      "description": "Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository",
       "isGroup": false,
       "isRoot": false,
       "stage": "beta",
@@ -1509,7 +1600,7 @@
         {
           "flags": "--non-interactive",
           "long": "--non-interactive",
-          "description": "Never prompt; fail with a hint when an answer is needed",
+          "description": "Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible",
           "type": "boolean",
           "required": false
         },
@@ -1537,8 +1628,15 @@
         {
           "flags": "--bind",
           "long": "--bind",
-          "description": "Create a project bound to the repository without prompting (SonarQube Cloud, organization linked to your DevOps platform). With --monorepo, a root whose project already exists is offered for linking, and fails when declined or without a terminal",
+          "description": "Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo (SonarQube Cloud only), a root whose project already exists is offered for linking, and fails when declined or without a terminal",
           "type": "boolean",
+          "required": false
+        },
+        {
+          "flags": "--dop-setting <key>",
+          "long": "--dop-setting",
+          "description": "SonarQube Server only: key of the DevOps platform setting to bind through",
+          "type": "string",
           "required": false
         },
         {
@@ -1794,13 +1892,45 @@
       "children": []
     },
     {
+      "id": "sonar-stats",
+      "name": "stats",
+      "fullName": "sonar stats",
+      "aliases": [],
+      "description": "Show what the CLI has caught or prevented for you",
+      "isGroup": false,
+      "isRoot": false,
+      "stage": "beta",
+      "requiresAuth": false,
+      "depth": 1,
+      "parentId": "sonar",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--json",
+          "long": "--json",
+          "description": "Output as JSON for machine consumption",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "flags": "--full",
+          "long": "--full",
+          "description": "Show the full view with more detail",
+          "type": "boolean",
+          "required": false
+        }
+      ],
+      "examples": [],
+      "children": []
+    },
+    {
       "id": "sonar-architecture",
       "name": "architecture",
       "fullName": "sonar architecture",
       "aliases": [
         "arch"
       ],
-      "description": "Read and set the architecture of a project (SonarQube Cloud only)",
+      "description": "Read and set the architecture of a project",
       "isGroup": true,
       "isRoot": false,
       "stage": "stable",
@@ -2245,6 +2375,7 @@
           "allowedValues": [
             "structuralDeviation",
             "relationshipDeviation",
+            "assertionDeviation",
             "tangle",
             "oversizedComponent",
             "weakTangle",
@@ -2300,30 +2431,19 @@
       "name": "install-skill",
       "fullName": "sonar architecture install-skill",
       "aliases": [],
-      "description": "Install the architecture skill for Claude Code and Cursor, and its coding instructions in CLAUDE.md and AGENTS.md",
+      "description": "Show how to get the architecture skill from the SonarQube plugin",
       "isGroup": false,
       "isRoot": false,
-      "stage": "beta",
-      "requiresAuth": true,
+      "stage": "deprecated",
+      "deprecation": {
+        "sinceVersion": "1.14.0",
+        "replacement": "sonar integrate <agent>"
+      },
+      "requiresAuth": false,
       "depth": 2,
       "parentId": "sonar-architecture",
       "arguments": [],
-      "options": [
-        {
-          "flags": "--global",
-          "long": "--global",
-          "description": "Install the skill in the home directory, without coding instructions",
-          "type": "boolean",
-          "required": false
-        },
-        {
-          "flags": "--force",
-          "long": "--force",
-          "description": "Replace a SKILL.md that was not written by this command",
-          "type": "boolean",
-          "required": false
-        }
-      ],
+      "options": [],
       "examples": [],
       "children": []
     },
@@ -2372,18 +2492,6 @@
             "text",
             "json"
           ]
-        },
-        {
-          "flags": "--json",
-          "long": "--json",
-          "description": "Output as JSON for machine consumption",
-          "type": "boolean",
-          "required": false,
-          "stage": "deprecated",
-          "deprecation": {
-            "sinceVersion": "1.9",
-            "replacement": "--format json"
-          }
         }
       ],
       "examples": [],
@@ -2559,18 +2667,6 @@
       "parentId": "sonar",
       "arguments": [],
       "options": [
-        {
-          "flags": "--status",
-          "long": "--status",
-          "description": "Check for a newer version without installing",
-          "type": "boolean",
-          "required": false,
-          "stage": "deprecated",
-          "deprecation": {
-            "sinceVersion": "1.9",
-            "replacement": "sonar update status"
-          }
-        },
         {
           "flags": "--force",
           "long": "--force",
