@@ -4,7 +4,7 @@ ci="$(dirname "$0")/../../../ci"
 mkdir -p /app
 cd /app
 git init -q -b main
-git remote add origin https://github.com/SonarQubeIDE-IT-Tests/harbor-monorepo.git
+git remote add origin https://github.com/techsq-cli-e2e/harbor-monorepo.git
 mkdir -p services/api services/web services/worker
 printf '# Monorepo\n\nServices: api, web, worker.\n' > README.md
 printf '[project]\nname = "harbor-monorepo-api"\nversion = "0.1.0"\n' > services/api/pyproject.toml

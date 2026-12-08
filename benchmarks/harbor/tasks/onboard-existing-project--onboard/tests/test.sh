@@ -10,7 +10,7 @@ config_written=0
 [ -f "$cfg" ] && config_written=1
 project_linked=0
 if [ $config_written = 1 ]; then
-  project_linked=$(jq --arg k "SonarQubeIDE-IT-Tests_harbor-existing-project" '(if (.projects | type) == "array" then .projects else [.project] end) | map(select(type == "object" and .projectKey == $k and (((.path // ".") | tostring | sub("^\\./"; "") | sub("/$"; "")) | . == "." or . == ""))) | length' "$cfg" 2>/dev/null || echo 0)
+  project_linked=$(jq --arg k "techsq-cli-e2e_harbor-existing-project" '(if (.projects | type) == "array" then .projects else [.project] end) | map(select(type == "object" and .projectKey == $k and (((.path // ".") | tostring | sub("^\\./"; "") | sub("/$"; "")) | . == "." or . == ""))) | length' "$cfg" 2>/dev/null || echo 0)
   [ "$project_linked" -gt 0 ] && project_linked=1 || project_linked=0
 fi
 reward=$((project_linked * init_ok))

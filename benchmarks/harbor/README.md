@@ -52,7 +52,7 @@ Local runs target production SonarQube Cloud and do not install the agent plugin
    - `<key written by tests/test.sh>`: <one sentence>
    ```
 
-4. If the task needs an existing SonarQube project, create it in the staging organization. Then add its key to the `HB_SONAR_PROJECT` map in the workflow, so the run token can read it.
+4. If the task needs an existing SonarQube project, create it in the staging organization `techsq-cli-e2e` by importing a repository of the GitHub account `techsq-cli-e2e`. The key is `techsq-cli-e2e_<repository>`, and keys are unique on the whole staging instance. Then add its key to the `HB_SONAR_PROJECT` map in the workflow, so the run token can read it.
 5. If the prompt contains a secret, add its format to `report/redact.ts` first. Otherwise it reaches the SIP upload and the secret check of its quality gate blocks publication.
 
 ## Security
