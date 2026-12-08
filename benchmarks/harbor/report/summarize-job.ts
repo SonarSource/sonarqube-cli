@@ -1,7 +1,12 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTaskDescriptions } from './task-descriptions.ts';
-import { readReducedTrials, type ReducedTrial, type Status } from './trial-data.ts';
+import {
+  readReducedTrials,
+  type PluginVariant,
+  type ReducedTrial,
+  type Status,
+} from './trial-data.ts';
 
 const TASKS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'tasks');
 const QUESTIONS = new Map(readTaskDescriptions(TASKS_DIR).map((task) => [task.id, task.question]));
@@ -12,6 +17,7 @@ interface Row {
   agent: string | null;
   model: string | null;
   plugin: string | null;
+  pluginVariant?: PluginVariant;
   pluginLoaded: boolean;
   status: Status;
   agentSeconds: number | null;
@@ -29,6 +35,7 @@ function rowOf({ summary, metrics }: ReducedTrial): Row {
     agent: summary.agent,
     model: summary.model,
     plugin: summary.plugin,
+    pluginVariant: metrics.pluginVariant,
     pluginLoaded: metrics.pluginLoaded,
     status: summary.status,
     agentSeconds: summary.agentSeconds,
@@ -236,17 +243,66 @@ function renderAgentSections(rows: Row[]): string[] {
     .flatMap(([, sectionRows]) => renderAgentSection(sectionRows));
 }
 
-function renderReport(rows: Row[]): string {
+interface Comparison {
+  tasks: string[];
+  attempts: number;
+  variants: Record<PluginVariant, string>;
+}
+
+function renderComparison(rows: Row[], { tasks, attempts, variants }: Comparison): string[] {
+  const passes = (trials: Row[]) => {
+    const count = trials.filter((row) => row.status === 'PASS').length;
+    const missing = attempts - trials.length;
+    return missing > 0 ? `${count}/${attempts} (${missing} missing)` : `${count}/${attempts}`;
+  };
+  return [
+    '### Plugin comparison',
+    '',
+    `**Baseline** ${variants.baseline} · **Candidate** ${variants.candidate}`,
+    '',
+    '| Task | Baseline passes | Candidate passes | Avg time (s), baseline → candidate | Avg cost (USD), baseline → candidate |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...tasks.map((task) => {
+      const baseline = rows.filter((row) => row.task === task && row.pluginVariant === 'baseline');
+      const candidate = rows.filter(
+        (row) => row.task === task && row.pluginVariant === 'candidate',
+      );
+      const time = compareAverage(baseline, candidate, 'agentSeconds', 1);
+      const cost = compareAverage(baseline, candidate, 'costUsd', 4);
+      return `| \`${task}\` | ${passes(baseline)} | ${passes(candidate)} | ${time} | ${cost} |`;
+    }),
+    '',
+  ];
+}
+
+function compareAverage(
+  baseline: Row[],
+  candidate: Row[],
+  metric: 'agentSeconds' | 'costUsd',
+  precision: number,
+): string {
+  const base = average(baseline.map((row) => row[metric]));
+  const next = average(candidate.map((row) => row[metric]));
+  const format = (value: number) => value.toFixed(precision);
+  const values = `${present(base, format) ?? '—'} → ${present(next, format) ?? '—'}`;
+  if (base === null || next === null) return values;
+  const delta = Number((next - base).toFixed(precision));
+  return `${values} (${delta >= 0 ? '+' : ''}${format(delta)})`;
+}
+
+function renderReport(rows: Row[], comparison: Comparison | null): string {
   const passed = rows.filter((row) => row.status === 'PASS').length;
+  const mark = passed === rows.length ? PASSED_ICON : FAILED_ICON;
   const lines = [
     '## Harbor benchmark',
     '',
     'Each trial is one attempt by an AI coding agent at a task. An automatic check decides pass or fail.',
     '',
-    `${passed === rows.length ? PASSED_ICON : FAILED_ICON} ${passed} of ${plural(rows.length, 'trial')} passed, ${
+    `${comparison ? '' : `${mark} `}${passed} of ${plural(rows.length, 'trial')} passed, ${
       present(total(rows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`) ?? '-'
     } in total`,
     '',
+    ...(comparison ? renderComparison(rows, comparison) : []),
     ...renderAgentSections(rows),
   ];
   return lines.join('\n') + '\n';
@@ -256,8 +312,21 @@ function main(): void {
   const [reducedDir, ...extra] = process.argv.slice(2);
   if (!reducedDir || extra.length > 0) throw new Error('Usage: summarize-job.ts <reducedDir>');
   const rows = readReducedTrials(reducedDir).map(rowOf);
-  process.stdout.write(renderReport(rows));
-  if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) process.exitCode = 1;
+  const plan = process.env.HARBOR_COMPARISON_PLAN;
+  const comparison = plan ? (JSON.parse(plan) as Comparison) : null;
+  process.stdout.write(renderReport(rows, comparison));
+  if (comparison) {
+    const complete = comparison.tasks.every((task) =>
+      (['baseline', 'candidate'] as const).every(
+        (variant) =>
+          rows.filter((row) => row.task === task && row.pluginVariant === variant).length ===
+          comparison.attempts,
+      ),
+    );
+    if (!complete || rows.some((row) => row.status === 'ERROR')) process.exitCode = 1;
+  } else if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) {
+    process.exitCode = 1;
+  }
 }
 
 main();

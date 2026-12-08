@@ -4,6 +4,7 @@ import { join } from 'node:path';
 export const SCHEMA_VERSION = 2;
 
 export type Status = 'PASS' | 'FAIL' | 'ERROR';
+export type PluginVariant = 'baseline' | 'candidate';
 
 export interface TrialSummary {
   id: string;
@@ -48,6 +49,7 @@ export interface TrialMetrics {
   cachedTokens: number | null;
   costUsd: number | null;
   pluginLoaded: boolean;
+  pluginVariant?: PluginVariant;
 }
 
 export interface ReducedTrial {

@@ -1,0 +1,41 @@
+name: Harbor Plugin Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "Baseline plugin (none, release, or a branch or tag)"
+        type: string
+        default: none
+      candidate:
+        description: "Candidate plugin (release or a branch in sonarqube-agent-plugins)"
+        type: string
+        default: release
+      task:
+        description: Task to benchmark
+        type: choice
+        default: All tasks
+        options:
+          - All tasks
+          - broken-connection--invalid-token
+          - onboard-existing-project--onboard
+          - onboard-monorepo--onboard
+          - onboard-new-project--onboard
+          - onboard-new-project--set-up
+          - secrets-context--prompt
+      attempts:
+        description: Attempts per task and variant, from 5 to 20
+        type: string
+        default: "5"
+
+permissions:
+  actions: read
+  id-token: write
+  contents: read
+
+jobs:
+  benchmark:
+    uses: ./.github/workflows/harbor-run.yml
+    with:
+      selection: ${{ toJSON(inputs) }}
+      plugin_comparison: true
