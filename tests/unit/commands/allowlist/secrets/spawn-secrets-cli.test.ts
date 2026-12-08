@@ -120,4 +120,39 @@ describe('runSecretsAllowlistCommand', () => {
       expect((error as CommandFailedError).remediationHint).toBe(hint);
     },
   );
+
+  it.each([
+    { name: 'add', args: ['add'], timeoutMs: 30 * 60 * 1000 },
+    { name: 'clear', args: ['clear'], timeoutMs: 30 * 60 * 1000 },
+    { name: 'clear --force', args: ['clear', '--force'], timeoutMs: 60 * 1000 },
+    { name: 'show', args: ['show'], timeoutMs: 60 * 1000 },
+    { name: 'remove', args: ['remove', '--', 'some-key'], timeoutMs: 60 * 1000 },
+  ])('gives `$name` a $timeoutMs ms limit', async ({ args, timeoutMs }) => {
+    spawnSpy = spyOn(processLib, 'spawnProcessWithTimeout').mockResolvedValue({
+      exitCode: 0,
+      stdout: '',
+      stderr: '',
+    });
+
+    await runSecretsAllowlistCommand([...args], fake);
+
+    expect(spawnSpy.mock.calls[0]?.[3]).toBe(timeoutMs);
+    expect(spawnSpy.mock.calls[0]?.[4]).toBe(
+      `sonar-secrets allowlist timed out after ${timeoutMs}ms`,
+    );
+  });
+
+  it('reports a timeout without blaming the binary', async () => {
+    spawnSpy = spyOn(processLib, 'spawnProcessWithTimeout').mockRejectedValue(
+      new processLib.ProcessTimedOutError('sonar-secrets allowlist timed out after 1800000ms'),
+    );
+
+    const error = await runSecretsAllowlistCommand(['add'], fake).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(CommandFailedError);
+    expect((error as Error).message).toBe('sonar-secrets allowlist timed out after 1800000ms');
+    expect((error as CommandFailedError).remediationHint).toBe(
+      'Run the command again and answer the prompt before the time limit.',
+    );
+  });
 });
