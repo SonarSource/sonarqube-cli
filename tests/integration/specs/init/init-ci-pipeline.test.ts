@@ -26,6 +26,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { readInitExecutedEvents } from '../../../_common/telemetry-helpers.ts';
 import { type FakeSonarQubeServerBuilder, TestHarness } from '../../harness';
 import { commitFile, git, initGitRepo } from '../hook/git-test-helpers.ts';
 
@@ -42,6 +43,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
 
   beforeEach(async () => {
     harness = await TestHarness.create();
+    harness.state().withTelemetryEnabled();
     initGitRepo(harness.cwd.path);
     git(['symbolic-ref', 'HEAD', 'refs/heads/main'], harness.cwd.path);
   });
@@ -52,6 +54,12 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
 
   function withRemote(url: string) {
     git(['remote', 'add', 'origin', url], harness.cwd.path);
+  }
+
+  function expectPipelinePlatform(platform: 'github' | 'gitlab' | null) {
+    const events = readInitExecutedEvents(harness.sonarUserHome.path);
+    expect(events).toHaveLength(1);
+    expect(events[0].event_payload.ci_pipeline_platform ?? null).toBe(platform);
   }
 
   async function startServer(configure: (server: FakeSonarQubeServerBuilder) => void = () => {}) {
@@ -88,6 +96,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         expect(workflow).not.toContain(TOKEN);
         expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain(TOKEN);
         expect(result.stdout).toContain(`Created ${WORKFLOW}`);
+        expectPipelinePlatform('github');
         expect(result.stdout).toContain(
           `Next: add a SonarQube analysis token as the repository secret SONAR_TOKEN, review ${WORKFLOW}, then commit and push it.`,
         );
@@ -146,6 +155,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain(PROJECT);
         expect(harness.cwd.file(WORKFLOW).exists()).toBe(false);
         expect(result.stdout).not.toContain('CI pipeline');
+        expectPipelinePlatform(null);
       },
       TIMEOUT,
     );
@@ -236,6 +246,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         if (path !== WORKFLOW) {
           expect(harness.cwd.file(WORKFLOW).exists()).toBe(false);
         }
+        expectPipelinePlatform(null);
       },
       TIMEOUT,
     );
@@ -268,6 +279,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
           `Would create ${WORKFLOW} to run the SonarQube analysis in GitHub Actions.`,
         );
         expect(harness.cwd.file(WORKFLOW).exists()).toBe(false);
+        expect(readInitExecutedEvents(harness.sonarUserHome.path)).toHaveLength(0);
       },
       TIMEOUT,
     );
@@ -310,6 +322,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         expect(ci).not.toContain(TOKEN);
         expect(result.stdout).toContain(`Created ${GITLAB_CI} with a SonarQube analysis job.`);
         expect(result.stdout).toContain('as the CI/CD variable SONAR_TOKEN');
+        expectPipelinePlatform('gitlab');
       },
       TIMEOUT,
     );
@@ -328,6 +341,22 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         expect(ci.startsWith(existing.trimEnd())).toBe(true);
         expect(ci).toContain('sonarqube-analysis:');
         expect(result.stdout).toContain(`Added a SonarQube analysis job to ${GITLAB_CI}.`);
+        expectPipelinePlatform('gitlab');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'does not report a generated pipeline when writing the CI file fails',
+      async () => {
+        harness.cwd.writeFile(`${GITLAB_CI}/.keep`, '');
+        await startServer();
+
+        const result = await harness.run(LINK);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).toContain('No CI pipeline was generated:');
+        expectPipelinePlatform(null);
       },
       TIMEOUT,
     );
@@ -395,6 +424,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
 
       expect(result.exitCode).toBe(0);
       expect(harness.cwd.file(GITLAB_CI).asText()).toContain('sonarqube-analysis:');
+      expectPipelinePlatform('gitlab');
     },
     TIMEOUT,
   );

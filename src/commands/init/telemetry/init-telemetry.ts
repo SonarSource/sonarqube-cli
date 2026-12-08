@@ -21,6 +21,8 @@
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { TelemetryFact } from '@/core/commands/invocation-context.ts';
 
+import type { CiPipelinePlatform } from '../steps/ci-pipeline.ts';
+
 export const CLI_INIT_EXECUTED = 'CliInitExecuted';
 export const CLI_PROJECT_INIT_CREATION_ATTEMPTED = 'CliProjectInitCreationAttempted';
 
@@ -59,6 +61,7 @@ export type InitExecutedPayload = {
   is_interactive: boolean;
   is_monorepo: boolean;
   remote_host: InitRemoteHost | null;
+  ci_pipeline_platform: CiPipelinePlatform | null;
   repo_id: string | null;
 };
 

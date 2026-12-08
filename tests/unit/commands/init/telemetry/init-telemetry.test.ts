@@ -69,6 +69,7 @@ describe('fact builders', () => {
       is_interactive: true,
       is_monorepo: false,
       remote_host: 'github',
+      ci_pipeline_platform: null,
       repo_id: null,
     };
 

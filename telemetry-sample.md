@@ -104,7 +104,7 @@
 
 ## Init executed
 
-One per `sonar init` run, dry runs excepted. `steps` lists the run-level steps reached, in order, as `"<step>:<outcome>"`. On a single-project run, `stopped_at` may name the project step that ended the run; on a monorepo run it only names run-level steps.
+One per `sonar init` run, dry runs excepted. `steps` lists the run-level steps reached, in order, as `"<step>:<outcome>"`. On a single-project run, `stopped_at` may name the project step that ended the run; on a monorepo run it only names run-level steps. Count events by `ci_pipeline_platform` (`github` or `gitlab`) to measure successful writes of SonarQube CI configuration, including jobs added to an existing GitLab pipeline. The field is absent from emitted events when no configuration was written.
 
 ```json
 {

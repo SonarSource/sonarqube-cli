@@ -23,6 +23,7 @@ import type { CommandInvocationContext } from '@/core/commands/invocation-contex
 import { resolveProjectUuids } from '@/core/telemetry/project-uuid.ts';
 import { hashRepoRoot } from '@/core/telemetry/repo-id.ts';
 
+import type { CiPipelinePlatform } from '../steps/ci-pipeline.ts';
 import { classifyInitFailure } from './failure-reason.ts';
 import {
   buildInitExecutedFact,
@@ -189,6 +190,7 @@ export class InitTelemetryRecorder {
   private projects: ProjectInitRecorder[] | undefined;
   private active: ProjectInitRecorder | undefined;
   private runStop: Stop<InitStepId> | undefined;
+  private ciPipelinePlatform: CiPipelinePlatform | null = null;
 
   constructor(private readonly isMonorepo: boolean) {}
 
@@ -198,6 +200,10 @@ export class InitTelemetryRecorder {
 
   record(step: RunStepId, outcome: InitStepOutcome): void {
     this.log.record(step, outcome);
+  }
+
+  recordCiPipeline(platform: CiPipelinePlatform | null): void {
+    this.ciPipelinePlatform = platform;
   }
 
   has(step: RunStepId): boolean {
@@ -293,6 +299,7 @@ export class InitTelemetryRecorder {
           is_interactive: run.isInteractive,
           is_monorepo: this.isMonorepo,
           remote_host: run.remoteHost,
+          ci_pipeline_platform: this.ciPipelinePlatform,
           repo_id: hashRepoRoot(run.repoRoot),
         },
         run.auth,
