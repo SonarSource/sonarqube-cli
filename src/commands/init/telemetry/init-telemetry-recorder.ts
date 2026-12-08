@@ -190,7 +190,12 @@ export class InitTelemetryRecorder {
   private active: ProjectInitRecorder | undefined;
   private runStop: Stop<InitStepId> | undefined;
 
-  constructor(private readonly isMonorepo: boolean) {}
+  constructor(private isMonorepo: boolean) {}
+
+  /** Detection found a repository bound to several projects, so the run onboards it as a monorepo. */
+  markMonorepo(): void {
+    this.isMonorepo = true;
+  }
 
   begin(step: RunStepId): void {
     this.log.begin(step);

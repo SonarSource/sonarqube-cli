@@ -49,6 +49,7 @@ import { renderInitOutcome } from './output.ts';
 import { classifyRemoteHost } from './remote-host.ts';
 import { resolveInitAuth } from './steps/auth.ts';
 import { runBoundNew } from './steps/bind.ts';
+import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath, resolveProjectRoot } from './steps/detect.ts';
 import { pickFolders } from './steps/folder-selection.ts';
@@ -258,11 +259,7 @@ async function run(
     const linkOnly = intent?.kind === 'link';
     const monorepoDeps: DetectDeps =
       linkOnly && interactive ? { ...deps, chooseProject: projectChooser(ctx, auth) } : deps;
-    const outcome = await runMonorepo(projectRoot, monorepoDeps, roots, linkOnly);
-    if (outcome.kind === 'no-monorepo-roots') {
-      telemetry.record('detect', 'failed');
-      telemetry.stopAt('detect', 'unknown');
-    }
+    const outcome = await runMonorepoRoots(projectRoot, monorepoDeps, roots, linkOnly);
     return { outcome, auth };
   }
   // The folders are asked about only once the user agrees to link, so the steps do the asking.
@@ -270,6 +267,11 @@ async function run(
     ? { ...deps, pickLinkFolder: true }
     : deps;
   const detected = await detectInitPath(projectRoot, pickingDeps);
+  if (detected.path === 'bound-several') {
+    const roots = await assignBoundProjects(detected, deps);
+    telemetry.markMonorepo();
+    return { outcome: await runMonorepoRoots(projectRoot, deps, roots, false), auth };
+  }
   const project = telemetry.detected(initPathIdOf(detected));
   if (detected.path === 'no-project' && !project.has('project_bind')) {
     project.record('project_bind', 'skipped');
@@ -277,7 +279,24 @@ async function run(
   return { outcome: await runDetectedPath(detected, pickingDeps, project), auth };
 }
 
-function initPathIdOf(detected: InitPath): InitPathId {
+async function runMonorepoRoots(
+  projectRoot: string,
+  deps: DetectDeps,
+  roots: readonly MonorepoRootOption[],
+  linkOnly: boolean,
+): Promise<InitOutcome> {
+  const outcome = await runMonorepo(projectRoot, deps, roots, linkOnly);
+  if (outcome.kind === 'no-monorepo-roots') {
+    deps.telemetry?.record('detect', 'failed');
+    deps.telemetry?.stopAt('detect', 'unknown');
+  }
+  return outcome;
+}
+
+/** The paths that onboard the one directory `sonar init` points at. */
+type SingleProjectPath = Exclude<InitPath, { path: 'bound-several' }>;
+
+function initPathIdOf(detected: SingleProjectPath): InitPathId {
   switch (detected.path) {
     case 'complete':
       return 'already_done';
@@ -339,7 +358,7 @@ function askFolders(
 
 /** `bound-new` hands back `no-project` only when the user declined the DevOps platform authorization. */
 async function runDetectedPath(
-  detected: InitPath,
+  detected: SingleProjectPath,
   deps: DetectDeps,
   project: ProjectInitRecorder,
 ): Promise<InitOutcome> {

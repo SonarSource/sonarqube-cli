@@ -53,6 +53,16 @@ export type InitPath =
       /** The server binds the git remote to no project, so the generated-key project stays unbound. */
       remoteUnbound?: boolean;
     }
+  /**
+   * The server binds the git remote to several projects of the active organization, a monorepo.
+   * Nothing is linked until each project is given its folder.
+   */
+  | {
+      path: 'bound-several';
+      projectRoot: string;
+      remote: string;
+      projectKeys: readonly string[];
+    }
   /** No project exists yet and the user agreed to bind the new one to the repository. */
   | {
       path: 'bound-new';

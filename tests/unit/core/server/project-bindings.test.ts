@@ -136,15 +136,16 @@ describe('ProjectBindingsClient', () => {
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    it('returns undefined when SonarCloud has multiple bindings', async () => {
+    it('returns undefined when SonarCloud binds several projects of the organization', async () => {
       const cloudClient = new ProjectBindingsClient(new SonarHttpClient(SONARCLOUD_URL, TOKEN));
-      fetchSpy = mockFetch({
-        bindings: [{ projectId: 'proj:a' }, { projectId: 'proj:b' }],
-      });
+      fetchSpy = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          okJsonResponse({ bindings: [{ projectId: 'proj:a' }, { projectId: 'proj:b' }] }),
+        )
+        .mockResolvedValueOnce(okJsonResponse({ components: [{ key: 'a' }, { key: 'b' }] }));
       expect(
         await cloudClient.getProjectKeyByGitRemote(remoteUrl, 'my-org').orThrow(),
       ).toBeUndefined();
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
     it('strips embedded credentials from the remote before calling SonarCloud', async () => {
@@ -256,6 +257,58 @@ describe('ProjectBindingsClient', () => {
         kind: 'unknown',
       });
       expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('is several when SonarCloud binds several projects of the organization', async () => {
+      fetchSpy = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          okJsonResponse({ bindings: [{ projectId: 'proj:a' }, { projectId: 'proj:b' }] }),
+        )
+        .mockResolvedValueOnce(okJsonResponse({ components: [{ key: 'web' }, { key: 'api' }] }));
+      expect(await cloudClient.resolveGitRemoteBinding(remoteUrl, 'my-org').orThrow()).toEqual({
+        kind: 'several',
+        projectKeys: ['web', 'api'],
+      });
+      const searchUrl = new URL(String(fetchSpy.mock.calls[1][0]));
+      expect(searchUrl.searchParams.get('projectIds')).toBe('proj:a,proj:b');
+      expect(searchUrl.searchParams.get('organization')).toBe('my-org');
+    });
+
+    it('is in-org when only one of several SonarCloud bindings is in the organization', async () => {
+      fetchSpy = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          okJsonResponse({ bindings: [{ projectId: 'proj:a' }, { projectId: 'proj:b' }] }),
+        )
+        .mockResolvedValueOnce(okJsonResponse({ components: [{ key: 'web' }] }));
+      expect(await cloudClient.resolveGitRemoteBinding(remoteUrl, 'my-org').orThrow()).toEqual({
+        kind: 'in-org',
+        projectKey: 'web',
+      });
+    });
+
+    it('is several on SonarQube Server when the remote is bound to several projects', async () => {
+      fetchSpy = mockFetch({
+        projectBindings: [
+          { projectId: 'proj:1', projectKey: 'project-a' },
+          { projectId: 'proj:2', projectKey: 'project-b' },
+        ],
+      });
+      expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
+        kind: 'several',
+        projectKeys: ['project-a', 'project-b'],
+      });
+    });
+
+    it('is unknown on SonarQube Server when a binding has no project key', async () => {
+      fetchSpy = mockFetch({
+        projectBindings: [
+          { projectId: 'proj:1', projectKey: 'project-a' },
+          { projectId: 'proj:2' },
+        ],
+      });
+      expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
+        kind: 'unknown',
+      });
     });
 
     it('is in-org on SonarQube Server when a binding exists', async () => {
