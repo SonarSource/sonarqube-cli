@@ -32,6 +32,8 @@ Run **Harbor Plugin Benchmark** to compare two [SonarQube agent plugin](https://
 
 The workflow resolves plugin refs to commits and uses one stable CLI binary for both variants. The Actions summary shows pass counts, average time, and average cost side by side for each task. Comparison results stay in Actions.
 
+Run comparisons with plugin revisions you trust. Plugin hooks execute as the benchmark agent and can read the trial's short-lived, read-only SonarQube token, which is scoped to the task's staging projects.
+
 ## Run locally
 
 Requires Docker and Harbor (`uv tool install harbor`).
