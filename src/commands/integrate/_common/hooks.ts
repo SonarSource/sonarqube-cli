@@ -22,6 +22,7 @@
 
 import { join } from 'node:path';
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { IntegrationContext } from '@/core/framework/features';
 import { PROJECT_KEY_SAFE_PATTERN } from '@/core/project-key.ts';
 
@@ -184,8 +185,13 @@ export function upsertAgentHooks(document: unknown, entries: ManagedHookEntry[])
   settings.hooks ??= {};
 
   for (const entry of entries) {
-    const current = settings.hooks[entry.eventType];
-    const existingEntries = Array.isArray(current) ? current : [];
+    const current: unknown = settings.hooks[entry.eventType];
+    if (current !== undefined && current !== null && !Array.isArray(current)) {
+      throw new CommandFailedError(
+        `The "${entry.eventType}" hooks in the agent settings must be a list. Fix or remove that setting, then run sonar integrate again.`,
+      );
+    }
+    const existingEntries = Array.isArray(current) ? (current as HookConfig[]) : [];
     settings.hooks[entry.eventType] = [
       ...existingEntries.filter((hook) => !ownsHookEntry(hook, entry.marker)),
       entry.hookConfig,

@@ -309,4 +309,19 @@ describe('hook documents with user-defined hooks', () => {
 
     expect(result.hooks?.PreToolUse as unknown).toBe('x');
   });
+
+  it('upsertAgentHooks fails with a clear error on a non-array event value', () => {
+    const entry: ManagedHookEntry = {
+      eventType: 'PreToolUse',
+      marker: 'sonar-secrets',
+      hookConfig: {
+        matcher: 'Read',
+        hooks: [{ type: 'command', command: 'sonar-secrets', timeout: 60 }],
+      },
+    };
+
+    expect(() => upsertAgentHooks({ hooks: { PreToolUse: 'x' } }, [entry])).toThrow(
+      'The "PreToolUse" hooks in the agent settings must be a list',
+    );
+  });
 });
