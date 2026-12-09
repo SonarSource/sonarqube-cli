@@ -28,13 +28,13 @@ import {
 } from '@/core/update/installation-location.ts';
 
 const ALLOWLIST_TIMEOUT_MS = 60 * 1000;
-const INTERACTIVE_ALLOWLIST_TIMEOUT_MS = 30 * 60 * 1000;
+const INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES = 30;
 
 function timeoutFor(subcommandArgs: string[]): number {
   const waitsForPrompt =
     subcommandArgs[0] === 'add' ||
     (subcommandArgs[0] === 'clear' && !subcommandArgs.includes('--force'));
-  return waitsForPrompt ? INTERACTIVE_ALLOWLIST_TIMEOUT_MS : ALLOWLIST_TIMEOUT_MS;
+  return waitsForPrompt ? INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES * 60 * 1000 : ALLOWLIST_TIMEOUT_MS;
 }
 
 /**
