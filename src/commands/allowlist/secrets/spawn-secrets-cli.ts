@@ -30,11 +30,17 @@ import {
 const ALLOWLIST_TIMEOUT_MS = 60 * 1000;
 const INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES = 30;
 
-function timeoutFor(subcommandArgs: string[]): number {
-  const waitsForPrompt =
+function waitsForPrompt(subcommandArgs: string[]): boolean {
+  return (
     subcommandArgs[0] === 'add' ||
-    (subcommandArgs[0] === 'clear' && !subcommandArgs.includes('--force'));
-  return waitsForPrompt ? INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES * 60 * 1000 : ALLOWLIST_TIMEOUT_MS;
+    (subcommandArgs[0] === 'clear' && !subcommandArgs.includes('--force'))
+  );
+}
+
+function timeoutFor(subcommandArgs: string[]): number {
+  return waitsForPrompt(subcommandArgs)
+    ? INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES * 60 * 1000
+    : ALLOWLIST_TIMEOUT_MS;
 }
 
 /**
@@ -64,7 +70,9 @@ export async function runSecretsAllowlistCommand(
   } catch (err) {
     if (err instanceof ProcessTimedOutError) {
       throw new CommandFailedError(err.message, {
-        remediationHint: 'Run the command again and answer the prompt before the time limit.',
+        remediationHint: waitsForPrompt(subcommandArgs)
+          ? 'Run the command again and answer the prompt before the time limit.'
+          : 'Run the command again. If it keeps timing out, the sonar-secrets binary may be hung.',
       });
     }
     throw new CommandFailedError(`Failed to run sonar-secrets: ${(err as Error).message}`, {

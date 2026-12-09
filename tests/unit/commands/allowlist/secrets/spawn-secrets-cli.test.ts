@@ -155,4 +155,17 @@ describe('runSecretsAllowlistCommand', () => {
       'Run the command again and answer the prompt before the time limit.',
     );
   });
+
+  it('gives a non-interactive timeout a hint about a hung binary', async () => {
+    spawnSpy = spyOn(processLib, 'spawnProcessWithTimeout').mockRejectedValue(
+      new processLib.ProcessTimedOutError('sonar-secrets allowlist timed out after 60000ms'),
+    );
+
+    const error = await runSecretsAllowlistCommand(['show'], fake).catch((err: unknown) => err);
+
+    expect((error as Error).message).toBe('sonar-secrets allowlist timed out after 60000ms');
+    expect((error as CommandFailedError).remediationHint).toBe(
+      'Run the command again. If it keeps timing out, the sonar-secrets binary may be hung.',
+    );
+  });
 });
