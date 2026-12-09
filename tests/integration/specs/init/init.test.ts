@@ -3002,6 +3002,28 @@ describe('sonar init', () => {
           withImportableRepo('github', 'example/repository')(s).withProject('api-key');
 
         it(
+          'keeps Server edition guidance out of Cloud monorepo rejections',
+          async () => {
+            const server = await startServer((s) =>
+              bindable(s).withMonorepoProvisionRefusal(
+                'web-key',
+                'Monorepo binding is not supported',
+              ),
+            );
+            makeBindableRepository('web');
+            const result = await harness.run(
+              'init --monorepo --bind --non-interactive --root web=web-key',
+            );
+            const output = result.stdout + result.stderr;
+            expect(output).toContain('Monorepo binding is not supported');
+            expect(output).not.toContain('Enterprise Edition');
+            expect(batches(server)).toHaveLength(1);
+            expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+          },
+          TIMEOUT,
+        );
+
+        it(
           'asks once, binds every new root in one call and merges each mapping',
           async () => {
             const server = await startServer((s) => bindable(s));

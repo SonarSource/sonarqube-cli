@@ -27,7 +27,8 @@ import {
   ENV_IMPORT_PAT_WAIT_TIMEOUT_MS,
 } from '@/core/config-constants.ts';
 
-import { type FakeSonarQubeServer, TestHarness } from '../../harness';
+import { readProjectInitEvents } from '../../../_common/telemetry-helpers.ts';
+import { type CliResult, type FakeSonarQubeServer, TestHarness } from '../../harness';
 import { git, initGitRepo } from '../hook/git-test-helpers.ts';
 
 const AZURE = {
@@ -39,6 +40,10 @@ const AZURE = {
 const OTHER = { ...AZURE, id: 'other-id', key: 'other-azure' };
 const MISSING = { status: 400, message: "personal access token for 'my-azure' is missing" };
 const TIMEOUT = { timeout: 30000 };
+
+function combined(result: CliResult): string {
+  return result.stdout + result.stderr;
+}
 const ENV = {
   CI: 'false',
   SONARQUBE_CLI_MOCK_TTY: '1',
@@ -269,8 +274,8 @@ describe('sonar init: Server binding', () => {
         await session.decline('Set up your coding agents');
         const result = await session.waitFinish();
         expect(result.exitCode).toBe(0);
-        expect(result.stdout + result.stderr).toContain(message);
-        expect(result.stdout + result.stderr).toContain('sonar init --link');
+        expect(combined(result)).toContain(message);
+        expect(combined(result)).toContain('sonar init --link');
         expectNoCreation(server);
       },
       TIMEOUT,
@@ -281,8 +286,8 @@ describe('sonar init: Server binding', () => {
         const server = await start(configure);
         const result = await harness.run('init --bind --non-interactive');
         expect(result.exitCode).toBe(1);
-        expect(result.stdout + result.stderr).toContain(message);
-        expect(result.stdout + result.stderr).not.toContain('sonar import');
+        expect(combined(result)).toContain(message);
+        expect(combined(result)).not.toContain('sonar import');
         expectNoCreation(server);
       },
       TIMEOUT,
@@ -428,4 +433,394 @@ describe('sonar init: Server binding', () => {
     },
     TIMEOUT,
   );
+
+  describe('monorepo binding', () => {
+    const roots = '--monorepo --root api=api-key --root web=web-key';
+
+    function expectOneBindDecision(outcome = 'success') {
+      const events = readProjectInitEvents(harness.sonarUserHome.path);
+      expect(events).toHaveLength(2);
+      for (const event of events) {
+        expect(
+          (event.event_payload.steps as string[]).filter((step) =>
+            step.startsWith('project_bind:'),
+          ),
+        ).toEqual([`project_bind:${outcome}`]);
+      }
+    }
+
+    beforeEach(() => {
+      harness.cwd.writeFile('api/.keep', '');
+      harness.cwd.writeFile('web/.keep', '');
+    });
+
+    it.each(['--bind --non-interactive', '--non-interactive'])(
+      'creates both projects with one setting and token check: %s',
+      async (flags) => {
+        const server = await start();
+        const result = await harness.run(`init ${roots} ${flags}`);
+        expect(result.exitCode).toBe(0);
+        const bodies = creations(server).map(
+          (r) =>
+            JSON.parse(r.body!) as {
+              projectKey: string;
+              monorepo: boolean;
+              devOpsPlatformSettingId: string;
+            },
+        );
+        expect(bodies.map((b) => b.projectKey)).toEqual(['api-key', 'web-key']);
+        for (const body of bodies)
+          expect(body).toMatchObject({ monorepo: true, devOpsPlatformSettingId: AZURE.id });
+        expect(
+          server.getRecordedRequests().filter((r) => r.path.endsWith('check_pat')),
+        ).toHaveLength(1);
+        const config = JSON.parse(harness.cwd.file('.sonar-config.json').asText());
+        expect(config.projects).toMatchObject([
+          { path: 'api', projectKey: 'api-key' },
+          { path: 'web', projectKey: 'web-key' },
+        ]);
+        expectNoCloudOrganizationRequests(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'asks for binding consent once',
+      async () => {
+        const server = await start();
+        const session = harness.runInteractive(`init ${roots}`, { extraEnv: ENV });
+        await session.accept('Bind the 2 new projects');
+        await session.decline('Set up your coding agents');
+        const result = await session.waitFinish();
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(2);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'keeps the bind hint and cancellation reason after binding is declined',
+      async () => {
+        harness.state().withTelemetryEnabled();
+        const server = await start();
+        const session = harness.runInteractive(`init ${roots}`, { extraEnv: ENV });
+        await session.decline('Bind the 2 new projects');
+        await session.decline('Set up your coding agents');
+        const result = await session.waitFinish();
+        expect(result.stdout).toContain('or use --bind.');
+        const events = readProjectInitEvents(harness.sonarUserHome.path);
+        expect(events).toHaveLength(2);
+        for (const event of events) expect(event.event_payload.failure_reason).toBe('cancelled');
+        expectNoCreation(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'reports the supported remote requirement for every new folder',
+      async () => {
+        git(
+          ['remote', 'set-url', 'origin', 'https://example.org/team/repository.git'],
+          harness.cwd.path,
+        );
+        const server = await start();
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const output = combined(result);
+        expect(output).toContain('Failed (2)');
+        expect(output.match(/--bind is unavailable:/g)).toHaveLength(2);
+        expect(output).toContain('GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote');
+        expect(output).not.toContain('SonarQube Cloud only');
+        expectNoCreation(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'does not treat a project key or repository name as an edition rejection',
+      async () => {
+        const server = await start((s) =>
+          s.withBoundProjectFailure(
+            'repository',
+            409,
+            "project key 'acme_monorepo_api' already exists with a different name",
+          ),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const output = combined(result);
+        expect(output).toContain('Failed (2)');
+        expect(output).toContain('acme_monorepo_api');
+        expect(output).not.toContain('Enterprise Edition');
+        expect(creations(server)).toHaveLength(2);
+        expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'rejects ambiguous settings before creation',
+      async () => {
+        harness.state().withTelemetryEnabled();
+        const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain('--dop-setting <key>');
+        expectNoCreation(server);
+        expectOneBindDecision('failed');
+        for (const event of readProjectInitEvents(harness.sonarUserHome.path)) {
+          expect(event.event_payload.stopped_at).toBe('project_bind');
+          expect(event.event_payload.failure_reason).toBe('unknown');
+        }
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'uses one explicit setting for the batch',
+      async () => {
+        const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
+        const result = await harness.run(
+          `init ${roots} --bind --non-interactive --dop-setting my-azure`,
+        );
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(2);
+        for (const r of creations(server))
+          expect(JSON.parse(r.body!).devOpsPlatformSettingId).toBe(AZURE.id);
+      },
+      TIMEOUT,
+    );
+
+    for (const explicit of [false, true]) {
+      it(
+        `creates nothing after token refusal (explicit: ${explicit})`,
+        async () => {
+          harness.state().withTelemetryEnabled();
+          const server = await start((s) => s.withPatResponse(AZURE.key, MISSING));
+          const session = harness.runInteractive(`init ${roots}${explicit ? ' --bind' : ''}`, {
+            extraEnv: ENV,
+          });
+          if (!explicit) await session.accept('Bind the 2 new projects');
+          await session.decline('Connect your DevOps platform personal access token');
+          await session.decline('Set up your coding agents');
+          const result = await session.waitFinish();
+          expect(result.exitCode).toBe(0);
+          const output = combined(result);
+          expect(output).toContain('Failed (2)');
+          if (explicit) {
+            expect(
+              output.match(/The personal access token was not connected. Nothing was created./g),
+            ).toHaveLength(2);
+            expect(output).not.toContain('No project was linked or created');
+          } else {
+            expect(output.match(/No project was linked or created/g)).toHaveLength(2);
+            expect(output).toContain('or use --bind.');
+            expect(output).not.toContain(
+              'The personal access token was not connected. Nothing was created.',
+            );
+          }
+          expectNoCreation(server);
+          expectOneBindDecision('declined');
+        },
+        TIMEOUT,
+      );
+
+      it(
+        `handles missing integration (explicit: ${explicit})`,
+        async () => {
+          harness.state().withTelemetryEnabled();
+          const server = await start((s) => s.withDopSettings([]));
+          const result = await harness.run(
+            `init ${roots} --non-interactive${explicit ? ' --bind' : ''}`,
+          );
+          expect(result.exitCode).toBe(0);
+          expect(combined(result)).toContain('Administration > DevOps Platform Integration');
+          const output = combined(result);
+          expect(output).toContain('Failed (2)');
+          if (explicit) {
+            expect(output).not.toContain('No project was linked or created');
+          } else {
+            expect(output).toContain('No project was linked or created');
+            expect(output).not.toContain('or use --bind');
+            const events = readProjectInitEvents(harness.sonarUserHome.path);
+            expect(events).toHaveLength(2);
+            for (const event of events) {
+              expect(event.event_payload.failure_reason).toBe('no_project_available');
+              expect(event.event_payload.init_path).toBe('no_project');
+              expect(event.event_payload.stopped_at).toBe('link');
+              expect(event.event_payload.steps).not.toContain('create_project:failed');
+            }
+          }
+          expectNoCreation(server);
+          expectOneBindDecision(explicit ? 'failed' : 'skipped');
+        },
+        TIMEOUT,
+      );
+    }
+
+    it.each([false, true])(
+      'previews without mutation (missing token: %s)',
+      async (missing) => {
+        const server = await start((s) => {
+          if (missing) s.withPatResponse(AZURE.key, MISSING);
+        });
+        const result = await harness.run(`init ${roots} --bind --dry-run`, { extraEnv: ENV });
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Would be created and bound to the repository (2)');
+        if (missing) expect(result.stdout).toContain('token would first be connected');
+        expectNoCreation(server);
+        expect(
+          server.getRecordedRequests().some((r) => r.path.includes('search_azure_repos')),
+        ).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'keeps an existing link when the server rejects the new binding',
+      async () => {
+        const server = await start((s) =>
+          s
+            .withProject('api-key')
+            .withBoundProjectFailure('repository', 400, 'Monorepo binding is not supported'),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(1);
+        expect(combined(result)).toContain('Monorepo binding is not supported');
+        expect(combined(result)).toContain('Enterprise Edition or higher');
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('api-key');
+        expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain('web-key');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'does not repeat the edition requirement the server already stated',
+      async () => {
+        const server = await start((s) =>
+          s.withBoundProjectFailure(
+            'repository',
+            400,
+            'Monorepo binding requires SonarQube Server Enterprise Edition.',
+          ),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        // Once per failed root: the server's own wording, with no appended suffix.
+        expect(combined(result).match(/Enterprise Edition/g)).toHaveLength(2);
+        expect(combined(result)).not.toContain('Enterprise Edition or higher');
+        expect(creations(server)).toHaveLength(2);
+      },
+      TIMEOUT,
+    );
+
+    it.each([403, 409])(
+      'does not suggest an edition upgrade for an unrelated failure (%s)',
+      async (status) => {
+        harness.state().withTelemetryEnabled();
+        const server = await start((s) =>
+          s.withBoundProjectFailure('repository', status, 'Project creation denied'),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        expect(combined(result)).toContain('Failed (2)');
+        expect(combined(result)).not.toContain('Enterprise Edition');
+        expect(creations(server)).toHaveLength(2);
+        // The decision to bind was made; each root's failure is reported in its own result.
+        expectOneBindDecision('success');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'records a bind decision for each folder',
+      async () => {
+        harness.state().withTelemetryEnabled();
+        await start();
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        expect(result.exitCode).toBe(0);
+        const events = readProjectInitEvents(harness.sonarUserHome.path);
+        expect(events).toHaveLength(2);
+        for (const event of events)
+          expect(event.event_payload.steps).toContain('project_bind:success');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'selects a setting once for both folders',
+      async () => {
+        const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
+        const session = harness.runInteractive(`init ${roots} --bind`, { extraEnv: ENV });
+        await session.waitText('Which DevOps platform');
+        session.keyDown();
+        session.keyEnter();
+        await session.decline('Set up your coding agents');
+        const result = await session.waitFinish();
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(2);
+        for (const r of creations(server))
+          expect(JSON.parse(r.body!).devOpsPlatformSettingId).toBe(AZURE.id);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'waits for token consent before creating both projects',
+      async () => {
+        const server = await start((s) =>
+          s.withPatResponses(AZURE.key, [MISSING, { status: 204 }]),
+        );
+        const session = harness.runInteractive(`init ${roots} --bind`, { extraEnv: ENV });
+        await session.waitText('Connect your DevOps platform personal access token');
+        expect(creations(server)).toHaveLength(0);
+        session.keyEnter();
+        await session.decline('Set up your coding agents');
+        const result = await session.waitFinish();
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(2);
+      },
+      TIMEOUT,
+    );
+
+    it.each(['', ' --dry-run'])(
+      'reports the missing token without a terminal: %s',
+      async (preview) => {
+        const server = await start((s) => s.withPatResponse(AZURE.key, MISSING));
+        const result = await harness.run(`init ${roots} --bind --non-interactive${preview}`);
+        expect(combined(result)).toContain("run 'sonar init' again");
+        expect(combined(result)).not.toContain('sonar import');
+        expectNoCreation(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'links an existing folder and binds only the new folder',
+      async () => {
+        const server = await start((s) => s.withProject('api-key'));
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(1);
+        expect(JSON.parse(creations(server)[0].body!).projectKey).toBe('web-key');
+        const config = harness.cwd.file('.sonar-config.json').asText();
+        expect(config).toContain('api-key');
+        expect(config).toContain('web-key');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'reports both folders when the edition rejects monorepo creation',
+      async () => {
+        const server = await start((s) =>
+          s.withBoundProjectFailure('repository', 400, 'Monorepo binding is not supported'),
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const output = combined(result);
+        expect(output).toContain('Failed (2)');
+        expect(output).toContain('Enterprise Edition or higher');
+        expect(creations(server)).toHaveLength(2);
+        expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+      },
+      TIMEOUT,
+    );
+  });
 });

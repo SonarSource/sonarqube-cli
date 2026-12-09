@@ -255,26 +255,26 @@ async function finishBoundNew(
   return { kind: 'bound', projectKey, projectRoot };
 }
 
+export function createServerBindingBackend({ auth, http, console }: DetectDeps): ServerBackend {
+  return new ServerBackend(new ServerImportApiClient(http, auth.serverUrl), auth.serverUrl, {
+    command: 'sonar init',
+    confirmPatConnection: async () =>
+      requireAnswer(
+        await console.confirmPrompt(
+          'Connect your DevOps platform personal access token in the browser now?',
+          true,
+        ),
+      ),
+  });
+}
+
 async function runServerBoundNew(
   path: BoundNewPath,
   deps: DetectDeps,
 ): Promise<InitOutcome | NoProjectPath> {
-  const { auth, http, console, interactive, dryRun, intent } = deps;
+  const { console, interactive, dryRun, intent } = deps;
   const project = deps.telemetry?.project(0);
-  const backend = new ServerBackend(
-    new ServerImportApiClient(http, auth.serverUrl),
-    auth.serverUrl,
-    {
-      command: 'sonar init',
-      confirmPatConnection: async () =>
-        requireAnswer(
-          await console.confirmPrompt(
-            'Connect your DevOps platform personal access token in the browser now?',
-            true,
-          ),
-        ),
-    },
-  );
+  const backend = createServerBindingBackend(deps);
   const options = {
     repo: [path.repositorySlug],
     dopSetting: deps.dopSetting,

@@ -56,7 +56,7 @@ import {
   reportLinkedProjectIssues,
 } from './linked-projects.ts';
 import { linkCommand, writeMapping } from './mapping.ts';
-import { type BindableRoot, bindNewRoots } from './monorepo-bind.ts';
+import { type BindableRoot, bindNewRoots, noProjectForRoot } from './monorepo-bind.ts';
 
 /** Where a mapped root stands against the active connection, before anything runs for it. */
 type RootStatus =
@@ -197,27 +197,9 @@ async function mapExistingRoot(
   return { path, kind: 'linked', projectKey: mapping.projectKey };
 }
 
-/**
- * Nothing creates a project without binding, so a root left without one fails with how to map one.
- * `--bind` is suggested only when it could create the root's project.
- */
-function noProjectForRoot(
-  path: string,
-  bindable: boolean,
-  failure: InitFailureReason = bindable ? 'cancelled' : 'no_project_available',
-): MonorepoRootResult {
-  const bind = bindable ? ', or use --bind' : '';
-  return {
-    path,
-    kind: 'failed',
-    failure,
-    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with --root ${path}=<project key>${bind}.`,
-  };
-}
-
-/** Binding needs SonarQube Cloud and a remote supported by `remoteRepositorySlug`. */
-function canBind({ remote }: MonorepoRoot, { auth }: DetectDeps): boolean {
-  return auth.connectionType === 'cloud' && !!remote && remoteRepositorySlug(remote) !== null;
+/** Binding needs a remote supported by `remoteRepositorySlug`. */
+function canBind({ remote }: MonorepoRoot): boolean {
+  return !!remote && remoteRepositorySlug(remote) !== null;
 }
 
 /**
@@ -282,7 +264,7 @@ function onboardSelectedRoot(
             reason: `Project '${root.mapping.projectKey}' does not exist in ${deps.auth.orgKey ?? 'the active organization'}, and --link never creates one.`,
             failure: 'no_project_available',
           })
-        : Promise.resolve(noProjectForRoot(root.path, canBind(root, deps)));
+        : Promise.resolve(noProjectForRoot(root.path, canBind(root)));
     case 'other-org': {
       const active = deps.auth.orgKey ?? 'the active one';
       return Promise.resolve({
@@ -630,7 +612,7 @@ async function onboardInOrder(
     const done = await previous;
     const project = telemetry?.projectLabelled(root.path);
     telemetry?.setActiveProject(project);
-    const createsProject = root.status.kind === 'new' && bound.has(root.path);
+    const createsProject = root.status.kind === 'new' && attemptedBinding(bound.get(root.path));
     if (createsProject) {
       project?.setPath('bound_new');
     }
@@ -644,6 +626,13 @@ async function onboardInOrder(
   }, Promise.resolve([]));
   telemetry?.setActiveProject(undefined);
   return results;
+}
+
+/** A root that the batch left without a project (no binding was possible) never tried to create one. */
+function attemptedBinding(result: MonorepoRootResult | undefined): boolean {
+  return (
+    result !== undefined && !(result.kind === 'failed' && result.failure === 'no_project_available')
+  );
 }
 
 /** The path a root is expected to take, before it runs; `recordRootResult` settles it. */
