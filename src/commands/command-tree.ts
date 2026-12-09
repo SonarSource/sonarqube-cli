@@ -998,7 +998,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     )
     .option(
       '--link [key]',
-      'Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each folder with <folder>=<key>)',
+      'Link a directory to an existing project: the one found for the repository, or the one named by key. Put a bare --link after folder arguments: sonar init services/api --link. With --monorepo, never creates projects (name each folder with <folder>=<key>)',
     )
     .option(
       '--bind',
