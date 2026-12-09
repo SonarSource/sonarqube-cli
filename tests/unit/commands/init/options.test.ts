@@ -33,6 +33,7 @@ import {
   warnIgnoredIntent,
 } from '@/commands/init/options.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
 
@@ -61,7 +62,7 @@ describe('parseFolders', () => {
   let directory: string;
   let repo: string;
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), 'init-folders-'));
+    directory = canonicalizePath(mkdtempSync(join(tmpdir(), 'init-folders-')));
     repo = join(directory, 'repo');
     for (const path of ['.git', 'services/api', 'web', 'config=prod/app']) {
       mkdirSync(join(repo, path), { recursive: true });
