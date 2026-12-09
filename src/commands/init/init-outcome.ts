@@ -64,7 +64,10 @@ export type InitPath =
       projectRoot: string;
       remote: string;
       projectKeys: readonly string[];
-      /** The bound projects `.sonar-config.json` already maps, with their folders. */
+      /**
+       * Every project `.sonar-config.json` maps, with its folder, bound or not: a ticked folder keeps
+       * the project it is mapped to.
+       */
       linked: readonly { projectKey: string; projectRoot: string }[];
       /** The file already linked this directory: what the run reports if the user backs out. */
       complete?: Extract<InitPath, { path: 'complete' }>;

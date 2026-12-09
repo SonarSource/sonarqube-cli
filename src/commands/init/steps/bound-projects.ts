@@ -80,7 +80,8 @@ export async function assignBoundProjects(
 
   // Matched first, so a folder asked about later is never offered a key another folder generates.
   const remaining = new Set(missing);
-  const canCreate = canBindNewRoots(remote, deps);
+  // `--link` never creates a project, and binding a new folder is creating one.
+  const canCreate = deps.intent?.kind !== 'link' && canBindNewRoots(remote);
   const keyed = folders.map(({ path }) => {
     const resolved = canonicalizePath(resolveContainedPath(targetDir, path) ?? targetDir);
     const recorded = linkedKeyOf.get(resolved);

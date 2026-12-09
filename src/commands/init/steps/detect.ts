@@ -135,8 +135,11 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         projectRoot: root,
       })),
     };
-    // A flag names what to do, so only a plain run looks for bound projects the file lacks.
-    return remote && !intent ? completeOrMissing(complete, remote, mapped, deps) : complete;
+    // A flag names what to do, and a directory inside a linked project is that project alone, so
+    // only a plain run over the monorepo looks for bound projects the file lacks.
+    return remote && !intent && enclosing.length === 0
+      ? completeOrMissing(complete, remote, mapped, deps)
+      : complete;
   }
   if (intent?.kind === 'link' && intent.projectKey) {
     return {
@@ -193,7 +196,7 @@ function pathForBinding(
         projectRoot,
         remote,
         projectKeys: binding.projectKeys,
-        linked: mapped.filter(({ projectKey }) => binding.projectKeys.includes(projectKey)),
+        linked: mapped,
       };
     case 'other-org':
       throw otherOrganizationError(deps.auth, recordedOtherOrganization(onPath, deps.auth));
@@ -236,7 +239,7 @@ async function completeOrMissing(
     projectRoot: complete.projectRoot,
     remote,
     projectKeys: binding.projectKeys,
-    linked: mapped.filter(({ projectKey }) => !unassignedKeys.includes(projectKey)),
+    linked: mapped,
     complete: { ...complete, unassignedKeys },
   };
 }

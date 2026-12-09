@@ -273,7 +273,9 @@ async function run(
       const project = telemetry.detected(initPathIdOf(assigned.complete));
       return { outcome: await runDetectedPath(assigned.complete, deps, project), auth };
     }
-    return { outcome: await runMonorepoRoots(projectRoot, deps, assigned.roots, false), auth };
+    // `--link` maps folders to existing projects only, as `--monorepo --link` does.
+    const linkOnly = intent?.kind === 'link';
+    return { outcome: await runMonorepoRoots(projectRoot, deps, assigned.roots, linkOnly), auth };
   }
   const project = telemetry.detected(initPathIdOf(detected));
   if (detected.path === 'no-project' && !project.has('project_bind')) {

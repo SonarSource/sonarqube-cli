@@ -111,7 +111,7 @@ describe('sonar init: repository bound to several projects', () => {
       product: 'SonarQube Cloud',
       remote: GITHUB_REMOTE,
       organization: ORG as string | undefined,
-      start: async (keys: string[], { bindable = false } = {}) => {
+      start: async (keys: string[], { bindable = false, unbound = [] as string[] } = {}) => {
         git(['remote', 'add', 'origin', GITHUB_REMOTE], harness.cwd.path);
         const builder: Builder = harness
           .newFakeServer()
@@ -131,7 +131,7 @@ describe('sonar init: repository bound to several projects', () => {
             { id: 'repo-1', name: 'repository', slug: 'example/repository' },
           ]);
         }
-        keys.forEach((key) => builder.withProject(key));
+        [...keys, ...unbound].forEach((key) => builder.withProject(key));
         const server = await builder.start();
         harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
         connection = { serverUrl: server.recordedAuthServerUrl(), organization: ORG };
@@ -142,7 +142,7 @@ describe('sonar init: repository bound to several projects', () => {
       product: 'SonarQube Server',
       remote: AZURE_REMOTE,
       organization: undefined,
-      start: async (keys: string[], { bindable = false } = {}) => {
+      start: async (keys: string[], { bindable = false, unbound = [] as string[] } = {}) => {
         git(['remote', 'add', 'origin', AZURE_REMOTE], harness.cwd.path);
         const builder: Builder = harness
           .newFakeServer()
@@ -161,7 +161,7 @@ describe('sonar init: repository bound to several projects', () => {
         if (bindable) {
           builder.withAzureRepos(AZURE.key, [{ name: 'repository', projectName: 'project' }]);
         }
-        keys.forEach((key) => builder.withProject(key));
+        [...keys, ...unbound].forEach((key) => builder.withProject(key));
         const server = await builder.start();
         harness.withAuth(server.baseUrl(), TOKEN);
         connection = { serverUrl: server.baseUrl() };
@@ -279,13 +279,13 @@ describe('sonar init: repository bound to several projects', () => {
       TIMEOUT,
     );
 
-    it.skipIf(organization !== undefined)(
-      'offers no new project where one cannot be created',
+    it(
+      'offers no new project with --link, even where one could be created',
       async () => {
-        const server = await start(['web-key', 'api-key']);
+        const server = await start(['web-key', 'api-key'], { bindable: true });
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
 
-        const session = harness.runInteractive('init');
+        const session = harness.runInteractive('init --link');
         await session.waitText('Choose the project folders');
         await tick(session, 'web', 1);
         session.keyEnter();
@@ -613,6 +613,58 @@ describe('sonar init: repository bound to several projects', () => {
         expect(session.output()).not.toContain(`gradle-hello  → ${nestedKey}`);
         session.keyCtrlC();
         await session.waitFinish();
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'keeps a ticked folder mapped to a project the repo is not bound to',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey], { unbound: ['docs-key'] });
+        mapFolders([['docs-key', 'docs']]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('2 selected');
+        await tick(session, 'docs', 3);
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).not.toContain('Choose the SonarQube project for docs');
+        expect(result.stdout + result.stderr).not.toContain('docs was left out');
+        expect(linkedPaths()).toEqual([
+          ['docs-key', 'docs'],
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'does not offer the rest of the monorepo from inside a linked folder',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        await start([apiKey, webKey, 'docs-key']);
+        mapFolders([
+          [apiKey, 'api'],
+          [webKey, 'web'],
+        ]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init --path api');
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).not.toContain('Choose the project folders');
+        expect(result.stdout).toContain(`already linked to the SonarQube project '${apiKey}'`);
+        expect(result.stdout + result.stderr).not.toContain('no folder here');
       },
       TIMEOUT,
     );
