@@ -248,6 +248,9 @@ const pctPair = (a, b) => {
   return [f(ra), f(rb)];
 };
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+const judged = l => l.filter(t => t.status !== 'ERROR');
+const passedOf = l => l.filter(t => t.status === 'PASS').length;
+const errorNote = l => { const n = l.length - judged(l).length; return n ? ', ' + plural(n, 'error') : ''; };
 const median = xs => { const s = xs.filter(x => x != null).sort((a, b) => a - b); if (!s.length) return null; const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 const MEASURES = [
@@ -292,7 +295,7 @@ function chart(task, lanes, m) {
     const cy = top + laneH * li + laneH / 2;
     s.append(svg('line', { class: 'base', x1: L, x2: W - R, y1: cy, y2: cy }));
     s.append(Object.assign(svg('text', { class: 'lane', x: 0, y: cy - 2 }), { textContent: lane.label }),
-      Object.assign(svg('text', { class: 'lane-n', x: 0, y: cy + 13 }), { textContent: lane.trials.filter(t => t.status === 'PASS').length + ' of ' + lane.trials.length + ' passed' }));
+      Object.assign(svg('text', { class: 'lane-n', x: 0, y: cy + 13 }), { textContent: passedOf(lane.trials) + ' of ' + judged(lane.trials).length + ' passed' + errorNote(lane.trials) }));
     const withV = lane.trials.filter(t => t[m.key] != null).map(t => ({ ...t, v: t[m.key] }));
     const md = median(withV.map(t => t.v));
     if (md != null) s.append(svg('line', { class: 'med ' + lane.key, x1: X(md), x2: X(md), y1: cy - 17, y2: cy + 17 }),
@@ -332,25 +335,25 @@ function render(app, ctx) {
   document.title = (isRef ? 'Reference' : 'Run') + ' CLI ' + info.cliVersion + (info.cliRef ? ' · from ' + refLabel(info.cliRef, info.cliCommit) : '') + ' · Agent benchmark';
   const byTask = list => { const m = new Map(); for (const t of list) m.set(t.task, [...(m.get(t.task) || []), t]); return m; };
   const mine = byTask(run.trials || []), theirs = compareTo ? byTask(compareTo.trials || []) : new Map();
-  const shared = [...mine.keys()].filter(k => theirs.has(k));
-  const rate = l => l.filter(t => t.status === 'PASS').length / l.length;
+  const shared = [...mine.keys()].filter(k => theirs.has(k) && judged(mine.get(k)).length && judged(theirs.get(k)).length);
+  const rate = l => passedOf(l) / judged(l).length;
 
   app.append(el('ol', { class: 'crumbs', 'aria-label': 'You are here' }, el('li', {}, el('a', { href: './', text: 'Home' })),
     el('li', { 'aria-current': 'page', text: isRef ? 'Reference' : isFormer ? 'Former reference' : 'Run' })));
   app.append(el('p', { class: 'kicker', text: (isRef ? 'Reference run' : isFormer ? 'Former reference' : 'Run') + ', CLI ' + info.cliVersion + (info.plugin ? ', plugin ' + info.plugin : '') + (info.cliRef ? ', from ' + refLabel(info.cliRef, info.cliCommit) : '') + ', ' + date(info.date, true) }));
-  const all = run.trials || [], passed = all.filter(t => t.status === 'PASS').length;
+  const all = run.trials || [], passed = passedOf(all);
   if (compareTo && shared.length) {
-    const sum = (map) => shared.reduce((a, k) => [a[0] + map.get(k).filter(t => t.status === 'PASS').length, a[1] + map.get(k).length], [0, 0]);
+    const sum = (map) => shared.reduce((a, k) => [a[0] + passedOf(map.get(k)), a[1] + judged(map.get(k)).length], [0, 0]);
     const a = sum(mine), b = sum(theirs);
     const P = pctPair(a, b);
-    app.append(el('h1', {}, el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + a[0] + ' of ' + a[1] + '), against ', el('span', { class: 'n-ref', text: P[1] }), ' for the reference.'));
+    app.append(el('h1', {}, el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + a[0] + ' of ' + a[1] + errorNote(shared.flatMap(k => mine.get(k))) + '), against ', el('span', { class: 'n-ref', text: P[1] }), ' for the reference.'));
     const worse = shared.filter(k => rate(mine.get(k)) < rate(theirs.get(k)) - 1e-9), better = shared.filter(k => rate(mine.get(k)) > rate(theirs.get(k)) + 1e-9);
     app.append(el('div', { class: 'verdict' }, worse.length ? el('span', { class: 'tag bad', text: plural(worse.length, 'task') + ' did worse' }) : el('span', { class: 'tag good', text: 'No task did worse' }),
       better.length ? el('span', { class: 'tag good', text: plural(better.length, 'task') + ' did better' }) : null,
       el('span', { text: 'On the ' + plural(shared.length, 'task') + ' both ran, against reference CLI ' + compareTo.run.cliVersion + '.' })));
   } else {
-    app.append(el('h1', {}, el('span', { class: isRef ? 'n-ref' : 'n-run', text: pctOf(passed, all.length) }), ' of trials passed (' + passed + ' of ' + all.length + ').'));
-    app.append(el('div', { class: 'verdict' }, el('span', { class: 'tag plain', text: isRef ? 'This is the reference: other runs are compared with it' : isFormer ? 'A former reference: only its summary is kept' : ref ? 'No task in common with the reference' : 'No reference yet to compare with' })));
+    app.append(el('h1', {}, el('span', { class: isRef ? 'n-ref' : 'n-run', text: pctOf(passed, judged(all).length) }), ' of trials passed (' + passed + ' of ' + judged(all).length + errorNote(all) + ').'));
+    app.append(el('div', { class: 'verdict' }, el('span', { class: 'tag plain', text: isRef ? 'This is the reference: other runs are compared with it' : isFormer ? 'A former reference: only its summary is kept' : ref ? ([...mine.keys()].some(k => theirs.has(k)) ? 'Every trial of the tasks in common with the reference ended in an error' : 'No task in common with the reference') : 'No reference yet to compare with' })));
   }
   app.append(el('div', { class: 'meta' }, el('span', { text: plural(mine.size, 'task') + ', ' + plural(info.attempts, 'attempt') + ' asked per task' }),
     all.length < mine.size * info.attempts ? el('span', { text: plural(mine.size * info.attempts - all.length, 'trial') + ' missing: a machine was lost' }) : null,
@@ -388,13 +391,13 @@ function render(app, ctx) {
     const sec = el('section', { class: 'task', 'aria-labelledby': 'h-' + task });
     const other = theirs.get(task);
     const score = el('div', { class: 'score' });
-    const p = list.filter(t => t.status === 'PASS').length;
-    if (other) {
-      const op = other.filter(t => t.status === 'PASS').length, d = Math.round((p / list.length - op / other.length) * 100);
-      score.append(el('div', { class: 'u' }, el('b', { text: p + '/' + list.length }), el('span', { text: 'this run' })),
-        el('div', { class: 'r' }, el('b', { text: op + '/' + other.length }), el('span', { text: 'reference' })),
+    const p = passedOf(list), j = judged(list).length;
+    if (other && judged(other).length && j) {
+      const op = passedOf(other), jo = judged(other).length, d = Math.round((p / j - op / jo) * 100);
+      score.append(el('div', { class: 'u' }, el('b', { text: p + '/' + j }), el('span', { text: 'this run' + errorNote(list) })),
+        el('div', { class: 'r' }, el('b', { text: op + '/' + jo }), el('span', { text: 'reference' + errorNote(other) })),
         el('span', { class: 'd ' + (d < 0 ? 'worse' : d > 0 ? 'better' : 'same'), text: d === 0 ? 'Same success' : (d > 0 ? '+' : '−') + Math.abs(d) + ' points' }));
-    } else score.append(el('div', { class: isRef ? 'r' : 'u' }, el('b', { text: p + '/' + list.length }), el('span', { text: 'passed' })));
+    } else score.append(el('div', { class: isRef ? 'r' : 'u' }, el('b', { text: p + '/' + j }), el('span', { text: 'passed' + errorNote(list) })));
     sec.append(el('div', { class: 'task-head' },
       el('div', {}, el('h2', { id: 'h-' + task }, el('a', { href: taskHref(task), text: q(task) })), el('span', { class: 'id', text: task })), score));
     const lanes = [{ key: isRef || isFormer ? 'r' : 'u', label: isRef ? 'Reference' : isFormer ? 'This reference' : 'This run', runId: info.runId, trials: list, noLinks: isFormer }];
@@ -411,6 +414,7 @@ function render(app, ctx) {
       notes.append(el('span', { text: plural(noMeasure.length, 'trial') + ' with no ' + m.label.toLowerCase() + ', not on the chart:' }), ul);
     }
     if (!other && compareTo) notes.append(el('span', { text: 'The reference did not run this task, so it is not compared.' }));
+    if (other && !(judged(other).length && judged(list).length)) notes.append(el('span', { text: 'Every trial of this task ended in an error, here or in the reference, so it is not compared.' }));
     if (notes.childNodes.length) sec.append(notes);
     if (!isFormer) sec.append(trialTable(info, list, m));
     app.append(sec);
