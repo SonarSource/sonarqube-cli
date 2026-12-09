@@ -38,6 +38,8 @@ export interface FolderPickerOptions {
   annotate?: (folder: string) => string | undefined;
   /** Ticks a folder the first time it is shown; the user can still untick it. */
   preselect?: (folder: string) => boolean;
+  /** Lists a folder's children up front, so the tree opens with folders deeper down in view. */
+  expand?: (folder: string) => boolean;
 }
 
 export interface FolderPicker {
@@ -101,12 +103,16 @@ export class TreeFolderPicker implements FolderPicker {
       names.map(async (name) => {
         const path = join(dir, name);
         const nested = await this.readSubfolderNames(path);
-        return {
+        const node: TreeNode<string> = {
           value: path,
           label: name,
           detail: options.annotate?.(path),
           leaf: nested.length === 0,
         };
+        // A node that comes with its children starts open.
+        return nested.length > 0 && options.expand?.(path)
+          ? { ...node, children: await this.listFolders(path, options) }
+          : node;
       }),
     );
   }

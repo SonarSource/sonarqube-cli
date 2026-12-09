@@ -38,6 +38,8 @@ export interface ChooseFoldersOptions {
   monorepo: boolean;
   /** The existing project a folder is for: the folder starts ticked and names it. */
   suggestProject?: (folder: string) => string | undefined;
+  /** Folders to open when the tree does, so suggested folders deeper down are in view. */
+  expandFolder?: (folder: string) => boolean;
 }
 
 /** `linked to <key>` for a linked folder, plus how many linked folders lie deeper inside it. */
@@ -99,7 +101,7 @@ export async function chooseProjectFolders(
   if (!(await wantsTree(options, console))) {
     return undefined;
   }
-  const { inGitRepository, items, suggestProject } = options;
+  const { inGitRepository, items, suggestProject, expandFolder } = options;
   const linked = items.filter((item) => resolveContainedPath(root, item.entry.path) !== null);
   const folders = await picker.pick(root, {
     message: 'Choose the project folders',
@@ -109,6 +111,7 @@ export async function chooseProjectFolders(
       return suggested ? `→ ${suggested}` : linkedDetail(linked, folder);
     },
     preselect: suggestProject && ((folder) => suggestProject(folder) !== undefined),
+    expand: expandFolder,
   });
   if (folders === null) {
     throw cancelled();

@@ -59,7 +59,7 @@ async function readLinkedItems(targetDir: string): Promise<ConfigItem[]> {
  */
 export async function pickFolders(
   projectRoot: string,
-  { monorepo, suggestProject }: Pick<ChooseFoldersOptions, 'monorepo' | 'suggestProject'>,
+  options: Omit<ChooseFoldersOptions, 'inGitRepository' | 'items'>,
   { console }: Pick<DetectDeps, 'console'>,
   picker: FolderPicker = new TreeFolderPicker(console),
 ): Promise<FolderSelection> {
@@ -67,14 +67,14 @@ export async function pickFolders(
   const items = await readLinkedItems(targetDir);
   const folders = await chooseProjectFolders(
     targetDir,
-    { inGitRepository, items, monorepo, suggestProject },
+    { inGitRepository, items, ...options },
     picker,
     console,
   );
   if (folders === undefined) {
     return { kind: 'project', projectRoot: targetDir };
   }
-  if (folders.length === 1 && !monorepo) {
+  if (folders.length === 1 && !options.monorepo) {
     return { kind: 'project', projectRoot: folders[0] };
   }
   return {

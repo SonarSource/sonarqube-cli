@@ -18,15 +18,23 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { FolderSelectionCancelledError } from '@/commands/link/choose-folder.ts';
+import { join, relative } from 'node:path';
+
+import {
+  type ChooseFoldersOptions,
+  FolderSelectionCancelledError,
+} from '@/commands/link/choose-folder.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
-import { canonicalizePath } from '@/core/io/fs-utils.ts';
+import { findGitRoot } from '@/core/host/git/discover.ts';
+import { tryRunGit } from '@/core/host/git/exec.ts';
+import { canonicalizePath, normalizePath } from '@/core/io/fs-utils.ts';
+import logger from '@/core/observability/logger.ts';
 import { resolveProjectTarget } from '@/core/project-discovery/link-target.ts';
 import { resolveContainedPath } from '@/core/project-discovery/shared-project-config.ts';
 
 import { OnboardingCancelledError, requireAnswer } from '../answer.ts';
 import type { InitPath } from '../init-outcome.ts';
-import { generateProjectProposal } from '../key-proposal.ts';
+import { generateProjectProposal, keySegment } from '../key-proposal.ts';
 import type { MonorepoRootOption } from '../options.ts';
 import type { DetectDeps } from './detect.ts';
 import { pickFolders } from './folder-selection.ts';
@@ -59,7 +67,12 @@ export async function assignBoundProjects(
   }
   console.info(`${describeBound(projectKeys.length, missing.length)}: ${listKeys(missing)}`);
   const boundKeyOf = boundKeyFinder(missing, remote, deps);
-  const folders = await pickBoundFolders(projectRoot, boundKeyOf, deps);
+  const expandFolder = await parentsOfBoundFolders(projectRoot, missing, boundKeyOf);
+  const folders = await pickBoundFolders(
+    projectRoot,
+    { suggestProject: boundKeyOf, expandFolder },
+    deps,
+  );
   const { targetDir } = await resolveProjectTarget(projectRoot);
   const linkedKeyOf = new Map(
     linked.map(({ projectKey, projectRoot: root }) => [canonicalizePath(root), projectKey]),
@@ -130,13 +143,67 @@ function boundKeyFinder(
   };
 }
 
+/**
+ * Which folders to open so every folder a missing project's key names is in view. Git lists the
+ * files it tracks and the untracked ones it does not ignore, so a moved or new folder counts and
+ * `node_modules` never does. A folder git cannot see is still ticked once its parent is opened.
+ */
+async function parentsOfBoundFolders(
+  projectRoot: string,
+  keys: readonly string[],
+  boundKeyOf: (folder: string) => string | undefined,
+): Promise<(folder: string) => boolean> {
+  const { gitRoot, isGit } = findGitRoot(projectRoot);
+  const files = isGit && keys.length > 0 ? await listRepositoryFiles(gitRoot) : [];
+  const parents = new Set<string>();
+  for (const folder of foldersOf(files)) {
+    // A key holds its folder's name, so only a folder whose name fits one is worth hashing.
+    const name = `${keySegment(folder.slice(folder.lastIndexOf('/') + 1))}-`;
+    if (keys.some((key) => key.includes(name)) && boundKeyOf(join(gitRoot, folder))) {
+      for (let end = folder.indexOf('/'); end > 0; end = folder.indexOf('/', end + 1)) {
+        parents.add(folder.slice(0, end));
+      }
+    }
+  }
+  const root = canonicalizePath(gitRoot);
+  return (folder) => parents.has(normalizePath(relative(root, canonicalizePath(folder))));
+}
+
+/** Paths relative to the git root; none when git fails, so the tree opens as it would without it. */
+async function listRepositoryFiles(gitRoot: string): Promise<string[]> {
+  try {
+    const args = ['ls-files', '--cached', '--others', '--exclude-standard', '-z'];
+    return (await tryRunGit(args, gitRoot))?.split('\0') ?? [];
+  } catch (error) {
+    // Only a timeout throws.
+    logger.debug(`Could not list the repository's files: ${(error as Error).message}`);
+    return [];
+  }
+}
+
+/** Every folder that holds one of `files`, at any depth, each once. */
+function foldersOf(files: readonly string[]): Set<string> {
+  const folders = new Set<string>();
+  for (const file of files) {
+    // Walking up stops at a folder already seen: its parents were added with it.
+    for (let end = file.lastIndexOf('/'); end > 0; end = file.lastIndexOf('/', end - 1)) {
+      const folder = file.slice(0, end);
+      if (folders.has(folder)) {
+        break;
+      }
+      folders.add(folder);
+    }
+  }
+  return folders;
+}
+
 async function pickBoundFolders(
   projectRoot: string,
-  suggestProject: (folder: string) => string | undefined,
+  options: Pick<ChooseFoldersOptions, 'suggestProject' | 'expandFolder'>,
   deps: DetectDeps,
 ): Promise<MonorepoRootOption[]> {
   try {
-    const selection = await pickFolders(projectRoot, { monorepo: true, suggestProject }, deps);
+    const selection = await pickFolders(projectRoot, { monorepo: true, ...options }, deps);
     return selection.kind === 'monorepo' ? selection.roots : [{ path: '.' }];
   } catch (error) {
     throw error instanceof FolderSelectionCancelledError ? new OnboardingCancelledError() : error;

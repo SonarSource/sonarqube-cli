@@ -554,6 +554,70 @@ describe('sonar init: repository bound to several projects', () => {
     );
 
     it(
+      'opens the parents of a committed folder a bound project is for, and ticks it',
+      async () => {
+        harness.cwd.writeFile('lvl/gradle-hello/build.gradle', '');
+        git(['add', '-A'], harness.cwd.path);
+        git(['commit', '-m', 'folders'], harness.cwd.path);
+        const nestedKey = keyFor('lvl/gradle-hello');
+        const apiKey = keyFor('api');
+        await start([nestedKey, apiKey]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('2 selected');
+        expect(session.output()).toContain(`gradle-hello  → ${nestedKey}`);
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(linkedPaths()).toEqual([
+          [apiKey, 'api'],
+          [nestedKey, 'lvl/gradle-hello'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'also opens the parents of a folder moved there without a commit',
+      async () => {
+        harness.cwd.writeFile('lvl/gradle-hello/build.gradle', '');
+        const nestedKey = keyFor('lvl/gradle-hello');
+        const apiKey = keyFor('api');
+        await start([nestedKey, apiKey]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('2 selected');
+        expect(session.output()).toContain(`gradle-hello  → ${nestedKey}`);
+        session.keyCtrlC();
+        await session.waitFinish();
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'leaves the parent of a git-ignored folder closed until the user opens it',
+      async () => {
+        harness.cwd.writeFile('.gitignore', 'lvl/\n');
+        harness.cwd.writeFile('lvl/gradle-hello/build.gradle', '');
+        const nestedKey = keyFor('lvl/gradle-hello');
+        const apiKey = keyFor('api');
+        await start([nestedKey, apiKey]);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init');
+        await session.waitText('1 selected');
+        expect(session.output()).not.toContain(`gradle-hello  → ${nestedKey}`);
+        session.keyCtrlC();
+        await session.waitFinish();
+      },
+      TIMEOUT,
+    );
+
+    it(
       'says nothing is left once every bound project has a folder',
       async () => {
         const apiKey = keyFor('api');
