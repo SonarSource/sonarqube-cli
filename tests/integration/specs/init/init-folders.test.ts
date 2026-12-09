@@ -104,8 +104,8 @@ describe('init folder arguments', () => {
       expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
     },
   );
-  it('rejects --bind with an explicit folder key instead of ignoring it', async () => {
-    const result = await harness.run('init api=api-key --bind --non-interactive');
+  it.each(['', '--monorepo'])('rejects --bind with an explicit folder key %s', async (mode) => {
+    const result = await harness.run(`init api=api-key ${mode} --bind --non-interactive`);
     expect(result.exitCode).toBe(2);
     expect(result.stderr).toContain('--link, --bind cannot be combined');
     expect(result.stderr).toContain('drop --bind');
