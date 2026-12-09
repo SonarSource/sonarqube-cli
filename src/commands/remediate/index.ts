@@ -336,5 +336,9 @@ function mapSubmissionFailureHint(raw: string, displayOrg: string): string {
     return `Your organization plan does not include the Remediation Agent (${displayOrg}). Learn more: ${AI_REMEDIATION_DOCS_URL}`;
   }
 
+  if (raw.includes('None of the submitted issues could be processed')) {
+    return 'The Remediation Agent could not process any of the selected issues. It cannot work on issues that are not tied to a line of code (for example file-level issues) or on rules it does not support. Select other issues and retry.';
+  }
+
   return `The Remediation Agent is not enabled for your organization (${displayOrg}). Learn more: ${AI_REMEDIATION_DOCS_URL}`;
 }
