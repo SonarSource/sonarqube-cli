@@ -1339,6 +1339,41 @@ describe('integrate claude — hook migration scenarios', () => {
     },
     { timeout: 30000 },
   );
+
+  it(
+    'scenario E: a prompt-type hook in settings.json does not stop integration and is preserved',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('p').start();
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: 'Read',
+                hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
+              },
+            ],
+          },
+        }),
+      );
+
+      await setupAndRun(server.baseUrl(), 'tok');
+
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
+        hooks?: { PreToolUse?: Array<{ hooks: Array<{ type: string; command?: string }> }> };
+      };
+      const promptEntry = settings.hooks?.PreToolUse?.find((e) =>
+        e.hooks.some((h) => h.type === 'prompt'),
+      );
+      const sonarEntry = settings.hooks?.PreToolUse?.find((e) =>
+        e.hooks.some((h) => h.command?.includes('sonar-secrets')),
+      );
+      expect(promptEntry).toBeDefined();
+      expect(sonarEntry).toBeDefined();
+    },
+    { timeout: 30000 },
+  );
 });
 
 // ─── Interactive feature selection ────────────────────────────────────────────

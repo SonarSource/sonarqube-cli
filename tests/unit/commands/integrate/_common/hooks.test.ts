@@ -33,12 +33,14 @@ import {
   buildWindowsHookScript,
   createAgentHookEntry,
   quoteWindowsHookScriptPath,
+  removeAgentHooks,
   resolveAgentHookCommand,
   shellQuoteBash,
   UNIX_SONAR_COMMAND_GUARD,
   upsertAgentHooks,
   WINDOWS_SONAR_COMMAND_GUARD,
 } from '../../../../../src/commands/integrate/_common/hooks.ts';
+import type { ManagedHookEntry } from '../../../../../src/commands/integrate/_common/types.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -262,5 +264,49 @@ describe('upsertAgentHooks idempotency', () => {
     expect(result.hooks?.PreToolUse).toHaveLength(1);
     // The retained entry is the freshly-quoted one.
     expect(result.hooks?.PreToolUse?.[0].hooks[0].command).toBe(entry.hookConfig.hooks[0].command);
+  });
+});
+
+describe('hook documents with user-defined hooks', () => {
+  const promptHook: unknown = {
+    matcher: 'Read',
+    hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
+  };
+
+  it('upsertAgentHooks keeps a prompt-type hook', () => {
+    const entry: ManagedHookEntry = {
+      eventType: 'PreToolUse',
+      marker: 'sonar-secrets',
+      hookConfig: {
+        matcher: 'Read',
+        hooks: [{ type: 'command', command: 'sonar-secrets', timeout: 60 }],
+      },
+    };
+
+    const result = upsertAgentHooks({ hooks: { PreToolUse: [promptHook] } }, [entry]);
+
+    expect(result.hooks?.PreToolUse as unknown).toEqual([promptHook, entry.hookConfig]);
+  });
+
+  it('removeAgentHooks keeps a prompt-type hook', () => {
+    const result = removeAgentHooks({ hooks: { PreToolUse: [promptHook] } }, ['sonar-secrets']);
+
+    expect(result.hooks?.PreToolUse as unknown).toEqual([promptHook]);
+  });
+
+  it('ignores an entry without a hooks array instead of throwing', () => {
+    const entryWithoutHooks = { matcher: 'Read' };
+
+    const result = removeAgentHooks({ hooks: { PreToolUse: [entryWithoutHooks] } }, [
+      'sonar-secrets',
+    ]);
+
+    expect(result.hooks?.PreToolUse as unknown).toEqual([entryWithoutHooks]);
+  });
+
+  it('removeAgentHooks keeps a non-array event value unchanged', () => {
+    const result = removeAgentHooks({ hooks: { PreToolUse: 'x' } }, ['sonar-secrets']);
+
+    expect(result.hooks?.PreToolUse as unknown).toBe('x');
   });
 });

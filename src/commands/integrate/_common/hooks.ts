@@ -184,7 +184,8 @@ export function upsertAgentHooks(document: unknown, entries: ManagedHookEntry[])
   settings.hooks ??= {};
 
   for (const entry of entries) {
-    const existingEntries = settings.hooks[entry.eventType] ?? [];
+    const current = settings.hooks[entry.eventType];
+    const existingEntries = Array.isArray(current) ? current : [];
     settings.hooks[entry.eventType] = [
       ...existingEntries.filter((hook) => !ownsHookEntry(hook, entry.marker)),
       entry.hookConfig,
@@ -205,8 +206,14 @@ export function removeAgentHooks(document: unknown, markers: string[]): HooksDoc
   }
 
   const hooks: NonNullable<HooksDocument['hooks']> = {};
-  for (const [eventType, entries] of Object.entries(settings.hooks)) {
-    const filtered = (entries ?? []).filter(
+  for (const [eventType, entries] of Object.entries(settings.hooks) as [string, unknown][]) {
+    if (!Array.isArray(entries)) {
+      if (entries !== undefined && entries !== null) {
+        hooks[eventType] = entries as HookConfig[];
+      }
+      continue;
+    }
+    const filtered = (entries as HookConfig[]).filter(
       (hook) => !markers.some((marker) => ownsHookEntry(hook, marker)),
     );
     if (filtered.length > 0) {
@@ -217,8 +224,11 @@ export function removeAgentHooks(document: unknown, markers: string[]): HooksDoc
   return { ...settings, hooks };
 }
 
-function ownsHookEntry(entry: HookConfig, marker: string): boolean {
-  return entry.hooks.some((hook) => hook.command.includes(marker));
+function ownsHookEntry(entry: HookConfig | null | undefined, marker: string): boolean {
+  return (
+    Array.isArray(entry?.hooks) &&
+    entry.hooks.some((hook) => typeof hook.command === 'string' && hook.command.includes(marker))
+  );
 }
 
 function toHooksDocument(document: unknown): HooksDocument {
