@@ -20,8 +20,11 @@
 
 // Integration tests for bound-project creation on SonarQube Server.
 
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { generateProjectProposal } from '@/commands/init/key-proposal.ts';
 import {
   ENV_IMPORT_PAT_POLL_INTERVAL_MS,
   ENV_IMPORT_PAT_WAIT_TIMEOUT_MS,
@@ -435,7 +438,13 @@ describe('sonar init: Server binding', () => {
   );
 
   describe('monorepo binding', () => {
-    const roots = '--monorepo --root api=api-key --root web=web-key';
+    const roots = 'api web';
+    const projectKey = (folder: string) =>
+      generateProjectProposal(
+        join(harness.cwd.path, folder),
+        'https://dev.azure.com/example/project/_git/repository',
+        undefined,
+      ).projectKey;
 
     function expectOneBindDecision(outcome = 'success') {
       const events = readProjectInitEvents(harness.sonarUserHome.path);
@@ -468,7 +477,7 @@ describe('sonar init: Server binding', () => {
               devOpsPlatformSettingId: string;
             },
         );
-        expect(bodies.map((b) => b.projectKey)).toEqual(['api-key', 'web-key']);
+        expect(bodies.map((b) => b.projectKey)).toEqual([projectKey('api'), projectKey('web')]);
         for (const body of bodies)
           expect(body).toMatchObject({ monorepo: true, devOpsPlatformSettingId: AZURE.id });
         expect(
@@ -476,8 +485,8 @@ describe('sonar init: Server binding', () => {
         ).toHaveLength(1);
         const config = JSON.parse(harness.cwd.file('.sonar-config.json').asText());
         expect(config.projects).toMatchObject([
-          { path: 'api', projectKey: 'api-key' },
-          { path: 'web', projectKey: 'web-key' },
+          { path: 'api', projectKey: projectKey('api') },
+          { path: 'web', projectKey: projectKey('web') },
         ]);
         expectNoCloudOrganizationRequests(server);
       },
@@ -679,16 +688,18 @@ describe('sonar init: Server binding', () => {
       async () => {
         const server = await start((s) =>
           s
-            .withProject('api-key')
+            .withProject(projectKey('api'))
             .withBoundProjectFailure('repository', 400, 'Monorepo binding is not supported'),
         );
-        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const result = await harness.run(
+          `init api=${projectKey('api')} web --bind --non-interactive`,
+        );
         expect(result.exitCode).toBe(0);
         expect(creations(server)).toHaveLength(1);
         expect(combined(result)).toContain('Monorepo binding is not supported');
         expect(combined(result)).toContain('Enterprise Edition or higher');
-        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('api-key');
-        expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain('web-key');
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain(projectKey('api'));
+        expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain(projectKey('web'));
       },
       TIMEOUT,
     );
@@ -795,14 +806,16 @@ describe('sonar init: Server binding', () => {
     it(
       'links an existing folder and binds only the new folder',
       async () => {
-        const server = await start((s) => s.withProject('api-key'));
-        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        const server = await start((s) => s.withProject(projectKey('api')));
+        const result = await harness.run(
+          `init api=${projectKey('api')} web --bind --non-interactive`,
+        );
         expect(result.exitCode).toBe(0);
         expect(creations(server)).toHaveLength(1);
-        expect(JSON.parse(creations(server)[0].body!).projectKey).toBe('web-key');
+        expect(JSON.parse(creations(server)[0].body!).projectKey).toBe(projectKey('web'));
         const config = harness.cwd.file('.sonar-config.json').asText();
-        expect(config).toContain('api-key');
-        expect(config).toContain('web-key');
+        expect(config).toContain(projectKey('api'));
+        expect(config).toContain(projectKey('web'));
       },
       TIMEOUT,
     );

@@ -363,7 +363,7 @@ describe('sonar init telemetry', () => {
       harness.cwd.writeFile('api/.keep', '');
       harness.cwd.writeFile('web/.keep', '');
 
-      await harness.run('init --monorepo --non-interactive --root api=api-key --root web=web-key');
+      await harness.run('init --monorepo --non-interactive api=api-key web=web-key');
 
       const run = runEvent();
       expect(run).toMatchObject({ is_monorepo: true, project_count: 2, failure_reason: null });
@@ -378,7 +378,7 @@ describe('sonar init telemetry', () => {
         expect.objectContaining({
           project_index: 1,
           init_path: 'no_project',
-          steps: ['project_bind:skipped', 'link:failed'],
+          steps: ['link:failed'],
           stopped_at: 'link',
           failure_reason: 'no_project_available',
         }),
@@ -567,12 +567,12 @@ describe('sonar init telemetry', () => {
       harness.cwd.writeFile('web/.keep', '');
       if (choice === 'declining binding') {
         interactive();
-        const session = harness.runInteractive('init --monorepo --root web=web-key');
+        const session = harness.runInteractive('init --monorepo web');
         await session.decline('Bind the 1 new project');
         await session.decline(INTEGRATE_PROMPT);
         await session.waitFinish();
       } else {
-        await harness.run('init --monorepo --non-interactive --link --root web=web-key');
+        await harness.run('init --monorepo --non-interactive web=web-key --link');
       }
       expect(runEvent()).toMatchObject({ stopped_at: null, failure_reason: null });
       expect(projectEvents()).toEqual([

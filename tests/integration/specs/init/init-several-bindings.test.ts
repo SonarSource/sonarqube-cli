@@ -186,7 +186,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.exitCode).toBe(1);
         const output = result.stdout + result.stderr;
         expect(output).toContain(
-          'This repo has 2 SonarQube projects. Name the folder of each: sonar init --monorepo --root <folder>=<key> ...',
+          'This repo has 2 SonarQube projects. Name the folder of each: sonar init <folder>=<key> ...',
         );
         expect(output).toContain('  web-key\n  api-key');
         expect(output).not.toContain(UNCHECKED);
@@ -246,7 +246,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(linkedPaths()).toEqual([['web-key', 'web']]);
         expect(creations(server)).toHaveLength(0);
         expect(result.stdout + result.stderr).toContain(
-          "1 SonarQube project of this repo has no folder here: api-key. If that is not intentional, run 'sonar init' to choose its folder, or name it with 'sonar init --monorepo --root <folder>=<key>'.",
+          "1 SonarQube project of this repo has no folder here: api-key. If that is not intentional, run 'sonar init' to choose its folder, or name it with 'sonar init <folder>=<key>'.",
         );
       },
       TIMEOUT,
@@ -657,7 +657,7 @@ describe('sonar init: repository bound to several projects', () => {
         ]);
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
 
-        const session = harness.runInteractive('init --path api');
+        const session = harness.runInteractive('init api');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 

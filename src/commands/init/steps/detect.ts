@@ -76,8 +76,8 @@ export function resolveProjectRoot(pathOption: string): string {
     // reported below, same as a path that is not a directory
   }
   if (!isDirectory) {
-    throw new CommandFailedError(`--path "${pathOption}" is not an existing directory.`, {
-      remediationHint: 'Pass a directory inside your repository, for example --path .',
+    throw new CommandFailedError(`Folder '${pathOption}' does not exist.`, {
+      remediationHint: 'Pass a directory inside your repository, for example sonar init .',
     });
   }
   return canonicalizePath(root);

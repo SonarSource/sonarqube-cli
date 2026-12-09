@@ -18,10 +18,15 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import {
-  parseMonorepoRoots,
+  parseFolders,
+  rejectRemovedFolderOptions,
   validateIntentOptions,
   validateProjectKey,
   validateProjectName,
@@ -52,55 +57,109 @@ describe('validation', () => {
   });
 });
 
-describe('parseMonorepoRoots', () => {
-  it('reads each path and key, normalizing the path', () => {
-    expect(parseMonorepoRoots(['services/api=api-key', './web/=web-key', '.=root-key'])).toEqual([
-      { path: 'services/api', projectKey: 'api-key' },
-      { path: 'web', projectKey: 'web-key' },
-      { path: '.', projectKey: 'root-key' },
+describe('parseFolders', () => {
+  let directory: string;
+  let repo: string;
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), 'init-folders-'));
+    repo = join(directory, 'repo');
+    for (const path of ['.git', 'services/api', 'web', 'config=prod/app']) {
+      mkdirSync(join(repo, path), { recursive: true });
+    }
+    mkdirSync(join(directory, 'other/.git'), { recursive: true });
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  it('resolves relative and absolute folders from cwd, with optional keys', () => {
+    expect(parseFolders(['../services/api=api-key', join(repo, 'web')], join(repo, 'web'))).toEqual(
+      {
+        projectRoot: repo,
+        folders: [
+          { path: 'services/api', projectKey: 'api-key' },
+          { path: 'web', projectKey: undefined },
+        ],
+      },
+    );
+  });
+  it.skipIf(process.platform === 'win32')(
+    'preserves leading and trailing spaces in folder names',
+    () => {
+      for (const name of [' api', 'api ', 'api']) mkdirSync(join(repo, name));
+      expect(parseFolders([' api', 'api =key'], repo).folders).toEqual([
+        { path: ' api', projectKey: undefined },
+        { path: 'api ', projectKey: 'key' },
+      ]);
+    },
+  );
+  it('keeps path equals signs and splits only the last key-like tail', () => {
+    expect(parseFolders(['config=prod/app'], repo).folders).toEqual([
+      { path: 'config=prod/app', projectKey: undefined },
+    ]);
+    expect(parseFolders(['config=prod/app=key'], repo).folders).toEqual([
+      { path: 'config=prod/app', projectKey: 'key' },
     ]);
   });
-
-  it('leaves the key out of a root named by its path alone', () => {
-    expect(parseMonorepoRoots(['web', './docs/'])).toEqual([
-      { path: 'web', projectKey: undefined },
-      { path: 'docs', projectKey: undefined },
+  it('keeps the current folder when no arguments were supplied', () => {
+    expect(parseFolders([], join(repo, 'web'))).toEqual({
+      projectRoot: join(repo, 'web'),
+      folders: [],
+    });
+  });
+  it('accepts a single folder in another repository', () => {
+    expect(parseFolders(['../other'], repo).projectRoot).toBe(join(directory, 'other'));
+  });
+  it('rejects duplicate folders and keys', () => {
+    expect(() => parseFolders(['web', './web'], repo)).toThrow(
+      "Folder './web' is named more than once.",
+    );
+    expect(() => parseFolders(['web=key', 'services/api=key'], repo)).toThrow(
+      /project 'key' more than once/,
+    );
+  });
+  it('rejects folders in two repositories and folders outside a repository', () => {
+    expect(() => parseFolders(['web', '../other'], repo)).toThrow(
+      'All folders must be in the same git repository.',
+    );
+    expect(() => parseFolders(['repo', 'other'], directory)).toThrow(
+      'All folders must be in the same git repository.',
+    );
+  });
+  it('rejects a symlink that escapes the selected repository', () => {
+    symlinkSync(join(directory, 'other'), join(repo, 'outside'), 'junction');
+    expect(() => parseFolders(['web', 'outside'], repo)).toThrow(
+      'All folders must be in the same git repository.',
+    );
+  });
+  it('rejects several folders outside Git', () => {
+    mkdirSync(join(directory, 'plain/a'), { recursive: true });
+    mkdirSync(join(directory, 'plain/b'), { recursive: true });
+    expect(() => parseFolders(['plain/a', 'plain/b'], directory)).toThrow(
+      'All folders must be in the same git repository.',
+    );
+    expect(parseFolders(['plain/a'], directory).folders).toEqual([
+      { path: '.', projectKey: undefined },
     ]);
   });
-
-  it('reads a "=" followed by a path separator as part of the path', () => {
-    expect(parseMonorepoRoots(['a=b/c'])).toEqual([{ path: 'a=b/c', projectKey: undefined }]);
+  it('rejects a missing folder and invalid keys', () => {
+    expect(() => parseFolders(['absent'], repo)).toThrow("Folder 'absent' does not exist.");
+    expect(() => parseFolders(['web=bad key'], repo)).toThrow(/^Folder key must contain/);
+    expect(() => parseFolders(['web='], repo)).toThrow(/^Folder key must contain/);
   });
-
-  it('is empty when no root was named', () => {
-    expect(parseMonorepoRoots(undefined)).toEqual([]);
-  });
-
-  it('splits at the last "=", as only a path may contain one', () => {
-    expect(parseMonorepoRoots(['a=b/c=key'])).toEqual([{ path: 'a=b/c', projectKey: 'key' }]);
-  });
-
-  it.each([
-    '=key',
-    '  =key',
-    '/abs/path=key',
-    '../outside=key',
-    'a/../../outside=key',
-    'bad\npath=key',
-  ])('rejects the malformed root %p', (root) => {
-    expect(() => parseMonorepoRoots([root])).toThrow(InvalidOptionError);
-  });
-
-  it('rejects an invalid project key, naming the option', () => {
-    expect(() => parseMonorepoRoots(['api=bad key'])).toThrow(/^--root key must contain only/);
-    expect(() => parseMonorepoRoots(['api='])).toThrow(/^--root key must contain only/);
-  });
-
-  it('rejects a directory or a key named twice', () => {
-    expect(() => parseMonorepoRoots(['api=one', './api=two'])).toThrow(/"api" more than once/);
-    expect(() => parseMonorepoRoots(['api=one', 'web=one'])).toThrow(/'one' more than once/);
-    expect(() => parseMonorepoRoots(['api', './api'])).toThrow(/"api" more than once/);
-  });
+  it.each([{ path: 'web' }, { root: ['web'] }])(
+    'gives removed options a CliError remediation hint',
+    (options) => {
+      try {
+        rejectRemovedFolderOptions(options);
+        throw new Error('Expected invalid option');
+      } catch (error) {
+        expect(error).toBeInstanceOf(InvalidOptionError);
+        expect((error as InvalidOptionError).exitCode).toBe(2);
+        expect((error as InvalidOptionError).remediationHint).toBe(
+          'Name the folders instead: sonar init services/api services/web.',
+        );
+      }
+    },
+  );
 });
 
 describe('validateIntentOptions', () => {

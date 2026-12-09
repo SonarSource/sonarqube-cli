@@ -47,9 +47,9 @@ const LEAVE_OUT = '';
 const CREATE_NEW = ' create';
 
 /**
- * Pairs each project bound to the repository with the folder it analyzes, as `--root <folder>=<key>`
+ * Pairs each project bound to the repository with the folder it analyzes, as `<folder>=<key>`
  * would. A folder the user gives no bound project may get a new one: it is returned without a key,
- * as a bare `--root <folder>` is, and the monorepo run creates it. Projects `.sonar-config.json`
+ * as a bare `<folder>` is, and the monorepo run creates it. Projects `.sonar-config.json`
  * already maps keep their folder.
  */
 export async function assignBoundProjects(
@@ -62,7 +62,7 @@ export async function assignBoundProjects(
   if (!deps.interactive) {
     const keyList = missing.map((key) => '  ' + key).join('\n');
     throw new CommandFailedError(
-      `${describeBound(projectKeys.length, missing.length)}. Name the folder of each: sonar init --monorepo --root <folder>=<key> ...\n${keyList}`,
+      `${describeBound(projectKeys.length, missing.length)}. Name the folder of each: sonar init <folder>=<key> ...\n${keyList}`,
     );
   }
   console.info(`${describeBound(projectKeys.length, missing.length)}: ${listKeys(missing)}`);
@@ -224,7 +224,7 @@ export function warnUnassigned(keys: readonly string[], console: DetectDeps['con
     : `${keys.length} SonarQube projects of this repo have`;
   const [folder, them] = one ? ['its folder', 'it'] : ['their folders', 'them'];
   console.warn(
-    `${subject} no folder here: ${listKeys(keys)}. If that is not intentional, run 'sonar init' to choose ${folder}, or name ${them} with 'sonar init --monorepo --root <folder>=<key>'.`,
+    `${subject} no folder here: ${listKeys(keys)}. If that is not intentional, run 'sonar init' to choose ${folder}, or name ${them} with 'sonar init <folder>=<key>'.`,
   );
 }
 

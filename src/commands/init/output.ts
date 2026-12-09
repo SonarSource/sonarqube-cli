@@ -33,10 +33,10 @@ import { dashboardUrlOn, projectDashboardUrl } from './steps/mapping.ts';
 
 const NO_MONOREPO_ROOTS = [
   'No project root is mapped in .sonar-config.json, so nothing was changed.',
-  "Name the roots with 'sonar init --monorepo --root <path>[=<project key>]'; repeat --root for each one.",
+  "Name the folders with 'sonar init <folder>[=<project key>] ...'.",
 ];
 const MONOREPO_RESUME =
-  "To resume, run 'sonar init --monorepo' again with the same --root options: roots that are already configured are left as they are.";
+  "To resume, run 'sonar init' again with the same folder arguments: folders that are already configured are left as they are.";
 
 /** In display order; a root belongs to the section of its outcome, so a line does not repeat it. */
 const MONOREPO_SECTIONS: { title: string; kinds: MonorepoRootResult['kind'][] }[] = [
