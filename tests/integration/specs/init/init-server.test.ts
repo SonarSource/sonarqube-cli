@@ -28,7 +28,7 @@ import {
 } from '@/core/config-constants.ts';
 
 import { readProjectInitEvents } from '../../../_common/telemetry-helpers.ts';
-import { type FakeSonarQubeServer, TestHarness } from '../../harness';
+import { type CliResult, type FakeSonarQubeServer, TestHarness } from '../../harness';
 import { git, initGitRepo } from '../hook/git-test-helpers.ts';
 
 const AZURE = {
@@ -40,6 +40,10 @@ const AZURE = {
 const OTHER = { ...AZURE, id: 'other-id', key: 'other-azure' };
 const MISSING = { status: 400, message: "personal access token for 'my-azure' is missing" };
 const TIMEOUT = { timeout: 30000 };
+
+function combined(result: CliResult): string {
+  return result.stdout + result.stderr;
+}
 const ENV = {
   CI: 'false',
   SONARQUBE_CLI_MOCK_TTY: '1',
@@ -270,8 +274,8 @@ describe('sonar init: Server binding', () => {
         await session.decline('Set up your coding agents');
         const result = await session.waitFinish();
         expect(result.exitCode).toBe(0);
-        expect(result.stdout + result.stderr).toContain(message);
-        expect(result.stdout + result.stderr).toContain('sonar init --link');
+        expect(combined(result)).toContain(message);
+        expect(combined(result)).toContain('sonar init --link');
         expectNoCreation(server);
       },
       TIMEOUT,
@@ -282,8 +286,8 @@ describe('sonar init: Server binding', () => {
         const server = await start(configure);
         const result = await harness.run('init --bind --non-interactive');
         expect(result.exitCode).toBe(1);
-        expect(result.stdout + result.stderr).toContain(message);
-        expect(result.stdout + result.stderr).not.toContain('sonar import');
+        expect(combined(result)).toContain(message);
+        expect(combined(result)).not.toContain('sonar import');
         expectNoCreation(server);
       },
       TIMEOUT,
@@ -429,8 +433,22 @@ describe('sonar init: Server binding', () => {
     },
     TIMEOUT,
   );
+
   describe('monorepo binding', () => {
     const roots = '--monorepo --root api=api-key --root web=web-key';
+
+    function expectOneBindDecision(outcome = 'success') {
+      const events = readProjectInitEvents(harness.sonarUserHome.path);
+      expect(events).toHaveLength(2);
+      for (const event of events) {
+        expect(
+          (event.event_payload.steps as string[]).filter((step) =>
+            step.startsWith('project_bind:'),
+          ),
+        ).toEqual([`project_bind:${outcome}`]);
+      }
+    }
+
     beforeEach(() => {
       harness.cwd.writeFile('api/.keep', '');
       harness.cwd.writeFile('web/.keep', '');
@@ -507,7 +525,7 @@ describe('sonar init: Server binding', () => {
         );
         const server = await start();
         const result = await harness.run(`init ${roots} --bind --non-interactive`);
-        const output = result.stdout + result.stderr;
+        const output = combined(result);
         expect(output).toContain('Failed (2)');
         expect(output.match(/--bind is unavailable:/g)).toHaveLength(2);
         expect(output).toContain('GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote');
@@ -528,7 +546,7 @@ describe('sonar init: Server binding', () => {
           ),
         );
         const result = await harness.run(`init ${roots} --bind --non-interactive`);
-        const output = result.stdout + result.stderr;
+        const output = combined(result);
         expect(output).toContain('Failed (2)');
         expect(output).toContain('acme_monorepo_api');
         expect(output).not.toContain('Enterprise Edition');
@@ -585,7 +603,7 @@ describe('sonar init: Server binding', () => {
           await session.decline('Set up your coding agents');
           const result = await session.waitFinish();
           expect(result.exitCode).toBe(0);
-          const output = result.stdout + result.stderr;
+          const output = combined(result);
           expect(output).toContain('Failed (2)');
           if (explicit) {
             expect(
@@ -614,10 +632,8 @@ describe('sonar init: Server binding', () => {
             `init ${roots} --non-interactive${explicit ? ' --bind' : ''}`,
           );
           expect(result.exitCode).toBe(0);
-          expect(result.stdout + result.stderr).toContain(
-            'Administration > DevOps Platform Integration',
-          );
-          const output = result.stdout + result.stderr;
+          expect(combined(result)).toContain('Administration > DevOps Platform Integration');
+          const output = combined(result);
           expect(output).toContain('Failed (2)');
           if (explicit) {
             expect(output).not.toContain('No project was linked or created');
@@ -669,24 +685,32 @@ describe('sonar init: Server binding', () => {
         const result = await harness.run(`init ${roots} --bind --non-interactive`);
         expect(result.exitCode).toBe(0);
         expect(creations(server)).toHaveLength(1);
-        expect(result.stdout + result.stderr).toContain('Monorepo binding is not supported');
-        expect(result.stdout + result.stderr).toContain('Enterprise Edition or higher');
+        expect(combined(result)).toContain('Monorepo binding is not supported');
+        expect(combined(result)).toContain('Enterprise Edition or higher');
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('api-key');
         expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain('web-key');
       },
       TIMEOUT,
     );
-    function expectOneBindDecision(outcome = 'success') {
-      const events = readProjectInitEvents(harness.sonarUserHome.path);
-      expect(events).toHaveLength(2);
-      for (const event of events) {
-        expect(
-          (event.event_payload.steps as string[]).filter((step) =>
-            step.startsWith('project_bind:'),
+
+    it(
+      'does not repeat the edition requirement the server already stated',
+      async () => {
+        const server = await start((s) =>
+          s.withBoundProjectFailure(
+            'repository',
+            400,
+            'Monorepo binding requires SonarQube Server Enterprise Edition.',
           ),
-        ).toEqual([`project_bind:${outcome}`]);
-      }
-    }
+        );
+        const result = await harness.run(`init ${roots} --bind --non-interactive`);
+        // Once per failed root: the server's own wording, with no appended suffix.
+        expect(combined(result).match(/Enterprise Edition/g)).toHaveLength(2);
+        expect(combined(result)).not.toContain('Enterprise Edition or higher');
+        expect(creations(server)).toHaveLength(2);
+      },
+      TIMEOUT,
+    );
 
     it.each([403, 409])(
       'does not suggest an edition upgrade for an unrelated failure (%s)',
@@ -696,10 +720,11 @@ describe('sonar init: Server binding', () => {
           s.withBoundProjectFailure('repository', status, 'Project creation denied'),
         );
         const result = await harness.run(`init ${roots} --bind --non-interactive`);
-        expect(result.stdout + result.stderr).toContain('Failed (2)');
-        expect(result.stdout + result.stderr).not.toContain('Enterprise Edition');
+        expect(combined(result)).toContain('Failed (2)');
+        expect(combined(result)).not.toContain('Enterprise Edition');
         expect(creations(server)).toHaveLength(2);
-        expectOneBindDecision();
+        // The decision to bind was made; each root's failure is reported in its own result.
+        expectOneBindDecision('success');
       },
       TIMEOUT,
     );
@@ -760,8 +785,8 @@ describe('sonar init: Server binding', () => {
       async (preview) => {
         const server = await start((s) => s.withPatResponse(AZURE.key, MISSING));
         const result = await harness.run(`init ${roots} --bind --non-interactive${preview}`);
-        expect(result.stdout + result.stderr).toContain("run 'sonar init' again");
-        expect(result.stdout + result.stderr).not.toContain('sonar import');
+        expect(combined(result)).toContain("run 'sonar init' again");
+        expect(combined(result)).not.toContain('sonar import');
         expectNoCreation(server);
       },
       TIMEOUT,
@@ -789,7 +814,7 @@ describe('sonar init: Server binding', () => {
           s.withBoundProjectFailure('repository', 400, 'Monorepo binding is not supported'),
         );
         const result = await harness.run(`init ${roots} --bind --non-interactive`);
-        const output = result.stdout + result.stderr;
+        const output = combined(result);
         expect(output).toContain('Failed (2)');
         expect(output).toContain('Enterprise Edition or higher');
         expect(creations(server)).toHaveLength(2);

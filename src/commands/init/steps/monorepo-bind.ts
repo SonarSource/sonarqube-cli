@@ -372,11 +372,14 @@ function bindingFailureReason(
   detail: string | undefined,
   server: boolean,
 ): string {
-  const reason = detail ?? `The import did not report project '${projectKey}'.`;
+  const reason = (detail ?? `The import did not report project '${projectKey}'.`)
+    .replaceAll(/\s+/g, ' ')
+    .trim();
   const editionRejected =
-    /monorepo (?:bindings? )?(?:is |are )?(?:not supported|unsupported|requires?)/i.test(reason) ||
-    /requires? (?:SonarQube Server )?Enterprise Edition/i.test(reason);
-  return server && editionRejected
-    ? `${reason.replaceAll(/\s+/g, ' ').trim()} Monorepo bindings require SonarQube Server Enterprise Edition or higher.`
+    /monorepo (?:bindings? )?(?:is |are )?(?:not supported|unsupported|requires?)/i.test(reason);
+  // A server message that already names the edition needs no second explanation.
+  const explainsEdition = /Enterprise Edition/i.test(reason);
+  return server && editionRejected && !explainsEdition
+    ? `${reason} Monorepo bindings require SonarQube Server Enterprise Edition or higher.`
     : reason;
 }
