@@ -18,9 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import {
   authMatchesRecordedConnection,
@@ -28,7 +25,6 @@ import {
 } from '@/core/auth/recorded-connection.ts';
 import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import { findGitRoot, getGitRemote } from '@/core/host/git/discover.ts';
-import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
 import type { CompleteProjectMapping } from '@/core/project-discovery/project-discovery-result.ts';
 import { discoverProjects } from '@/core/project-discovery/project-info.ts';
@@ -65,22 +61,6 @@ export interface DetectDeps {
   /** Set only while the user may still be asked which single folder to link. */
   pickLinkFolder?: boolean;
   telemetry?: InitTelemetryRecorder;
-}
-
-export function resolveProjectRoot(pathOption: string): string {
-  const root = resolve(process.cwd(), pathOption);
-  let isDirectory = false;
-  try {
-    isDirectory = statSync(root).isDirectory();
-  } catch {
-    // reported below, same as a path that is not a directory
-  }
-  if (!isDirectory) {
-    throw new CommandFailedError(`Folder '${pathOption}' does not exist.`, {
-      remediationHint: 'Pass a directory inside your repository, for example sonar init .',
-    });
-  }
-  return canonicalizePath(root);
 }
 
 // A committed config is untrusted and the name ends up in a command the user is told to run.

@@ -64,27 +64,24 @@ describe('init folder arguments', () => {
       'Name the project once: either <folder>=<key> or --link <key>.',
     );
   });
-  it.each(['', '--bind'])(
-    'never creates an explicitly named missing project %s',
-    async (option) => {
-      const server = await harness
-        .newFakeServer()
-        .asSonarCloud()
-        .withAuthToken('folder-test-token')
-        .withOrganizations([{ key: 'my-org', name: 'My org' }])
-        .start();
-      harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
-      const result = await harness.run(`init api=missing ${option} --non-interactive`);
-      expect(result.exitCode).toBe(2);
-      expect(result.stderr).toContain('Project missing not found.');
-      expect(result.stderr).toContain(
-        'Check the key, or name the folder without a key to create a project.',
-      );
-      expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
-      expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-    },
-  );
-  it.each(['', '--bind', '--link'])(
+  it.each([''])('never creates an explicitly named missing project %s', async (option) => {
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([{ key: 'my-org', name: 'My org' }])
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    const result = await harness.run(`init api=missing ${option} --non-interactive`);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('Project missing not found.');
+    expect(result.stderr).toContain(
+      'Check the key, or name the folder without a key to create a project.',
+    );
+    expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
+    expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+  });
+  it.each(['', '--link'])(
     'links one explicit existing project without a folder picker %s',
     async (option) => {
       const server = await harness
@@ -107,6 +104,18 @@ describe('init folder arguments', () => {
       expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
     },
   );
+  it('rejects --bind with an explicit folder key instead of ignoring it', async () => {
+    const result = await harness.run('init api=api-key --bind --non-interactive');
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--link, --bind cannot be combined');
+    expect(result.stderr).toContain('drop --bind');
+  });
+  it('rejects a folder given as the --link key with a hint', async () => {
+    const result = await harness.run('init --link api/web --non-interactive');
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--link takes a project key, not a folder');
+    expect(result.stderr).toContain('sonar init <folder> --link');
+  });
   it('preserves conflicting --link and --bind options with an explicit folder key', async () => {
     const result = await harness.run('init api=api-key --link --bind --non-interactive');
     expect(result.exitCode).toBe(2);

@@ -98,7 +98,12 @@ export async function init(options: InitOptions, ctx: CommandInvocationContext):
   ) {
     throw new InvalidOptionError('Name the project once: either <folder>=<key> or --link <key>.');
   }
-  validateIntentOptions(options);
+  if (single?.projectKey && options.bind) {
+    throw new InvalidOptionError(
+      '--link, --bind cannot be combined: each picks a different onboarding path.',
+      'A <folder>=<key> argument links an existing project; drop --bind.',
+    );
+  }
   const projectRoot = single ? resolve(parsed.projectRoot, single.path) : parsed.projectRoot;
   options = {
     ...options,

@@ -74,6 +74,12 @@ export function validateIntentOptions(rawOptions: {
       '--link, --bind cannot be combined: each picks a different onboarding path.',
     );
   }
+  if (typeof rawOptions.link === 'string' && /[\\/]/.test(rawOptions.link)) {
+    throw new InvalidOptionError(
+      `--link takes a project key, not a folder (got '${rawOptions.link}').`,
+      'Put the folder first: sonar init <folder> --link.',
+    );
+  }
   if (rawOptions.monorepo && typeof rawOptions.link === 'string') {
     assertMonorepoLinkKey();
   }
@@ -152,9 +158,6 @@ export function parseFolders(
         pathComparisonKey(current.gitRoot) !== pathComparisonKey(projectRoot))
     ) {
       throw new InvalidOptionError('All folders must be in the same git repository.');
-    }
-    if (toRelativePosixPath(folder.resolved, projectRoot) === null) {
-      throw new InvalidOptionError(`Folder '${folder.path}' must stay inside the repository.`);
     }
   }
   return {
