@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 REQUEST_TIMEOUT_SECONDS = 30
 MAX_ERROR_MESSAGE_LENGTH = 200
-TOKEN_LIFETIME = timedelta(hours=6)
+TOKEN_LIFETIME = timedelta(minutes=30)
 BROWSE_ROLE = "user"
 EXPIRY_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 

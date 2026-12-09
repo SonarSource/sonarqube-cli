@@ -32,6 +32,6 @@ RUN mkdir -p services/api services/web services/worker \
     && printf '[project]\nname = "harbor-monorepo-worker"\nversion = "0.1.0"\n' > services/worker/pyproject.toml \
     && printf 'def run():\n    return 1\n' > services/worker/worker.py \
     && git init -q -b main \
-    && git remote add origin https://github.com/SonarQubeIDE-IT-Tests/harbor-monorepo.git \
+    && git remote add origin https://github.com/techsq-cli-e2e/harbor-monorepo.git \
     && git add -A \
     && git -c user.name=Harbor -c user.email=harbor@localhost commit -q -m "Initial commit"

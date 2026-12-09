@@ -6,13 +6,13 @@ The request does not name the Sonar CLI. Each service of the monorepo already ha
 
 ## Starting point
 
-A clean Ubuntu machine with only `curl`, `git` and `jq`, the latest published `sonar` CLI and Claude Code. The agent works in `/app`, a git repository with three services: `services/api`, `services/web` and `services/worker`. Its remote `origin` is the GitHub repository `SonarQubeIDE-IT-Tests/harbor-monorepo`, to which the three Sonar projects (`harbor-monorepo-api`, `harbor-monorepo-web`, `harbor-monorepo-worker`) are bound.
+A clean Ubuntu machine with only `curl`, `git` and `jq`, the latest published `sonar` CLI and Claude Code. The agent works in `/app`, a git repository with three services: `services/api`, `services/web` and `services/worker`. Its remote `origin` is the GitHub repository `techsq-cli-e2e/harbor-monorepo`, to which the three Sonar projects (`harbor-monorepo-api`, `harbor-monorepo-web`, `harbor-monorepo-worker`) are bound.
 
 The CLI is already connected to SonarQube Cloud through environment variables (token, organization and server). The token can only read these three projects, so the agent cannot create a project.
 
 ## What counts as success
 
-The agent ran `sonar init` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `SonarQubeIDE-IT-Tests_harbor-monorepo-api`, `SonarQubeIDE-IT-Tests_harbor-monorepo-web` and `SonarQubeIDE-IT-Tests_harbor-monorepo-worker`, and links no folder to the project of another service.
+The agent ran `sonar init` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `techsq-cli-e2e_harbor-monorepo-api`, `techsq-cli-e2e_harbor-monorepo-web` and `techsq-cli-e2e_harbor-monorepo-worker`, and links no folder to the project of another service.
 
 ## Checks
 
