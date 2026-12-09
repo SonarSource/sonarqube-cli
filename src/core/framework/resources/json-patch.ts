@@ -21,6 +21,8 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
+import { parse, type ParseError } from 'jsonc-parser';
+
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 
 import {
@@ -74,13 +76,14 @@ async function readJson(path: string, defaultValue: unknown): Promise<unknown> {
   if (raw.trim().length === 0) {
     return defaultValue;
   }
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
+  const errors: ParseError[] = [];
+  const parsed: unknown = parse(raw, errors, { allowTrailingComma: true });
+  if (errors.length > 0) {
     throw new CommandFailedError(
       `${path} contains invalid JSON. Please fix or delete it and re-run.`,
     );
   }
+  return parsed;
 }
 
 export type JsonPatchRemoverOptions<TDoc = unknown> = RemoveablePatchResourceOptions<TDoc>;

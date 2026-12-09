@@ -144,6 +144,31 @@ describe('integrate opencode — MCP server configuration', () => {
   );
 
   it(
+    'accepts trailing commas in an existing opencode.json and keeps its keys',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('proj').start();
+      harness.withAuth(server.baseUrl(), 'tok');
+      harness.cwd.writeFile(
+        'sonar-project.properties',
+        [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=proj'].join('\n'),
+      );
+      harness.userHome.writeFile(
+        '.config/opencode/opencode.json',
+        '{\n  "theme": "dark",\n  "mcp": {\n    "other": { "type": "local", "command": ["other-mcp"], "enabled": true },\n  },\n}\n',
+      );
+
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      const config = readOpenCodeConfig(harness);
+      expect(config.theme).toBe('dark');
+      expect(config.mcp?.other).toMatchObject({ type: 'local', command: ['other-mcp'] });
+      expect(config.mcp?.sonarqube).toMatchObject({ type: 'local', enabled: true });
+    },
+    { timeout: 30000 },
+  );
+
+  it(
     'leaves an existing opencode.jsonc untouched',
     async () => {
       const server = await harness.newFakeServer().withAuthToken('tok').withProject('proj').start();
