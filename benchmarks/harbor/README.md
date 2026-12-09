@@ -13,15 +13,26 @@ Every `sonar` call the agent makes is logged to `/logs/sonar-calls.log`, so veri
 
 ## Run in CI
 
-Run the **Harbor Benchmark** workflow manually. Choose:
+Run the **Harbor Benchmark** workflow manually to benchmark the CLI without the agent plugin. Choose:
 
 - the tasks to run;
 - the attempts per task (5 to 20);
-- `agent_plugin`: run with or without the [SonarQube agent plugin](https://github.com/SonarSource/sonarqube-agent-plugins);
 - `cli_ref` (optional): a branch, tag or commit to test instead of the stable CLI. It must have a passing `Build` run, so open a draft PR for a branch first;
-- `reference`: makes this run the baseline that later runs are compared with. It requires the stable CLI, all tasks and no plugin.
+- `reference`: makes this run the baseline that later runs are compared with. It requires the stable CLI and all tasks.
 
 The agent is Claude Code with Sonnet 5.5 on Linux (`AGENT` in `ci/plan-matrix.py`; Codex support exists but is turned off). Each attempt runs on a fresh runner. Results go to the run summary and to the [Harbor site on SIP](https://internal.sip.sonarsource.io/apps/harbor-benchmark/). Publishing needs the `SIP_PLATFORM_TOKEN` secret, which expires every year.
+
+## Compare agent plugins in CI
+
+Run **Harbor Plugin Benchmark** to compare two [SonarQube agent plugin](https://github.com/SonarSource/sonarqube-agent-plugins) variants.
+
+- `baseline` accepts `none` (the default), `release`, or a branch or tag.
+- `candidate` accepts `release` (the default) or a branch in the plugin repository.
+- Select all tasks or one task, with 5 to 20 attempts per task and variant.
+
+The workflow resolves plugin refs to commits and uses one stable CLI binary for both variants. The Actions summary shows pass counts, average time, and average cost side by side for each task. Comparison results stay in Actions.
+
+Run comparisons with plugin revisions you trust. Plugin hooks execute as the benchmark agent and can read the trial's short-lived, read-only SonarQube token, which is scoped to the task's staging projects.
 
 ## Run locally
 
@@ -39,7 +50,7 @@ Local runs target production SonarQube Cloud and do not install the agent plugin
 ## Add a task
 
 1. Copy an existing task folder.
-2. Add a checkbox for it in `.github/workflows/harbor-benchmark.yml`. The plan fails without one.
+2. Add a checkbox in `.github/workflows/harbor-benchmark.yml` and a task option in `.github/workflows/harbor-plugin-benchmark.yml`. The regular plan fails if the checkbox is missing.
 3. Write `description.md` in this exact shape. The site build fails otherwise:
 
    ```
@@ -52,7 +63,7 @@ Local runs target production SonarQube Cloud and do not install the agent plugin
    - `<key written by tests/test.sh>`: <one sentence>
    ```
 
-4. If the task needs an existing SonarQube project, create it in the staging organization `techsq-cli-e2e` by importing a repository of the GitHub account `techsq-cli-e2e`. The key is `techsq-cli-e2e_<repository>`, and keys are unique on the whole staging instance. Then add its key to the `HB_SONAR_PROJECT` map in the workflow, so the run token can read it.
+4. If the task needs an existing SonarQube project, create it in the staging organization `techsq-cli-e2e` by importing a repository of the GitHub account `techsq-cli-e2e`. The key is `techsq-cli-e2e_<repository>`, and keys are unique on the whole staging instance. Then add its key to the `HB_SONAR_PROJECT` map in `.github/workflows/harbor-run.yml`, so the run token can read it.
 5. If the prompt contains a secret, add its format to `report/redact.ts` first. Otherwise it reaches the SIP upload and the secret check of its quality gate blocks publication.
 
 ## Security

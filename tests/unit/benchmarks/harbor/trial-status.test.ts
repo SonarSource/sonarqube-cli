@@ -21,10 +21,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { reduceTrial } from '../../../../benchmarks/harbor/report/reduce-trial.ts';
+import type { PluginVariant } from '../../../../benchmarks/harbor/report/trial-data.ts';
 
 const INIT_WITH_PLUGIN = { type: 'system', subtype: 'init', plugins: [{ name: 'sonarqube' }] };
 const INIT_WITHOUT_PLUGIN = { type: 'system', subtype: 'init', plugins: [] };
@@ -33,7 +35,7 @@ interface TrialFixture {
   name: string;
   reward: number;
   exception?: boolean;
-  marker?: { installed: boolean; ref?: string };
+  marker?: { installed: boolean; ref?: string; commit?: string };
   init?: object;
   status: 'PASS' | 'FAIL' | 'ERROR';
 }
@@ -116,4 +118,88 @@ describe('reduceTrial() status', () => {
       expect(trial.detail.status).toBe(fixture.status);
     });
   }
+
+  it('labels a plugin variant with its ref and short commit, so a base and a candidate stay apart', () => {
+    const trialDir = join(workDir, 'trial__abc');
+    writeTrial(trialDir, {
+      name: 'candidate',
+      reward: 1,
+      marker: {
+        installed: true,
+        ref: 'feature/skill',
+        commit: '0123456789abcdef0123456789abcdef01234567',
+      },
+      init: INIT_WITH_PLUGIN,
+      status: 'PASS',
+    });
+
+    expect(reduceTrial(trialDir, 'linux').summary.plugin).toBe('with feature/skill (0123456)');
+  });
+
+  it('labels a plugin variant with its ref alone when the marker has no commit', () => {
+    const trialDir = join(workDir, 'trial__abc');
+    writeTrial(trialDir, {
+      name: 'release',
+      reward: 1,
+      marker: { installed: true, ref: '2.7.0' },
+      init: INIT_WITH_PLUGIN,
+      status: 'PASS',
+    });
+
+    expect(reduceTrial(trialDir, 'linux').summary.plugin).toBe('with 2.7.0');
+  });
+
+  it('compares planned variants and treats verifier failures as results', () => {
+    const reportDir = join(workDir, 'reduced', 'linux');
+    mkdirSync(reportDir, { recursive: true });
+    const writeReducedTrial = (variant: PluginVariant, fixture: TrialFixture, seconds: number) => {
+      const trialDir = join(workDir, `task-a__${variant}`);
+      writeTrial(trialDir, fixture);
+      const trial = reduceTrial(trialDir, 'linux');
+      trial.summary.agentSeconds = seconds;
+      trial.metrics.pluginVariant = variant;
+      writeFileSync(join(reportDir, `${variant}.json`), JSON.stringify(trial));
+    };
+    const summarize = (plan: string) =>
+      Bun.spawnSync(
+        [
+          process.execPath,
+          fileURLToPath(
+            new URL('../../../../benchmarks/harbor/report/summarize-job.ts', import.meta.url),
+          ),
+          join(workDir, 'reduced'),
+        ],
+        { env: { ...process.env, HARBOR_COMPARISON_PLAN: plan } },
+      );
+    const plan = JSON.stringify({
+      tasks: ['task-a'],
+      attempts: 1,
+      variants: { baseline: 'No plugin', candidate: 'v1' },
+    });
+
+    writeReducedTrial('baseline', { name: 'baseline', reward: 0, status: 'FAIL' }, 12);
+    const incomplete = summarize(plan);
+    expect(incomplete.exitCode).toBe(1);
+    expect(incomplete.stdout.toString()).toContain('0 of 0 passed (1 missing)');
+
+    writeReducedTrial('candidate', { name: 'candidate', reward: 1, status: 'PASS' }, 9);
+    const complete = summarize(plan);
+    expect(complete.exitCode).toBe(0);
+    expect(complete.stdout.toString()).toContain(
+      '| `task-a` | 0 of 1 passed | 1 of 1 passed | 12.0 → 9.0 (-3.0) |',
+    );
+    expect(summarize('').exitCode).toBe(1);
+
+    writeReducedTrial(
+      'candidate',
+      { name: 'candidate', reward: 1, exception: true, status: 'ERROR' },
+      9,
+    );
+    const withError = summarize(plan);
+    expect(withError.exitCode).toBe(1);
+    expect(withError.stdout.toString()).toContain(
+      '| `task-a` | 0 of 1 passed | 0 of 0 passed, 1 error |',
+    );
+    expect(withError.stdout.toString()).toContain('0 of 1 trial passed, 1 error');
+  });
 });

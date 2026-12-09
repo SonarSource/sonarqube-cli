@@ -9,11 +9,14 @@ const PLUGIN_NAME = 'sonarqube';
 interface PluginMarker {
   installed?: boolean;
   ref?: string;
+  commit?: string;
   version?: string;
 }
 
+const SHORT_COMMIT_LENGTH = 7;
+
 export interface TrialPlugin {
-  /** `without`, `with <ref>`, or null for a trial from before the plugin option. */
+  /** `without`, `with <ref>`, `with <ref> (<commit>)`, or null for a trial from before the plugin option. */
   plugin: string | null;
   /** False when Claude Code started without the plugin that the trial asked for. */
   loaded: boolean;
@@ -44,7 +47,8 @@ export function trialPlugin(trialDir: string, agent: string | null): TrialPlugin
   if (!marker) return { plugin: null, loaded: true };
   if (!marker.installed) return { plugin: 'without', loaded: true };
   // The ref is written before the install, so a failed install groups with its variant.
-  const plugin = `with ${marker.ref || marker.version || ''}`.trim();
+  const commit = marker.commit ? ` (${marker.commit.slice(0, SHORT_COMMIT_LENGTH)})` : '';
+  const plugin = `with ${marker.ref || marker.version || ''}${commit}`.trim();
   const plugins = agent === 'claude-code' ? claudeInitPlugins(trialDir) : null;
   return { plugin, loaded: plugins === null || plugins.includes(PLUGIN_NAME) };
 }

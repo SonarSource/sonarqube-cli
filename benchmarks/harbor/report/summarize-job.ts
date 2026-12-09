@@ -1,7 +1,13 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTaskDescriptions } from './task-descriptions.ts';
-import { readReducedTrials, type ReducedTrial, type Status } from './trial-data.ts';
+import { countStatuses, describePassed, type StatusCounts } from './trial-counts.ts';
+import {
+  readReducedTrials,
+  type PluginVariant,
+  type ReducedTrial,
+  type Status,
+} from './trial-data.ts';
 
 const TASKS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'tasks');
 const QUESTIONS = new Map(readTaskDescriptions(TASKS_DIR).map((task) => [task.id, task.question]));
@@ -12,6 +18,7 @@ interface Row {
   agent: string | null;
   model: string | null;
   plugin: string | null;
+  pluginVariant?: PluginVariant;
   pluginLoaded: boolean;
   status: Status;
   agentSeconds: number | null;
@@ -29,6 +36,7 @@ function rowOf({ summary, metrics }: ReducedTrial): Row {
     agent: summary.agent,
     model: summary.model,
     plugin: summary.plugin,
+    pluginVariant: metrics.pluginVariant,
     pluginLoaded: metrics.pluginLoaded,
     status: summary.status,
     agentSeconds: summary.agentSeconds,
@@ -42,12 +50,18 @@ function rowOf({ summary, metrics }: ReducedTrial): Row {
 
 const PASSED_ICON = '✅';
 const FAILED_ICON = '❌';
+const ERROR_ICON = '⚠️';
 
 const STATUS_ICON: Record<Status, string> = {
   PASS: PASSED_ICON,
   FAIL: FAILED_ICON,
-  ERROR: '⚠️',
+  ERROR: ERROR_ICON,
 };
+
+function markOf({ failed, errors }: StatusCounts): string {
+  if (failed > 0) return FAILED_ICON;
+  return errors > 0 ? ERROR_ICON : PASSED_ICON;
+}
 
 function present(value: number | null, format: (n: number) => string): string | null {
   return value === null ? null : format(value);
@@ -156,7 +170,7 @@ const CLOSE_INDENT = '</dd></dl>'.repeat(FOLD_DEPTH);
 
 function renderTaskSection(group: Row[]): string[] {
   const [first] = group;
-  const passed = group.filter((row) => row.status === 'PASS').length;
+  const counts = countStatuses(group);
   const time = present(
     average(group.map((row) => row.agentSeconds)),
     (n) => `Avg time ${n.toFixed(0)} s`,
@@ -165,8 +179,7 @@ function renderTaskSection(group: Row[]): string[] {
     average(group.map((row) => row.costUsd)),
     (n) => `Avg cost $${n.toFixed(4)}`,
   );
-  const mark = passed === group.length ? PASSED_ICON : FAILED_ICON;
-  const result = `${mark} ${passed} of ${group.length} passed`;
+  const result = `${markOf(counts)} ${describePassed(counts, '')}`;
   const figures = [result, time, cost].filter(Boolean).join(GAP);
   return [
     ...hardBreaks([
@@ -202,11 +215,11 @@ function renderTaskSections(groups: Row[][]): string[] {
 
 function renderAgentSection(sectionRows: Row[]): string[] {
   const [first] = sectionRows;
-  const passed = sectionRows.filter((row) => row.status === 'PASS').length;
+  const counts = countStatuses(sectionRows);
   const groups = groupTrials(sectionRows);
-  const mark = passed === sectionRows.length ? PASSED_ICON : FAILED_ICON;
+  const mark = markOf(counts);
   const cost = present(total(sectionRows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`);
-  const result = `${passed} of ${plural(sectionRows.length, 'trial')} passed`;
+  const result = describePassed(counts, 'trial');
   const notLoaded = sectionRows.filter((row) => !row.pluginLoaded).length;
   const figures = [
     result,
@@ -236,17 +249,65 @@ function renderAgentSections(rows: Row[]): string[] {
     .flatMap(([, sectionRows]) => renderAgentSection(sectionRows));
 }
 
-function renderReport(rows: Row[]): string {
-  const passed = rows.filter((row) => row.status === 'PASS').length;
+interface Comparison {
+  tasks: string[];
+  attempts: number;
+  variants: Record<PluginVariant, string>;
+}
+
+function renderComparison(rows: Row[], { tasks, attempts, variants }: Comparison): string[] {
+  const passes = (trials: Row[]) => {
+    const result = describePassed(countStatuses(trials), '');
+    const missing = attempts - trials.length;
+    return missing > 0 ? `${result} (${missing} missing)` : result;
+  };
+  return [
+    '### Plugin comparison',
+    '',
+    `**Baseline** ${variants.baseline} · **Candidate** ${variants.candidate}`,
+    '',
+    '| Task | Baseline passes | Candidate passes | Avg time (s), baseline → candidate | Avg cost (USD), baseline → candidate |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...tasks.map((task) => {
+      const baseline = rows.filter((row) => row.task === task && row.pluginVariant === 'baseline');
+      const candidate = rows.filter(
+        (row) => row.task === task && row.pluginVariant === 'candidate',
+      );
+      const time = compareAverage(baseline, candidate, 'agentSeconds', 1);
+      const cost = compareAverage(baseline, candidate, 'costUsd', 4);
+      return `| \`${task}\` | ${passes(baseline)} | ${passes(candidate)} | ${time} | ${cost} |`;
+    }),
+    '',
+  ];
+}
+
+function compareAverage(
+  baseline: Row[],
+  candidate: Row[],
+  metric: 'agentSeconds' | 'costUsd',
+  precision: number,
+): string {
+  const base = average(baseline.map((row) => row[metric]));
+  const next = average(candidate.map((row) => row[metric]));
+  const format = (value: number) => value.toFixed(precision);
+  const values = `${present(base, format) ?? '—'} → ${present(next, format) ?? '—'}`;
+  if (base === null || next === null) return values;
+  const delta = Number((next - base).toFixed(precision));
+  return `${values} (${delta >= 0 ? '+' : ''}${format(delta)})`;
+}
+
+function renderReport(rows: Row[], comparison: Comparison | null): string {
+  const counts = countStatuses(rows);
   const lines = [
     '## Harbor benchmark',
     '',
     'Each trial is one attempt by an AI coding agent at a task. An automatic check decides pass or fail.',
     '',
-    `${passed === rows.length ? PASSED_ICON : FAILED_ICON} ${passed} of ${plural(rows.length, 'trial')} passed, ${
+    `${comparison ? '' : `${markOf(counts)} `}${describePassed(counts, 'trial')}, ${
       present(total(rows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`) ?? '-'
     } in total`,
     '',
+    ...(comparison ? renderComparison(rows, comparison) : []),
     ...renderAgentSections(rows),
   ];
   return lines.join('\n') + '\n';
@@ -256,8 +317,21 @@ function main(): void {
   const [reducedDir, ...extra] = process.argv.slice(2);
   if (!reducedDir || extra.length > 0) throw new Error('Usage: summarize-job.ts <reducedDir>');
   const rows = readReducedTrials(reducedDir).map(rowOf);
-  process.stdout.write(renderReport(rows));
-  if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) process.exitCode = 1;
+  const plan = process.env.HARBOR_COMPARISON_PLAN;
+  const comparison = plan ? (JSON.parse(plan) as Comparison) : null;
+  process.stdout.write(renderReport(rows, comparison));
+  if (comparison) {
+    const complete = comparison.tasks.every((task) =>
+      (['baseline', 'candidate'] as const).every(
+        (variant) =>
+          rows.filter((row) => row.task === task && row.pluginVariant === variant).length ===
+          comparison.attempts,
+      ),
+    );
+    if (!complete || rows.some((row) => row.status === 'ERROR')) process.exitCode = 1;
+  } else if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) {
+    process.exitCode = 1;
+  }
 }
 
 main();
