@@ -587,6 +587,7 @@ describe('sonar remediate', () => {
   it.each([
     ['insufficient privileges', 403, 'Insufficient privileges'],
     ['app not installed', 400, 'Agent app is not installed for project'],
+    ['project not enabled', 403, 'AI Agent is not enabled for project'],
   ])(
     'exits with code 1 and maps "%s" error to the not-enabled message',
     async (_label, statusCode, apiMessage) => {

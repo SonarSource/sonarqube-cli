@@ -340,9 +340,13 @@ function mapSubmissionFailureHint(raw: string, displayOrg: string): string {
     return 'The Remediation Agent could not process any of the selected issues. Possible reasons: issues without a line of code (file-level), rules the agent does not support, or issues that are already closed. Select other issues and retry.';
   }
 
-  if (raw.includes('Insufficient privileges') || raw.includes('Agent app is not installed')) {
+  if (
+    raw.includes('Insufficient privileges') ||
+    raw.includes('Agent app is not installed') ||
+    raw.includes('AI Agent is not enabled for project')
+  ) {
     return `The Remediation Agent is not enabled for your organization (${displayOrg}). Learn more: ${AI_REMEDIATION_DOCS_URL}`;
   }
 
-  return `The job was rejected: ${raw}`;
+  return `The job could not be submitted. Details: ${raw}`;
 }
