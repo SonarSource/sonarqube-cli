@@ -94,6 +94,8 @@ export async function init(options: InitOptions, ctx: CommandInvocationContext):
   let projectRoot: string | undefined;
   // Argument errors are init failures too, so the validation runs inside the telemetry scope.
   try {
+    // Marked before validation and sign-in, so a several-folder run that fails early still counts.
+    if ((options.folders?.length ?? 0) > 1) telemetry.markMonorepo();
     rejectRemovedFolderOptions(options);
     const parsed = parseFolders(options.folders);
     const single = parsed.folders.length === 1 ? parsed.folders.at(0) : undefined;
@@ -300,10 +302,10 @@ async function run(
     dopSetting: settings.dopSetting,
     telemetry,
     chooseProject: interactive ? projectChooser(ctx, auth) : undefined,
+    offerSeveralProjects: !settings.pathGiven,
   };
   telemetry.begin('detect');
   if (monorepo) {
-    telemetry.markMonorepo();
     const roots = await monorepoRootsToOnboard(projectRoot, monorepoRoots, deps, interactive);
     const linkOnly = intent?.kind === 'link';
     const outcome = await runMonorepoRoots(projectRoot, deps, roots, linkOnly);
@@ -314,33 +316,48 @@ async function run(
     ? { ...deps, pickLinkFolder: true }
     : deps;
   const detected = await detectInitPath(projectRoot, pickingDeps);
+  const outcome = await onboardDetected(
+    detected,
+    projectRoot,
+    deps,
+    telemetry,
+    settings.pathGiven,
+    pickingDeps,
+  );
+  return { outcome, auth };
+}
+
+/**
+ * Onboards what detection found. `singleDeps` serve the single-project paths, which may still ask
+ * which folder to link; the several-folder paths use `deps`. `monorepoRoot` is where roots resolve.
+ */
+async function onboardDetected(
+  detected: InitPath,
+  monorepoRoot: string,
+  deps: DetectDeps,
+  telemetry: InitTelemetryRecorder,
+  pathGiven: boolean,
+  singleDeps: DetectDeps = deps,
+): Promise<InitOutcome> {
   if (detected.path === 'choose-folders') {
-    const roots = await monorepoRootsToOnboard(projectRoot, [], deps, interactive);
-    return {
-      outcome: await runPickedFolders(
-        projectRoot,
-        { ...deps, newProjectChoice: true },
-        telemetry,
-        roots,
-      ),
-      auth,
-    };
+    const roots = await monorepoRootsToOnboard(monorepoRoot, [], deps, deps.interactive);
+    // `newProjectChoice` keeps a single picked folder from offering several projects again.
+    return runPickedFolders(monorepoRoot, { ...deps, newProjectChoice: true }, telemetry, roots);
   }
   if (detected.path === 'bound-several') {
-    const assigned = await assignBoundOrBackOut(detected, deps, telemetry, settings.pathGiven);
+    const assigned = await assignBoundOrBackOut(detected, deps, telemetry, pathGiven);
     if ('complete' in assigned) {
       const project = telemetry.detected(initPathIdOf(assigned.complete));
-      return { outcome: await runDetectedPath(assigned.complete, deps, project), auth };
+      return runDetectedPath(assigned.complete, deps, project);
     }
     // `--link` maps folders to existing projects only, as several folder arguments with `--link` do.
-    const linkOnly = intent?.kind === 'link';
-    return { outcome: await runMonorepoRoots(projectRoot, deps, assigned.roots, linkOnly), auth };
+    return runMonorepoRoots(monorepoRoot, deps, assigned.roots, deps.intent?.kind === 'link');
   }
   const project = telemetry.detected(initPathIdOf(detected));
   if (detected.path === 'no-project' && !project.has('project_bind')) {
     project.record('project_bind', 'skipped');
   }
-  return { outcome: await runDetectedPath(detected, pickingDeps, project), auth };
+  return runDetectedPath(detected, singleDeps, project);
 }
 
 /**
@@ -546,25 +563,12 @@ async function runPickedFolders(
   telemetry: InitTelemetryRecorder,
   roots: readonly MonorepoRootOption[],
 ): Promise<InitOutcome> {
-  const fixedDeps = { ...deps, pickLinkFolder: false };
-  if (roots.length === 1) {
-    const { targetDir } = await resolveProjectTarget(projectRoot);
-    const detected = await detectInitPath(resolve(targetDir, roots[0].path), fixedDeps);
-    if (detected.path === 'bound-several') {
-      const assigned = await assignBoundOrBackOut(detected, fixedDeps, telemetry, true);
-      if ('roots' in assigned) {
-        return runMonorepoRoots(targetDir, fixedDeps, assigned.roots, deps.intent?.kind === 'link');
-      }
-      const project = telemetry.detected(initPathIdOf(assigned.complete));
-      return runDetectedPath(assigned.complete, fixedDeps, project);
-    }
-    // Unreachable: `newProjectChoice` skips the prompt that offers several projects again.
-    if (detected.path === 'choose-folders') {
-      throw new InvalidOptionError('Name the folders: sonar init <folder> <folder>...');
-    }
-    const project = telemetry.detected(initPathIdOf(detected));
-    return runDetectedPath(detected, fixedDeps, project);
+  if (roots.length !== 1) {
+    if (roots.length > 1) telemetry.markMonorepo();
+    return runMonorepoRoots(projectRoot, deps, roots, deps.intent?.kind === 'link');
   }
-  if (roots.length > 1) telemetry.markMonorepo();
-  return runMonorepoRoots(projectRoot, fixedDeps, roots, deps.intent?.kind === 'link');
+  // One ticked folder is the usual single-project run for that folder.
+  const { targetDir } = await resolveProjectTarget(projectRoot);
+  const detected = await detectInitPath(resolve(targetDir, roots[0].path), deps);
+  return onboardDetected(detected, targetDir, deps, telemetry, true);
 }

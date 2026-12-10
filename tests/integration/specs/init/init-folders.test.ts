@@ -328,6 +328,42 @@ describe('init folder arguments', () => {
     });
     expect(readProjectInitEvents(harness.sonarUserHome.path)).toEqual([]);
   });
+  it('does not offer several projects when a folder argument names the folder', async () => {
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([
+        { key: 'my-org', name: 'My org', alm: { key: 'github' }, actions: { admin: true } },
+      ])
+      .withDopRepositories('my-org', [
+        { id: 'repo-1', name: 'repository', slug: 'example/repository' },
+      ])
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    git(['remote', 'add', 'origin', 'https://github.com/example/repository.git'], harness.cwd.path);
+    const session = harness.runInteractive('init api');
+    await session.waitText("Don't create a project");
+    expect(session.output()).not.toContain('Set up several projects in this repo');
+    session.keyEnter();
+    await session.decline('Set up your coding agents');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain('Choose the project folders');
+    const config = harness.cwd.file('.sonar-config.json').asJson() as {
+      project?: { path: string };
+    };
+    expect(config.project?.path).toBe('api');
+  });
+  it('records a several-folder run that fails before sign-in as a monorepo run', async () => {
+    harness.state().withTelemetryEnabled();
+    const result = await harness.run('init api web --link my-key --non-interactive');
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--link <key> does not apply with several folders');
+    expect(readInitExecutedEvents(harness.sonarUserHome.path).at(-1)?.event_payload).toMatchObject({
+      is_monorepo: true,
+    });
+  });
   it.each([
     ['0', 'api web'],
     ['1', 'api web'],

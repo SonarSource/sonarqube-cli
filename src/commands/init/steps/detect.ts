@@ -62,6 +62,8 @@ export interface DetectDeps {
   pickLinkFolder?: boolean;
   /** The user already chose project creation before selecting a folder. */
   newProjectChoice?: boolean;
+  /** No folder argument fixed the directory, so the bind prompt may offer several projects. */
+  offerSeveralProjects?: boolean;
   telemetry?: InitTelemetryRecorder;
 }
 
@@ -343,7 +345,10 @@ async function decideBinding(
     if (auth.connectionType === 'cloud' && !organization) {
       return { organization, choice: 'skipped' };
     }
-    return { organization, choice: bindWithoutPrompt ? 'bind' : await askBindChoice(console) };
+    if (bindWithoutPrompt) {
+      return { organization, choice: 'bind' };
+    }
+    return { organization, choice: await askBindChoice(console, deps.offerSeveralProjects) };
   } catch (error) {
     // A failure before the decision is the binding's, so the bound project is recorded for it.
     telemetry?.detected('bound_new').begin('project_bind');
@@ -351,11 +356,13 @@ async function decideBinding(
   }
 }
 
-async function askBindChoice(console: Console): Promise<BindChoice> {
+async function askBindChoice(console: Console, offerSeveral = false): Promise<BindChoice> {
   return requireAnswer(
     await console.selectPrompt<BindChoice>('How do you want to set up this repo?', [
       { value: 'bind', label: 'Create a SonarQube project bound to this repo (default)' },
-      { value: 'several', label: 'Set up several projects in this repo' },
+      ...(offerSeveral
+        ? [{ value: 'several' as const, label: 'Set up several projects in this repo' }]
+        : []),
       { value: 'decline', label: "Don't create a project" },
     ]),
   );
