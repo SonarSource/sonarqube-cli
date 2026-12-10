@@ -18,12 +18,18 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { isAbsolute, posix } from 'node:path';
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
+import { findGitRoot } from '@/core/host/git/discover.ts';
+import { canonicalizePath, pathComparisonKey, toRelativePosixPath } from '@/core/io/fs-utils.ts';
 import { isValidProjectKey } from '@/core/project-key.ts';
 import type { Console } from '@/core/ui/console.ts';
+
+export const MISSING_PROJECT_HINT =
+  'Check the key, or name the folder without a key to create a project.';
 
 const MAX_NAME_LENGTH = 255;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
@@ -68,6 +74,12 @@ export function validateIntentOptions(rawOptions: {
       '--link, --bind cannot be combined: each picks a different onboarding path.',
     );
   }
+  if (typeof rawOptions.link === 'string' && /[\\/]/.test(rawOptions.link)) {
+    throw new InvalidOptionError(
+      `--link takes a project key, not a folder (got '${rawOptions.link}').`,
+      'Put the folder first: sonar init <folder> --link.',
+    );
+  }
   if (rawOptions.monorepo && typeof rawOptions.link === 'string') {
     assertMonorepoLinkKey();
   }
@@ -86,7 +98,25 @@ export function validateIntentOptions(rawOptions: {
 function assertMonorepoLinkKey(): never {
   throw new InvalidOptionError(
     '--link <key> does not apply with --monorepo: one key cannot serve several roots.',
-    'Use a bare --link, and name each root with --root <path>=<project key>.',
+    'Use a bare --link, and name each folder with sonar init <folder>=<project key>.',
+  );
+}
+
+/** `--link [key]` takes the next word as its key, so `--link api` before the folder links a project named `api`. */
+export function warnLinkKeyNamesFolder(
+  options: { link?: string | boolean; folders?: readonly string[] },
+  console: Console,
+  cwd = process.cwd(),
+): void {
+  const { link } = options;
+  if (typeof link !== 'string' || (options.folders?.length ?? 0) > 0) {
+    return;
+  }
+  if (!isDirectory(resolve(cwd, link))) {
+    return;
+  }
+  console.warn(
+    `--link '${link}' is read as a project key, but a folder named '${link}' exists. To link that folder, put --link after it: sonar init ${link} --link.`,
   );
 }
 
@@ -111,42 +141,93 @@ export interface MonorepoRootOption {
   projectKey?: string;
 }
 
-/** Commander accumulator for the repeatable `--root` option. */
-export function collectRoot(value: string, previous: string[] = []): string[] {
-  return [...previous, value];
-}
-
-function parseMonorepoRoot(raw: string): MonorepoRootOption {
-  // A key has no "=" or separator, a path may: only a last "=" followed by a key-like tail names one.
-  const separator = raw.lastIndexOf('=');
-  const keyed = separator >= 0 && !/[\\/]/.test(raw.slice(separator + 1));
-  const rawPath = (keyed ? raw.slice(0, separator) : raw).trim();
-  if (!rawPath || CONTROL_CHARACTERS.test(rawPath) || isAbsolute(rawPath)) {
-    throw new InvalidOptionError(
-      `--root must be <path> or <path>=<project key>, with a path relative to the repository root (got "${raw}").`,
-    );
-  }
-  const path = posix.normalize(rawPath.replaceAll('\\', '/')).replace(/\/$/, '');
-  if (path === '..' || path.startsWith('../')) {
-    throw new InvalidOptionError(`--root path "${rawPath}" must stay inside the repository.`);
+/** Resolve all named folders before authentication or project creation. */
+export function parseFolders(
+  raw: readonly string[] = [],
+  cwd = process.cwd(),
+): {
+  projectRoot: string;
+  folders: MonorepoRootOption[];
+} {
+  const parsed = raw.map((arg) => parseFolder(arg, cwd));
+  const first = parsed.at(0);
+  if (!first) return { projectRoot: canonicalizePath(cwd), folders: [] };
+  const repository = findGitRoot(first.resolved);
+  const projectRoot = repository.isGit ? repository.gitRoot : first.resolved;
+  for (const [index, folder] of parsed.entries()) {
+    const earlier = parsed.slice(0, index);
+    if (
+      earlier.some(
+        (other) => pathComparisonKey(other.resolved) === pathComparisonKey(folder.resolved),
+      )
+    ) {
+      throw new InvalidOptionError(`Folder '${folder.path}' is named more than once.`);
+    }
+    if (folder.projectKey && earlier.some((other) => other.projectKey === folder.projectKey)) {
+      throw new InvalidOptionError(
+        `Folder arguments name project '${folder.projectKey}' more than once.`,
+      );
+    }
+    const current = findGitRoot(folder.resolved);
+    if (
+      parsed.length > 1 &&
+      (!repository.isGit ||
+        !current.isGit ||
+        pathComparisonKey(current.gitRoot) !== pathComparisonKey(projectRoot))
+    ) {
+      throw new InvalidOptionError('All folders must be in the same git repository.');
+    }
   }
   return {
-    path,
-    projectKey: keyed ? validateProjectKey(raw.slice(separator + 1), '--root key') : undefined,
+    projectRoot,
+    folders: parsed.map(({ resolved, projectKey }) => ({
+      path: toRelativePosixPath(resolved, projectRoot) || '.',
+      projectKey,
+    })),
   };
 }
 
-/** Parses every `--root`, rejecting a directory or a key named twice. */
-export function parseMonorepoRoots(raw: readonly string[] | undefined): MonorepoRootOption[] {
-  const roots = (raw ?? []).map(parseMonorepoRoot);
-  for (const [index, root] of roots.entries()) {
-    const earlier = roots.slice(0, index);
-    if (earlier.some(({ path }) => path === root.path)) {
-      throw new InvalidOptionError(`--root names "${root.path}" more than once.`);
-    }
-    if (root.projectKey && earlier.some(({ projectKey }) => projectKey === root.projectKey)) {
-      throw new InvalidOptionError(`--root names project '${root.projectKey}' more than once.`);
-    }
+function parseFolder(raw: string, cwd: string): MonorepoRootOption & { resolved: string } {
+  // A path can contain equals signs; only the last separator can introduce a key.
+  const separator = raw.lastIndexOf('=');
+  const keyed = separator >= 0 && !/[\\/]/.test(raw.slice(separator + 1));
+  const path = keyed ? raw.slice(0, separator) : raw;
+  if (!path || CONTROL_CHARACTERS.test(path)) {
+    throw new InvalidOptionError(`Invalid folder '${raw}'.`);
   }
-  return roots;
+  const resolved = canonicalizePath(resolve(cwd, path));
+  const kind = pathKind(resolved);
+  if (kind === 'file') throw new InvalidOptionError(`'${path}' is a file, not a folder.`);
+  if (kind !== 'directory') throw new InvalidOptionError(`Folder '${path}' does not exist.`);
+  return {
+    path,
+    resolved,
+    projectKey: keyed ? validateProjectKey(raw.slice(separator + 1), 'Folder key') : undefined,
+  };
+}
+
+function pathKind(path: string): 'directory' | 'file' | 'missing' {
+  try {
+    return statSync(path).isDirectory() ? 'directory' : 'file';
+  } catch {
+    // Missing and unreadable paths both prevent onboarding.
+    return 'missing';
+  }
+}
+
+function isDirectory(path: string): boolean {
+  return pathKind(path) === 'directory';
+}
+
+/** Removed options remain recognizable only to provide migration guidance. */
+export function rejectRemovedFolderOptions(options: {
+  path?: string;
+  root?: readonly string[];
+}): void {
+  if (options.path !== undefined || options.root !== undefined) {
+    throw new InvalidOptionError(
+      '--path and --root are no longer supported.',
+      'Name the folders instead: sonar init services/api services/web.',
+    );
+  }
 }

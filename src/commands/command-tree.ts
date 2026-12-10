@@ -164,7 +164,6 @@ import { importHandler, type ImportOptions } from './import';
 import { collectProjectKeyOption } from './import/monorepo-projects.ts';
 import { collectRepoOption } from './import/repo-option.ts';
 import { init, type InitOptions } from './init';
-import { collectRoot } from './init/options.ts';
 import { supportedIntegrations } from './integrate';
 import type { IntegrateAgentOptions } from './integrate/_common/types.ts';
 import { integrateAntigravity } from './integrate/antigravity';
@@ -976,6 +975,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .authenticatedAction((ctx, options: RemediateOptions) => remediate(options, ctx));
 
   COMMAND_TREE.command('init')
+    .usage('[folder...] [options]')
+    .argument('[folder...]', 'Folders to onboard, optionally followed by =<project key>')
     .description(
       'Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository',
     )
@@ -985,23 +986,19 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       summary: 'Set up SonarQube for this project',
       label: 'init',
     })
-    .option('--path <directory>', 'Directory to onboard (default: current directory)')
+    .addOption(new SonarOption('--path [directory]').hideHelp())
+    .addOption(new SonarOption('--root [folder]').hideHelp())
     .option(
       '--non-interactive',
       'Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible',
     )
     .option(
       '--monorepo',
-      'Onboard several project roots: choose the folders in a tree, or name them with --root. Roots already in .sonar-config.json are reported as configured',
-    )
-    .option(
-      '--root <path[=key]>',
-      'With --monorepo: a project root relative to the repository root, optionally with its project key (generated when omitted), e.g. services/api=my_api. Repeatable; skips the folder tree',
-      collectRoot,
+      'Onboard several project roots: choose the folders in a tree, or name them as arguments. Roots already in .sonar-config.json are reported as configured',
     )
     .option(
       '--link [key]',
-      'Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each root with --root <path>=<key>)',
+      'Link a directory to an existing project: the one found for the repository, or the one named by key. Put a bare --link after folder arguments: sonar init services/api --link. With --monorepo, never creates projects (name each folder with <folder>=<key>)',
     )
     .option(
       '--bind',
@@ -1017,7 +1014,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       false,
     )
     .showUpdateNotification((opts) => !opts.nonInteractive)
-    .anonymousAction((ctx, options: InitOptions) => init(options, ctx));
+    .anonymousAction((ctx, folders: string[], options: InitOptions) =>
+      init({ ...options, folders }, ctx),
+    );
 
   // Overwrites the single .sonar-config.json project binding, or with --monorepo
   // appends to (or updates) the `projects` array (barebones; UX will change)

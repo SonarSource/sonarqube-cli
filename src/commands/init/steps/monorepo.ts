@@ -40,7 +40,7 @@ import type { Console } from '@/core/ui/console.ts';
 
 import type { InitOutcome, MonorepoRootResult } from '../init-outcome.ts';
 import { generateProjectProposal } from '../key-proposal.ts';
-import type { MonorepoRootOption } from '../options.ts';
+import { MISSING_PROJECT_HINT, type MonorepoRootOption } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import { classifyInitFailure } from '../telemetry/failure-reason.ts';
 import type { InitFailureReason, InitPathId } from '../telemetry/init-telemetry.ts';
@@ -64,12 +64,12 @@ type RootStatus =
   | { kind: 'configured' }
   /** The file links the directory, but the remote cannot confirm the project. Never created. */
   | { kind: 'unavailable'; problem: LinkedProjectProblem }
-  /** `--root` names a key whose project exists in the active organization, but the file does not map it. */
+  /** A folder argument names a key whose project exists in the active organization, but the file does not map it. */
   | { kind: 'existing' }
   /** No project has the mapped key yet. */
   | { kind: 'new' }
   | { kind: 'other-org' }
-  /** `--root` names a key, but the file already maps that directory to another project. */
+  /** A folder argument names a key, but the file already maps that directory to another project. */
   | { kind: 'conflict'; recordedKey: string }
   /** The lookup failed for this root only. */
   | { kind: 'unchecked'; reason: string; failure: InitFailureReason };
@@ -88,6 +88,8 @@ interface MonorepoRoot {
   remote?: string;
   /** The key was guessed, not named by the user, so an existing project under it needs their say. */
   generated?: boolean;
+  /** The user typed `<folder>=<key>`: that project must already exist, it is never created. */
+  userKeyed?: boolean;
 }
 
 async function classifyRoot(
@@ -122,7 +124,7 @@ async function classifyLinkedRoot(
 }
 
 /**
- * A `--root` mapping carries the active connection, so the file, not the mapping, tells whether the
+ * A folder mapping carries the active connection, so the file, not the mapping, tells whether the
  * directory is already linked. A directory the file links to this key is checked like any other
  * linked root, so naming it again never creates its project.
  */
@@ -145,7 +147,7 @@ async function classifyExplicitRoot(
     : { kind: 'conflict', recordedKey: recorded.projectKey };
 }
 
-/** Roots read from the file are checked on the remote; roots named with `--root` may also be created or mapped. */
+/** Roots read from the file are checked on the remote; roots named with folder arguments may also be created or mapped. */
 async function inspectRoot(
   mapping: CompleteProjectMapping,
   repositoryRoot: string,
@@ -229,7 +231,7 @@ async function offerGeneratedProject(
     return {
       path,
       kind: 'failed',
-      reason: `Project '${mapping.projectKey}' already exists and was not linked. Name it with --root ${path}=<project key> to map it.`,
+      reason: `Project '${mapping.projectKey}' already exists and was not linked. Name it with sonar init ${path}=<project key> to map it.`,
     };
   }
   // The project exists, which `--bind` refuses to touch.
@@ -254,9 +256,17 @@ function onboardSelectedRoot(
         : Promise.resolve({
             path: root.path,
             kind: 'failed',
-            reason: `Project '${root.mapping.projectKey}' already exists, and nothing says whether ${root.path} belongs to it. Name it with --root ${root.path}=<project key> to map it.`,
+            reason: `Project '${root.mapping.projectKey}' already exists, and nothing says whether ${root.path} belongs to it. Name it with sonar init ${root.path}=<project key> to map it.`,
           });
     case 'new':
+      if (root.userKeyed) {
+        return Promise.resolve({
+          path: root.path,
+          kind: 'failed',
+          reason: `Project ${root.mapping.projectKey} not found. ${MISSING_PROJECT_HINT}`,
+          failure: 'no_project_available',
+        });
+      }
       return linkOnly
         ? Promise.resolve({
             path: root.path,
@@ -327,7 +337,7 @@ async function onboardRoot(
 
 /**
  * Reports the project roots that `.sonar-config.json` maps as configured, and onboards the ones named
- * with `--root`, each on its own path. The mapped roots that were not named are reported too, so a
+ * with folder arguments, each on its own path. The mapped roots that were not named are reported too, so a
  * run always shows every root the file maps. A root's mapping is merged into the file as soon as that root
  * completes, so what finished stays in place when a later root fails or the run stops, and a rerun
  * skips it. The roots run one after the other because each may prompt.
@@ -345,7 +355,8 @@ export async function runMonorepo(
       : undefined;
   // Read after the named roots are mapped, so the file's roots include them.
   const mapped = await discoverMappedRoots(projectRoot, deps);
-  const { repositoryRoot, generatedKeys, relinked, remote, generatedRoots } = named ?? mapped;
+  const { repositoryRoot, generatedKeys, relinked, remote, generatedRoots, userKeyedRoots } =
+    named ?? mapped;
   const configDir = named?.configDir ?? mapped.configDir;
   const namedRoots = new Set(
     (named?.mappings ?? []).map(({ projectRoot: root }) => pathComparisonKey(root)),
@@ -370,6 +381,7 @@ export async function runMonorepo(
           ...(await inspectRoot(mapping, repositoryRoot, deps, isNamed, relinked ?? new Set())),
           remote: isNamed ? remote : undefined,
           generated: generatedRoots?.has(pathComparisonKey(mapping.projectRoot)) ?? false,
+          userKeyed: userKeyedRoots?.has(pathComparisonKey(mapping.projectRoot)) ?? false,
         };
       }),
     ),
@@ -395,7 +407,7 @@ async function bindNewRootsTogether(
   repositoryRoot: string,
   deps: DetectDeps,
 ): Promise<Map<string, MonorepoRootResult>> {
-  const newRoots = roots.filter(({ status }) => status.kind === 'new');
+  const newRoots = roots.filter(({ status, userKeyed }) => status.kind === 'new' && !userKeyed);
   if (newRoots.length === 0) {
     return new Map();
   }
@@ -439,10 +451,12 @@ interface MappedRoots {
   configDir?: string;
   /** Roots named without a key, with the one generated for each. */
   generatedKeys?: GeneratedKey[];
-  /** Credential-free git remote of the repository; only read for `--root` roots. */
+  /** Credential-free git remote of the repository; only read for named folders. */
   remote?: string;
   /** Roots whose key was generated, by `pathComparisonKey`. */
   generatedRoots?: Set<string>;
+  /** Roots whose key the user typed, by `pathComparisonKey`. */
+  userKeyedRoots?: Set<string>;
   /** Roots the user pointed at another project than the one recorded, at the project prompt. */
   relinked?: Set<string>;
 }
@@ -503,7 +517,7 @@ function pickProjects(
   }, Promise.resolve(new Map<string, string>()));
 }
 
-/** Turns `--root` values into mappings on the active connection, before any root is touched. */
+/** Turns folder arguments into mappings on the active connection, before any root is touched. */
 async function mapExplicitRoots(
   projectRoot: string,
   explicitRoots: readonly MonorepoRootOption[],
@@ -522,7 +536,7 @@ async function mapExplicitRoots(
     const resolved = resolveContainedPath(targetDir, root.path);
     if (resolved === null) {
       throw new InvalidOptionError(
-        `--root path "${root.path}" must point to an existing directory inside ${targetDir}.`,
+        `Folder '${root.path}' must point to an existing directory inside ${targetDir}.`,
       );
     }
     return { ...root, resolved };
@@ -538,6 +552,7 @@ async function mapExplicitRoots(
 
   const generatedKeys: GeneratedKey[] = [];
   const generatedRoots = new Set<string>();
+  const userKeyedRoots = new Set<string>();
   const mappings = roots.map(({ path, projectKey, resolved }) => {
     const named = projectKey ?? picked.get(resolved);
     const key =
@@ -548,8 +563,11 @@ async function mapExplicitRoots(
     if (linkOnly && key.generated && !deps.interactive) {
       throw new InvalidOptionError(
         `--link needs an existing project for ${path}, but no key is recorded for it.`,
-        `Name it with --root ${path}=<project key>.`,
+        `Name it with sonar init ${path}=<project key>.`,
       );
+    }
+    if (projectKey !== undefined) {
+      userKeyedRoots.add(pathComparisonKey(resolved));
     }
     if (key.generated) {
       generatedKeys.push({ path, projectKey: key.projectKey });
@@ -576,11 +594,19 @@ async function mapExplicitRoots(
   );
   if (repeated) {
     throw new InvalidOptionError(
-      `--root resolves more than one directory to project '${repeated.projectKey}'.`,
-      'Name a different key for one of them with --root <path>=<project key>.',
+      `sonar init resolves more than one directory to project '${repeated.projectKey}'.`,
+      'Name a different key for one of them with sonar init <path>=<project key>.',
     );
   }
-  return { mappings, repositoryRoot: targetDir, generatedKeys, remote, relinked, generatedRoots };
+  return {
+    mappings,
+    repositoryRoot: targetDir,
+    generatedKeys,
+    remote,
+    relinked,
+    generatedRoots,
+    userKeyedRoots,
+  };
 }
 
 /** Mappings are always saved at the repository root, so a nested or main-worktree file stays as it is. */

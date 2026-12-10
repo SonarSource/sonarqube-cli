@@ -157,8 +157,8 @@ describe('init authentication preflight', () => {
   it.each([
     'init --bind --non-interactive',
     'init --bind --dry-run --non-interactive',
-    'init --monorepo --bind --non-interactive --root web=web-key',
-    'init --monorepo --bind --dry-run --non-interactive --root web=web-key',
+    'init --monorepo --bind --non-interactive web',
+    'init --monorepo --bind --dry-run --non-interactive web',
   ])(
     'fails early when explicitly requested Cloud binding is denied: %s',
     async (command) => {
@@ -251,7 +251,7 @@ describe('init authentication preflight', () => {
       harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
       initGitRepo(harness.cwd.path);
       git(['remote', 'add', 'origin', remote], harness.cwd.path);
-      const session = harness.runInteractive('init --path .');
+      const session = harness.runInteractive('init .');
       await session.accept('Link this directory to it?');
       await session.decline('Set up your coding agents');
       const result = await session.waitFinish();
@@ -390,7 +390,7 @@ describe('init authentication preflight', () => {
         .withProject(projectKey)
         .start();
       harness.withAuth(server.recordedAuthServerUrl(), TOKEN, ORG);
-      const session = harness.runInteractive(`init --path .${dryRun ? ' --dry-run' : ''}`);
+      const session = harness.runInteractive(`init .${dryRun ? ' --dry-run' : ''}`);
       await session.accept('Link this directory to it?');
       if (!dryRun) await session.decline('Set up your coding agents');
       const result = await session.waitFinish();
@@ -432,7 +432,7 @@ describe('init authentication preflight', () => {
       git(['remote', 'add', 'origin', remote], harness.cwd.path);
       harness.cwd.writeFile('api/.keep', '');
       harness.cwd.writeFile('web/.keep', '');
-      const command = `init --monorepo --root api=existing-key --root web=new-key${dryRun ? ' --dry-run' : ''}`;
+      const command = `init --monorepo api=existing-key web${dryRun ? ' --dry-run' : ''}`;
       let result;
       if (dryRun) result = await harness.run(command);
       else {

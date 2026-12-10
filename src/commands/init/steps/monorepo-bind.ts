@@ -75,7 +75,7 @@ export function noProjectForRoot(
     path,
     kind: 'failed',
     failure,
-    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with --root ${path}=<project key>${bind}.`,
+    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with sonar init ${path}=<project key>${bind}.`,
   };
 }
 
