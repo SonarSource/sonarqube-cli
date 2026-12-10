@@ -1374,6 +1374,35 @@ describe('integrate claude — hook migration scenarios', () => {
     },
     { timeout: 30000 },
   );
+
+  it(
+    'scenario F: a non-list hook event in settings.json stops integration with an error and is not overwritten',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('p').start();
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({ hooks: { PreToolUse: 'x' } }),
+      );
+      harness.withAuth(server.baseUrl(), 'tok');
+      harness.state().withSecretsBinaryInstalled();
+      harness.cwd.writeFile(
+        'sonar-project.properties',
+        [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=my-project'].join('\n'),
+      );
+
+      const result = await harness.run('integrate claude --non-interactive');
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stdout + result.stderr).toContain(
+        'The "PreToolUse" hooks in the agent settings must be a list',
+      );
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
+        hooks?: { PreToolUse?: unknown };
+      };
+      expect(settings.hooks?.PreToolUse).toBe('x');
+    },
+    { timeout: 30000 },
+  );
 });
 
 // ─── Interactive feature selection ────────────────────────────────────────────
