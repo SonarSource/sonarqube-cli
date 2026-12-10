@@ -77,7 +77,7 @@ async function readJson(path: string, defaultValue: unknown): Promise<unknown> {
     return defaultValue;
   }
   const errors: ParseError[] = [];
-  const parsed: unknown = parse(raw, errors, { allowTrailingComma: true });
+  const parsed: unknown = parse(raw, errors, { allowTrailingComma: true, disallowComments: true });
   if (errors.length > 0) {
     throw new CommandFailedError(
       `${path} contains invalid JSON. Please fix or delete it and re-run.`,

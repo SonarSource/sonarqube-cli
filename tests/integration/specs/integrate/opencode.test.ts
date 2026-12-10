@@ -169,6 +169,27 @@ describe('integrate opencode — MCP server configuration', () => {
   );
 
   it(
+    'refuses an existing opencode.json with comments and leaves it untouched',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('proj').start();
+      harness.withAuth(server.baseUrl(), 'tok');
+      harness.cwd.writeFile(
+        'sonar-project.properties',
+        [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=proj'].join('\n'),
+      );
+      const content = '{\n  // user comment\n  "theme": "dark",\n}\n';
+      harness.userHome.writeFile('.config/opencode/opencode.json', content);
+
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain('contains invalid JSON');
+      expect(harness.userHome.file('.config', 'opencode', 'opencode.json').asText()).toBe(content);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
     'leaves an existing opencode.jsonc untouched',
     async () => {
       const server = await harness.newFakeServer().withAuthToken('tok').withProject('proj').start();
