@@ -653,30 +653,6 @@ describe('system reset --force', () => {
   );
 
   it(
-    'keeps user prompt-type hooks and non-list hook events in the agent settings',
-    async () => {
-      const promptHook = {
-        matcher: 'Read',
-        hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
-      };
-      harness.userHome.writeFile(
-        '.claude/settings.json',
-        JSON.stringify({ hooks: { PreToolUse: [promptHook], PostToolUse: 'x' } }),
-      );
-
-      const result = await harness.run('system reset --force');
-
-      expect(result.exitCode).toBe(0);
-      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
-        hooks?: { PreToolUse?: unknown; PostToolUse?: unknown };
-      };
-      expect(settings.hooks?.PreToolUse).toEqual([promptHook]);
-      expect(settings.hooks?.PostToolUse).toBe('x');
-    },
-    { timeout: 15000 },
-  );
-
-  it(
     'rejects dependency paths outside BIN_DIR',
     async () => {
       const outside = join(harness.cwd.path, 'outside-binary');

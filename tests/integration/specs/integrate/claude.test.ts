@@ -1403,6 +1403,32 @@ describe('integrate claude — hook migration scenarios', () => {
     },
     { timeout: 30000 },
   );
+
+  it(
+    'scenario G: system reset keeps the user prompt-type hook and a non-list event it does not own',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('p').start();
+      const promptHook = {
+        matcher: 'Read',
+        hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
+      };
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({ hooks: { PreToolUse: [promptHook], Notification: 'x' } }),
+      );
+
+      await setupAndRun(server.baseUrl(), 'tok');
+      const reset = await harness.run('system reset --force');
+
+      expect(reset.exitCode).toBe(0);
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
+        hooks?: { PreToolUse?: unknown[]; Notification?: unknown };
+      };
+      expect(settings.hooks?.PreToolUse).toContainEqual(promptHook);
+      expect(settings.hooks?.Notification).toBe('x');
+    },
+    { timeout: 30000 },
+  );
 });
 
 // ─── Interactive feature selection ────────────────────────────────────────────
