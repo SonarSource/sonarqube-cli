@@ -104,20 +104,34 @@ function toRoots(targetDir: string, folders: readonly string[]): MonorepoRootOpt
   return folders.map((folder) => ({ path: relativeProjectPath(targetDir, folder) }));
 }
 
-/** The user agreed to link; several selected folders instead start per-folder onboarding. */
+/**
+ * Asked once the user has agreed to link `projectKey`: the one directory to link, or `cancelled`
+ * when the user left the prompts so the caller can step back. The agreed project maps to a single
+ * folder, so ticking several asks again. Without `deps.pickLinkFolder` nothing is asked.
+ */
 export async function chooseLinkFolder(
+  projectKey: string,
   projectRoot: string,
   deps: DetectDeps,
-): Promise<FolderSelection | { cancelled: true }> {
+): Promise<{ projectRoot: string } | { cancelled: true }> {
   if (!deps.pickLinkFolder) {
-    return { kind: 'project', projectRoot };
+    return { projectRoot };
   }
-  try {
-    return await pickFolders(projectRoot, { monorepo: false }, deps);
-  } catch (error) {
-    if (error instanceof FolderSelectionCancelledError) {
-      return { cancelled: true };
+  for (;;) {
+    let selection: FolderSelection;
+    try {
+      selection = await pickFolders(projectRoot, { monorepo: false }, deps);
+    } catch (error) {
+      if (error instanceof FolderSelectionCancelledError) {
+        return { cancelled: true };
+      }
+      throw error;
     }
-    throw error;
+    if (selection.kind === 'project') {
+      return { projectRoot: selection.projectRoot };
+    }
+    deps.console.warn(
+      `Project '${projectKey}' links to one folder. Tick a single folder, or name the folders to set up several projects: sonar init services/api services/web.`,
+    );
   }
 }

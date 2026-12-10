@@ -2250,15 +2250,10 @@ describe('sonar init', () => {
     );
 
     it(
-      'sets up separate projects when several folders are ticked after agreeing to link',
+      'asks again when several folders are ticked, since the agreed project links one folder',
       async () => {
         await signInToCloud((server) =>
-          withImportableRepo(
-            'github',
-            'example/repository',
-          )(server)
-            .withGitRemoteBinding(GITHUB_REMOTE, 'bound_project')
-            .withProject('bound_project'),
+          server.withGitRemoteBinding(GITHUB_REMOTE, 'bound_project').withProject('bound_project'),
         );
         withRemote(GITHUB_REMOTE);
         harness.cwd.writeFile('api/.keep', '');
@@ -2278,15 +2273,18 @@ describe('sonar init', () => {
           session.write('\x7f'.repeat(name.length));
         }
         session.keyEnter();
-        await session.accept('Bind the 2 new projects');
+        await chooseRepositoryRoot(session);
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('Created and bound to the repository (2):');
-        expect(result.stderr).not.toContain('A project links to one folder');
+        expect(result.stdout).toContain("Linked this directory to project 'bound_project'");
+        expect(result.stderr).toContain(
+          "Project 'bound_project' links to one folder. Tick a single folder, or name the folders to set up several projects: sonar init services/api services/web.",
+        );
+        expect(result.stdout).not.toContain('Generated project key');
         const config = harness.cwd.file('.sonar-config.json').asText();
-        expect(config.match(/"projectKey"/g)).toHaveLength(2);
+        expect(config.match(/"projectKey"/g)).toHaveLength(1);
       },
       TIMEOUT,
     );
@@ -3424,10 +3422,6 @@ describe('sonar init', () => {
       return config.projects.map(({ projectKey, path }) => [projectKey, path]);
     }
 
-    function keyFor(folder: string) {
-      return generateProjectProposal(`${harness.cwd.path}/${folder}`, undefined, ORG).projectKey;
-    }
-
     /** Waits for the folder question, answers 'Choose another' and opens the tree. */
     async function openTree(session: ReturnType<typeof harness.runInteractive>) {
       await session.waitText('Choose another');
@@ -3501,39 +3495,6 @@ describe('sonar init', () => {
         expect(result.stdout + result.stderr).not.toContain('Folder selection cancelled');
         expect(result.stdout).not.toContain('Created project');
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'maps every ticked folder after agreeing to link',
-      async () => {
-        const apiKey = keyFor('services/api');
-        const webKey = keyFor('web');
-        await signInToCloud((server) =>
-          server
-            .withProject(generateProjectProposal(harness.cwd.path, undefined, ORG).projectKey)
-            .withProject(apiKey)
-            .withProject(webKey),
-        );
-
-        const session = harness.runInteractive('init');
-        await session.accept('Link this directory to it?');
-        await openTree(session);
-        await tick(session, 'api', 1);
-        await tick(session, 'web', 2);
-        session.keyEnter();
-        // Both keys were generated, so each root asks before it is mapped.
-        await session.accept('Link this directory to it?');
-        await session.accept('Link this directory to it?');
-        await session.decline(INTEGRATE_PROMPT);
-        const result = await session.waitFinish();
-
-        expect(result.exitCode).toBe(0);
-        expect(linkedPaths()).toEqual([
-          [apiKey, 'services/api'],
-          [webKey, 'web'],
-        ]);
       },
       TIMEOUT,
     );

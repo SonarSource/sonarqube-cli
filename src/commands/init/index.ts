@@ -293,7 +293,6 @@ async function run(
     dopSetting: settings.dopSetting,
     telemetry,
     chooseProject: interactive ? projectChooser(ctx, auth) : undefined,
-    onboardFolders: (roots) => runPickedFolders(projectRoot, deps, roots),
   };
   telemetry.begin('detect');
   if (monorepo) {
@@ -311,7 +310,12 @@ async function run(
   if (detected.path === 'choose-folders') {
     const roots = await monorepoRootsToOnboard(projectRoot, [], deps, interactive);
     return {
-      outcome: await runPickedFolders(projectRoot, { ...deps, newProjectChoice: true }, roots),
+      outcome: await runPickedFolders(
+        projectRoot,
+        { ...deps, newProjectChoice: true },
+        telemetry,
+        roots,
+      ),
       auth,
     };
   }
@@ -532,10 +536,9 @@ function fallBack(
 async function runPickedFolders(
   projectRoot: string,
   deps: DetectDeps,
+  telemetry: InitTelemetryRecorder,
   roots: readonly MonorepoRootOption[],
 ): Promise<InitOutcome> {
-  const telemetry = deps.telemetry;
-  if (!telemetry) throw new InvalidOptionError('Onboarding telemetry is not initialized.');
   const fixedDeps = { ...deps, pickLinkFolder: false };
   if (roots.length === 1) {
     const { targetDir } = await resolveProjectTarget(projectRoot);
@@ -545,14 +548,16 @@ async function runPickedFolders(
       if ('roots' in assigned) {
         return runMonorepoRoots(targetDir, fixedDeps, assigned.roots, deps.intent?.kind === 'link');
       }
-      return runDetectedPath(assigned.complete, fixedDeps, telemetry.detected('already_done'));
+      const project = telemetry.detected(initPathIdOf(assigned.complete));
+      return runDetectedPath(assigned.complete, fixedDeps, project);
     }
+    // Unreachable: `newProjectChoice` skips the prompt that offers several projects again.
     if (detected.path === 'choose-folders') {
       throw new InvalidOptionError('Name the folders: sonar init <folder> <folder>...');
     }
     const project = telemetry.detected(initPathIdOf(detected));
     return runDetectedPath(detected, fixedDeps, project);
   }
-  if (roots.length > 1) deps.telemetry?.markMonorepo();
+  if (roots.length > 1) telemetry.markMonorepo();
   return runMonorepoRoots(projectRoot, fixedDeps, roots, deps.intent?.kind === 'link');
 }

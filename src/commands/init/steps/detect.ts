@@ -35,8 +35,8 @@ import { type GitRemoteBinding, ProjectBindingsClient } from '@/core/server/proj
 import type { Console } from '@/core/ui/console.ts';
 
 import { requireAnswer } from '../answer.ts';
-import type { InitOutcome, InitPath, NoProjectPath } from '../init-outcome.ts';
-import type { InitIntent, MonorepoRootOption } from '../options.ts';
+import type { InitPath, NoProjectPath } from '../init-outcome.ts';
+import type { InitIntent } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 import { resolveBindingOrganization } from './binding-organization.ts';
@@ -62,7 +62,6 @@ export interface DetectDeps {
   pickLinkFolder?: boolean;
   /** The user already chose project creation before selecting a folder. */
   newProjectChoice?: boolean;
-  onboardFolders?: (roots: readonly MonorepoRootOption[]) => Promise<InitOutcome>;
   telemetry?: InitTelemetryRecorder;
 }
 
@@ -286,7 +285,7 @@ async function chooseNewProjectPath(
   remoteUnbound: boolean,
   deps: DetectDeps,
 ): Promise<InitPath> {
-  const { auth, console, interactive, intent, telemetry } = deps;
+  const { interactive, intent, telemetry } = deps;
   const noProject: NoProjectPath = { path: 'no-project', projectRoot, remote, remoteUnbound };
   // The import needs the repository slug, so a remote without one is never offered for binding.
   const repositorySlug = remoteRepositorySlug(remote);
@@ -310,31 +309,54 @@ async function chooseNewProjectPath(
     return { path: 'link-existing', projectRoot, remote, projectKey: existingKey, remoteUnbound };
   }
 
-  const project = telemetry?.detected('bound_new');
-  project?.begin('project_bind');
-  const organization =
-    auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
-  if (auth.connectionType === 'cloud' && !organization) {
-    project?.record('project_bind', 'skipped');
-    return noProject;
-  }
-  if (bindWithoutPrompt) {
-    project?.record('project_bind', 'success');
-    return { path: 'bound-new', projectRoot, remote, repositorySlug, organization };
-  }
-  const choice = requireAnswer(
-    await console.selectPrompt('Bind this repository to a new SonarQube project?', [
-      { value: 'bind', label: 'Create a project bound to this repository' },
-      { value: 'link', label: 'Do not create a bound project' },
-      { value: 'several', label: 'Set up several projects in this repo' },
-    ]),
-  );
+  const { organization, choice } = await decideBinding(deps, bindWithoutPrompt === true);
+  // Choosing several projects leaves the project to the folders, which each record their own.
   if (choice === 'several') {
     return { path: 'choose-folders', projectRoot };
+  }
+  const project = telemetry?.detected('bound_new');
+  if (choice === 'skipped') {
+    project?.record('project_bind', 'skipped');
+    return noProject;
   }
   const bind = choice === 'bind';
   project?.record('project_bind', bind ? 'success' : 'declined');
   return bind
     ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }
     : noProject;
+}
+
+type BindChoice = 'bind' | 'link' | 'several';
+
+/** Resolves the organization, then asks unless binding needs no prompt; `skipped` when it cannot bind. */
+async function decideBinding(
+  deps: DetectDeps,
+  bindWithoutPrompt: boolean,
+): Promise<{
+  organization: Awaited<ReturnType<typeof resolveBindingOrganization>>;
+  choice: BindChoice | 'skipped';
+}> {
+  const { auth, console, telemetry } = deps;
+  try {
+    const organization =
+      auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
+    if (auth.connectionType === 'cloud' && !organization) {
+      return { organization, choice: 'skipped' };
+    }
+    return { organization, choice: bindWithoutPrompt ? 'bind' : await askBindChoice(console) };
+  } catch (error) {
+    // A failure before the decision is the binding's, so the bound project is recorded for it.
+    telemetry?.detected('bound_new').begin('project_bind');
+    throw error;
+  }
+}
+
+async function askBindChoice(console: Console): Promise<BindChoice> {
+  return requireAnswer(
+    await console.selectPrompt<BindChoice>('Bind this repository to a new SonarQube project?', [
+      { value: 'bind', label: 'Create a project bound to this repository' },
+      { value: 'link', label: 'Do not create a bound project' },
+      { value: 'several', label: 'Set up several projects in this repo' },
+    ]),
+  );
 }
