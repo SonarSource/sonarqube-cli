@@ -80,6 +80,6 @@ if (config.delegate) {
 const response =
   config.sequence?.[invocationIndex] ?? config.responses?.[args[0] ?? ''] ?? config.fallback ?? {};
 if (response.delayMs) await Bun.sleep(response.delayMs);
-if (response.stdout) process.stdout.write(response.stdout);
+if (response.stdout) await new Promise((done) => process.stdout.write(response.stdout!, done));
 if (response.stderr) process.stderr.write(response.stderr);
 process.exit(response.exitCode ?? 0);
