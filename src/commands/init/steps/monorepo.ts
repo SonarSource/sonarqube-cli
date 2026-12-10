@@ -238,7 +238,7 @@ function onboardSelectedRoot(
 ): Promise<MonorepoRootResult> {
   switch (status.kind) {
     case 'existing':
-      // A key the user named is consent to map it; one the CLI guessed is asked about, as for a single project.
+      // Explicit keys and link/bind intents need no confirmation; otherwise offer the generated key.
       if (!root.generated || linkOnly || deps.intent?.kind === 'bind') {
         return mapExistingRoot(root, deps);
       }
