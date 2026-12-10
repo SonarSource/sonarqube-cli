@@ -273,7 +273,6 @@ describe('init folder arguments', () => {
       });
       await session.waitText('Set up several projects in this repo');
       session.keyDown();
-      session.keyDown();
       session.keyEnter();
       await session.waitText('Choose the project folders');
       expect(session.output()).not.toContain('1 selected');
@@ -318,7 +317,6 @@ describe('init folder arguments', () => {
     git(['remote', 'add', 'origin', 'https://github.com/example/repository.git'], harness.cwd.path);
     const session = harness.runInteractive('init');
     await session.waitText('Set up several projects in this repo');
-    session.keyDown();
     session.keyDown();
     session.keyEnter();
     await session.waitText('Choose the project folders');

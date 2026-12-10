@@ -326,7 +326,7 @@ async function chooseNewProjectPath(
     : noProject;
 }
 
-type BindChoice = 'bind' | 'link' | 'several';
+type BindChoice = 'bind' | 'decline' | 'several';
 
 /** Resolves the organization, then asks unless binding needs no prompt; `skipped` when it cannot bind. */
 async function decideBinding(
@@ -353,10 +353,10 @@ async function decideBinding(
 
 async function askBindChoice(console: Console): Promise<BindChoice> {
   return requireAnswer(
-    await console.selectPrompt<BindChoice>('Bind this repository to a new SonarQube project?', [
-      { value: 'bind', label: 'Create a project bound to this repository' },
-      { value: 'link', label: 'Do not create a bound project' },
+    await console.selectPrompt<BindChoice>('How do you want to set up this repo?', [
+      { value: 'bind', label: 'Create a SonarQube project bound to this repo (default)' },
       { value: 'several', label: 'Set up several projects in this repo' },
+      { value: 'decline', label: "Don't create a project" },
     ]),
   );
 }

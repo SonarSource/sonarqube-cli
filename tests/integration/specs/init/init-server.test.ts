@@ -172,7 +172,7 @@ describe('sonar init: Server binding', () => {
     async () => {
       const server = await start((s) => s.withDopSettingsError(403));
       const session = harness.runInteractive('init', { extraEnv: ENV });
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       session.keyEnter();
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(1);
@@ -238,7 +238,7 @@ describe('sonar init: Server binding', () => {
     async () => {
       const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
       const session = harness.runInteractive('init', { extraEnv: ENV });
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       session.keyEnter();
       await session.waitText('Which DevOps platform');
       session.keyDown();
@@ -275,7 +275,7 @@ describe('sonar init: Server binding', () => {
       async () => {
         const server = await start(configure);
         const session = harness.runInteractive('init', { extraEnv: ENV });
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline('Set up your coding agents');
         const result = await session.waitFinish();
@@ -394,7 +394,7 @@ describe('sonar init: Server binding', () => {
           extraEnv: ENV,
         });
         if (!explicit) {
-          await session.waitText('Bind this repository');
+          await session.waitText('How do you want to set up this repo');
           session.keyEnter();
         }
         await session.decline('Connect your DevOps platform personal access token');
@@ -506,7 +506,6 @@ describe('sonar init: Server binding', () => {
         const server = await start();
         const session = harness.runInteractive('init', { extraEnv: ENV });
         await session.waitText('Set up several projects in this repo');
-        session.keyDown();
         session.keyDown();
         session.keyEnter();
         await session.waitText('Choose the project folders');

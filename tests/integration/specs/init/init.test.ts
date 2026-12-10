@@ -1209,7 +1209,7 @@ describe('sonar init', () => {
           expect(result.stdout + result.stderr).toContain(
             `Bind project '${projectKey}' to the repository in its administration settings`,
           );
-          expect(result.stdout).not.toContain('Bind this repository');
+          expect(result.stdout).not.toContain('How do you want to set up this repo');
           expect(provisioned(server)).toHaveLength(0);
           expect(harness.cwd.file('.sonar-config.json').asText()).toContain(projectKey);
         },
@@ -1435,7 +1435,7 @@ describe('sonar init', () => {
         withRemote('git@gitlab.com:group/subgroup/repository.git');
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.accept('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
@@ -1601,7 +1601,7 @@ describe('sonar init', () => {
         withRemote(remote);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.accept('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
@@ -1919,7 +1919,7 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -1952,7 +1952,7 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -1973,7 +1973,7 @@ describe('sonar init', () => {
         withRemote('git@ssh.dev.azure.com:v3/example/project/repository');
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -1991,7 +1991,7 @@ describe('sonar init', () => {
         withRemote('https://example.visualstudio.com/project/_git/repository');
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -2009,7 +2009,7 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -2032,14 +2032,14 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toContain(NO_PROJECT);
-        expect(result.stdout).toContain('Bind this repository');
+        expect(result.stdout).toContain('How do you want to set up this repo');
         expect(result.stdout + result.stderr).toContain(
           'No DevOps platform integration is configured',
         );
@@ -2061,7 +2061,7 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.accept('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
@@ -2088,7 +2088,7 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         const result = await session.waitFinish();
 
@@ -2111,7 +2111,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toContain(NO_PROJECT);
-        expect(result.stdout).not.toContain('Bind this repository');
+        expect(result.stdout).not.toContain('How do you want to set up this repo');
       },
       TIMEOUT,
     );
@@ -2124,7 +2124,7 @@ describe('sonar init', () => {
         writeSonarConfig('https://sq.example.com');
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -2147,7 +2147,7 @@ describe('sonar init', () => {
         harness.cwd.writeFile('.sonar-config.json', '{ not json');
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         const result = await session.waitFinish();
 
@@ -2167,7 +2167,7 @@ describe('sonar init', () => {
         withRemote(AZURE_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -2187,7 +2187,7 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
         session.keyEnter();
         await session.decline('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
@@ -2208,7 +2208,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
+        session.keyDown();
         session.keyDown();
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
@@ -3532,7 +3533,6 @@ describe('sonar init', () => {
         const session = harness.runInteractive('init');
         await session.waitText('Set up several projects in this repo');
         session.keyDown();
-        session.keyDown();
         session.keyEnter();
         await session.waitText('Choose the project folders');
         session.keyCtrlC();
@@ -3555,7 +3555,6 @@ describe('sonar init', () => {
 
         const session = harness.runInteractive('init');
         await session.waitText('Set up several projects in this repo');
-        session.keyDown();
         session.keyDown();
         session.keyEnter();
         await session.waitText('Choose the project folders');
@@ -3646,7 +3645,8 @@ describe('sonar init', () => {
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
 
         const session = harness.runInteractive('init');
-        await session.waitText('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
+        session.keyDown();
         session.keyDown();
         session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);

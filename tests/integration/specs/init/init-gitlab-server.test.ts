@@ -150,7 +150,7 @@ describe('sonar init: GitLab.com on Server', () => {
       );
 
       const session = harness.runInteractive('init', { extraEnv: INTERACTIVE_ENV });
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       session.keyEnter();
       await session.accept('Connect your DevOps platform personal access token');
       await session.decline('Set up your coding agents');
@@ -207,7 +207,7 @@ describe('sonar init: GitLab.com on Server', () => {
       );
 
       const session = harness.runInteractive('init', { extraEnv: INTERACTIVE_ENV });
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       session.keyEnter();
       await session.decline('Connect your DevOps platform personal access token');
       await session.decline('Set up your coding agents');

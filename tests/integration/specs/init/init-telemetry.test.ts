@@ -193,7 +193,7 @@ describe('sonar init telemetry', () => {
       withRemote(remote);
 
       const session = harness.runInteractive('init');
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       session.keyEnter();
       await session.decline(INTEGRATE_PROMPT);
       const result = await session.waitFinish();
@@ -224,7 +224,8 @@ describe('sonar init telemetry', () => {
       withRemote(GITHUB_REMOTE);
 
       const session = harness.runInteractive('init');
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
+      session.keyDown();
       session.keyDown();
       session.keyEnter();
       await session.decline(INTEGRATE_PROMPT);
@@ -555,7 +556,7 @@ describe('sonar init telemetry', () => {
       );
       withRemote(GITHUB_REMOTE);
       const session = harness.runInteractive('init');
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       session.keyEnter();
       await session.decline('Authorize it in the browser');
       await session.decline(INTEGRATE_PROMPT);
