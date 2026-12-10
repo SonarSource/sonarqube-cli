@@ -348,34 +348,40 @@ describe('init folder arguments', () => {
     });
     expect(result.stdout + result.stderr).not.toContain('A project links to one folder');
   });
-  it.each(['0', '1'])(
-    'reuses recorded folders with --link --non-interactive (TTY=%s)',
-    async (tty) => {
-      harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: tty });
-      const server = await harness
-        .newFakeServer()
-        .asSonarCloud()
-        .withAuthToken('folder-test-token')
-        .withOrganizations([{ key: 'my-org', name: 'My org' }])
-        .withProject('api-key')
-        .withProject('web-key')
-        .start();
-      harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
-      const projects = ['api', 'web'].map((path) => ({
-        path,
-        projectKey: `${path}-key`,
-        serverUrl: server.recordedAuthServerUrl(),
-        organization: 'my-org',
-      }));
-      harness.cwd.writeFile('.sonar-config.json', JSON.stringify({ projects }));
-      const before = harness.cwd.file('.sonar-config.json').asText();
-      const result = await harness.run('init api web --link --non-interactive');
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('Already configured (2):');
-      expect(result.stdout + result.stderr).not.toContain('Choose a project');
-      expect(result.stdout + result.stderr).not.toContain('Link it to another project');
-      expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
-      expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
-    },
-  );
+  it.each([
+    ['0', 'api web'],
+    ['1', 'api web'],
+    ['0', ''],
+    ['1', ''],
+  ])('reuses recorded folders with %s TTY and "%s" folder arguments', async (tty, folders) => {
+    harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: tty });
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([{ key: 'my-org', name: 'My org' }])
+      .withProject('api-key')
+      .withProject('web-key')
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    const projects = ['api', 'web'].map((path) => ({
+      path,
+      projectKey: `${path}-key`,
+      serverUrl: server.recordedAuthServerUrl(),
+      organization: 'my-org',
+    }));
+    harness.cwd.writeFile('.sonar-config.json', JSON.stringify({ projects }));
+    harness.cwd.writeFile('pnpm-workspace.yaml', 'packages: [api, web]');
+    const before = harness.cwd.file('.sonar-config.json').asText();
+    const result = await harness.run(`init ${folders} --link --non-interactive`);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(
+      folders ? 'Already configured (2):' : 'Nothing left to set up.',
+    );
+    expect(result.stdout + result.stderr).not.toContain('Choose a project');
+    expect(result.stdout + result.stderr).not.toContain('Link it to another project');
+    expect(result.stdout + result.stderr).not.toContain('This repo may have several projects');
+    expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
+    expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
+  });
 });

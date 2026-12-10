@@ -199,7 +199,8 @@ async function onboard(
     }
   }
   renderInitOutcome(outcome, auth, console, dryRun);
-  if (!interactive && !options.folders?.length && outcome.kind !== 'monorepo') {
+  const severalMapped = outcome.kind === 'complete' && outcome.projectKeys.length > 1;
+  if (!interactive && !options.folders?.length && outcome.kind !== 'monorepo' && !severalMapped) {
     showWorkspaceHint(projectRoot, console);
   }
   if (auth) {

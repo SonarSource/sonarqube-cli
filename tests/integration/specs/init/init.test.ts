@@ -3131,15 +3131,10 @@ describe('sonar init', () => {
           async () => {
             makeBindableRepository('web', 'docs');
             const server = await startServer((s) =>
-              bindable(s)
-                .withMonorepoProvisionRefusal(
-                  generatedKey('docs', GITHUB_REMOTE),
-                  'Monorepo binding is not supported',
-                )
-                .withMonorepoProvisionRefusal(
-                  generatedKey('docs', GITHUB_REMOTE),
-                  'key is reserved',
-                ),
+              bindable(s).withMonorepoProvisionRefusal(
+                generatedKey('docs', GITHUB_REMOTE),
+                'key is reserved',
+              ),
             );
 
             const session = harness.runInteractive('init web docs');
