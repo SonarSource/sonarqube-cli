@@ -389,13 +389,21 @@ describe('ProjectBindingsClient', () => {
       });
     });
 
-    it('is unknown on SonarQube Server when a binding has no project key', async () => {
+    it('ignores a SonarQube Server binding without a project key when others are usable', async () => {
       fetchSpy = mockFetch({
         projectBindings: [
           { projectId: 'proj:1', projectKey: 'project-a' },
           { projectId: 'proj:2' },
         ],
       });
+      expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
+        kind: 'in-org',
+        projectKey: 'project-a',
+      });
+    });
+
+    it('is unknown on SonarQube Server when no binding has a project key', async () => {
+      fetchSpy = mockFetch({ projectBindings: [{ projectId: 'proj:1' }, { projectId: 'proj:2' }] });
       expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
         kind: 'unknown',
       });

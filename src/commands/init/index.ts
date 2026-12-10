@@ -52,7 +52,7 @@ import { runBoundNew } from './steps/bind.ts';
 import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath, resolveProjectRoot } from './steps/detect.ts';
-import { pickFolders } from './steps/folder-selection.ts';
+import { pickMonorepoRoots } from './steps/folder-selection.ts';
 import { offerIntegrate } from './steps/integrate.ts';
 import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
@@ -370,8 +370,7 @@ async function monorepoRootsToOnboard(
     return named;
   }
   try {
-    const selection = await pickFolders(projectRoot, { monorepo: true }, deps);
-    return selection.kind === 'monorepo' ? selection.roots : named;
+    return await pickMonorepoRoots(projectRoot, {}, deps);
   } catch (error) {
     throw error instanceof FolderSelectionCancelledError ? new OnboardingCancelledError() : error;
   }

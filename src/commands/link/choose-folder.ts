@@ -101,6 +101,15 @@ export async function chooseProjectFolders(
   if (!(await wantsTree(options, console))) {
     return undefined;
   }
+  return pickProjectFolders(root, options, picker);
+}
+
+/** The tree itself, opened without asking first: always at least what the user ticked, never "root alone". */
+export async function pickProjectFolders(
+  root: string,
+  options: Omit<ChooseFoldersOptions, 'monorepo'>,
+  picker: FolderPicker,
+): Promise<string[]> {
   const { inGitRepository, items, suggestProject, expandFolder } = options;
   const linked = items.filter((item) => resolveContainedPath(root, item.entry.path) !== null);
   const folders = await picker.pick(root, {

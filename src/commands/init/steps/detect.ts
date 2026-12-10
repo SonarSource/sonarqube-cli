@@ -201,10 +201,7 @@ function pathForBinding(
     case 'other-org':
       throw otherOrganizationError(deps.auth, recordedOtherOrganization(onPath, deps.auth));
     case 'unknown':
-      deps.console.info(
-        'Could not check whether this repository is already bound; continuing without that check.',
-        'stderr',
-      );
+      noteBindingCheckSkipped(deps);
       break;
     case 'unbound':
       break;
@@ -223,6 +220,9 @@ async function completeOrMissing(
   deps: DetectDeps,
 ): Promise<InitPath> {
   const binding = await lookupRemoteBinding(deps, remote);
+  if (binding.kind === 'unknown') {
+    noteBindingCheckSkipped(deps);
+  }
   if (binding.kind !== 'several') {
     return complete;
   }
@@ -242,6 +242,14 @@ async function completeOrMissing(
     linked: mapped,
     complete: { ...complete, unassignedKeys },
   };
+}
+
+/** A failed lookup must not read as "nothing is bound": say the check did not happen. */
+function noteBindingCheckSkipped({ console }: Pick<DetectDeps, 'console'>): void {
+  console.info(
+    'Could not check whether this repository is already bound; continuing without that check.',
+    'stderr',
+  );
 }
 
 function lookupRemoteBinding(

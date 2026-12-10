@@ -37,7 +37,7 @@ import type { InitPath } from '../init-outcome.ts';
 import { generateProjectProposal, keySegment } from '../key-proposal.ts';
 import type { MonorepoRootOption } from '../options.ts';
 import type { DetectDeps } from './detect.ts';
-import { pickFolders } from './folder-selection.ts';
+import { pickMonorepoRoots } from './folder-selection.ts';
 import { canBindNewRoots } from './monorepo-bind.ts';
 
 type BoundSeveralPath = Extract<InitPath, { path: 'bound-several' }>;
@@ -204,8 +204,7 @@ async function pickBoundFolders(
   deps: DetectDeps,
 ): Promise<MonorepoRootOption[]> {
   try {
-    const selection = await pickFolders(projectRoot, { monorepo: true, ...options }, deps);
-    return selection.kind === 'monorepo' ? selection.roots : [{ path: '.' }];
+    return await pickMonorepoRoots(projectRoot, options, deps);
   } catch (error) {
     throw error instanceof FolderSelectionCancelledError ? new OnboardingCancelledError() : error;
   }

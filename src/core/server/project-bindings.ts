@@ -308,8 +308,14 @@ function classifyBoundKeys(keys: string[] | undefined, none: GitRemoteBinding): 
     : { kind: 'several', projectKeys: keys };
 }
 
-/** The values without duplicates, in the server's order; undefined when any is missing, as a malformed answer. */
+/**
+ * The values without duplicates, in the server's order. Missing values are dropped; undefined when
+ * none of them is usable, as a malformed answer, so it never reads as an empty binding.
+ */
 function uniqueValues(values: Array<string | undefined>): string[] | undefined {
   const present = values.filter((value): value is string => Boolean(value));
-  return present.length === values.length ? [...new Set(present)] : undefined;
+  if (present.length !== values.length) {
+    logger.debug(`Ignored ${values.length - present.length} binding entries without a value`);
+  }
+  return values.length > 0 && present.length === 0 ? undefined : [...new Set(present)];
 }
