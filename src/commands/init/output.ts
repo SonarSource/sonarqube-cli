@@ -18,8 +18,12 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
+import { findGitRoot } from '@/core/host/git/discover.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import type { DryRunAction, InitOutcome, MonorepoRootResult } from './init-outcome.ts';
@@ -33,10 +37,10 @@ import { dashboardUrlOn, projectDashboardUrl } from './steps/mapping.ts';
 
 const NO_MONOREPO_ROOTS = [
   'No project root is mapped in .sonar-config.json, so nothing was changed.',
-  "Name the folders with 'sonar init <folder>[=<project key>] ...'.",
+  'Name the folders: sonar init <folder> <folder>..., optionally with <folder>=<project key>.',
 ];
 const MONOREPO_RESUME =
-  "To resume, run 'sonar init' again with the same folder arguments: folders that are already configured are left as they are.";
+  "To resume, run 'sonar init' again with the same folders: folders that are already set up are left as they are.";
 
 /** In display order; a root belongs to the section of its outcome, so a line does not repeat it. */
 const MONOREPO_SECTIONS: { title: string; kinds: MonorepoRootResult['kind'][] }[] = [
@@ -217,5 +221,41 @@ export function renderProjectDashboards(
   for (const key of keys) {
     const label = keys.length === 1 ? 'Project dashboard' : `Project dashboard (${key})`;
     console.print(`${label}: ${projectDashboardUrl(auth, key)}`);
+  }
+}
+
+export function showWorkspaceHint(projectRoot: string, console: Console): void {
+  const { gitRoot, isGit } = findGitRoot(projectRoot);
+  const root = isGit ? gitRoot : projectRoot;
+  const markers = [
+    'pnpm-workspace.yaml',
+    'lerna.json',
+    'nx.json',
+    'turbo.json',
+    'rush.json',
+    'go.work',
+  ];
+  const workspace = markers.some((name) => existsSync(join(root, name))) || hasWorkspaceField(root);
+  if (workspace) {
+    console.info(
+      'This repo may have several projects. Name the folders: sonar init services/api services/web.',
+    );
+  }
+}
+
+function hasWorkspaceField(root: string): boolean {
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    if (manifest !== null && typeof manifest === 'object' && Object.hasOwn(manifest, 'workspaces'))
+      return true;
+  } catch {
+    // An unreadable manifest cannot establish a workspace hint.
+  }
+  try {
+    return readFileSync(join(root, 'Cargo.toml'), 'utf8')
+      .split('\n')
+      .some((line) => line.split('#', 1)[0].trim() === '[workspace]');
+  } catch {
+    return false;
   }
 }

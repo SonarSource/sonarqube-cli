@@ -20,8 +20,11 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { generateProjectProposal } from '@/commands/init/key-proposal.ts';
+
+import { readInitExecutedEvents } from '../../../_common/telemetry-helpers.ts';
 import { TestHarness } from '../../harness';
-import { initGitRepo } from '../hook/git-test-helpers.ts';
+import { git, initGitRepo } from '../hook/git-test-helpers.ts';
 
 describe('init folder arguments', () => {
   let harness: TestHarness;
@@ -40,8 +43,9 @@ describe('init folder arguments', () => {
     expect(result.stdout).toContain('init [folder...] [options]');
     expect(result.stdout).not.toContain('--path');
     expect(result.stdout).not.toContain('--root');
+    expect(result.stdout).not.toContain('--monorepo');
   });
-  it.each(['--path api', '--root api', '--path', '--root'])(
+  it.each(['--path api', '--root api', '--path', '--root', '--monorepo'])(
     'rejects removed %s before sign-in with a remediation hint',
     async (option) => {
       const result = await harness.run(`init ${option} --non-interactive`);
@@ -122,8 +126,8 @@ describe('init folder arguments', () => {
       expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
     },
   );
-  it.each(['', '--monorepo'])('rejects --bind with an explicit folder key %s', async (mode) => {
-    const result = await harness.run(`init api=api-key ${mode} --bind --non-interactive`);
+  it('rejects --bind with an explicit folder key', async () => {
+    const result = await harness.run('init api=api-key --bind --non-interactive');
     expect(result.exitCode).toBe(2);
     expect(result.stderr).toContain('--link, --bind cannot be combined');
     expect(result.stderr).toContain('drop --bind');
@@ -177,4 +181,201 @@ describe('init folder arguments', () => {
       projectKey: 'api-key',
     });
   });
+  it.each([
+    ['pnpm-workspace.yaml', 'packages: [api, web]'],
+    ['lerna.json', '{}'],
+    ['nx.json', '{}'],
+    ['turbo.json', '{}'],
+    ['rush.json', '{}'],
+    ['go.work', 'go 1.24'],
+    ['package.json', '{"workspaces": ["api", "web"]}'],
+    ['Cargo.toml', '[workspace]\nmembers = ["api", "web"]'],
+    ['none', ''],
+    ['pom.xml', '<modules><module>api</module></modules>'],
+    ['settings.gradle', "include 'api', 'web'"],
+    ['package.json', '{}'],
+    ['Cargo.toml', '[package]\nname = "example"'],
+  ])(
+    'keeps one noninteractive project and only hints for workspace marker %s %s',
+    async (name, content) => {
+      const server = await harness
+        .newFakeServer()
+        .asSonarCloud()
+        .withAuthToken('folder-test-token')
+        .withOrganizations([
+          { key: 'my-org', name: 'My org', alm: { key: 'github' }, actions: { admin: true } },
+        ])
+        .withDopRepositories('my-org', [
+          { id: 'repo-1', name: 'repository', slug: 'example/repository' },
+        ])
+        .start();
+      harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+      git(
+        ['remote', 'add', 'origin', 'https://github.com/example/repository.git'],
+        harness.cwd.path,
+      );
+      if (name !== 'none') harness.cwd.writeFile(name, content);
+      const result = await harness.run('init --non-interactive');
+      expect(result.exitCode).toBe(0);
+      const config = harness.cwd.file('.sonar-config.json').asJson() as {
+        project?: { path: string };
+        projects?: unknown[];
+      };
+      expect(config.project?.path).toBe('.');
+      expect(config.projects).toBeUndefined();
+      const output = result.stdout + result.stderr;
+      expect(output).not.toContain('Choose the project folders');
+      const expected =
+        [
+          'pnpm-workspace.yaml',
+          'lerna.json',
+          'nx.json',
+          'turbo.json',
+          'rush.json',
+          'go.work',
+        ].includes(name) ||
+        content.includes('workspaces') ||
+        content.includes('[workspace]');
+      expect(
+        output.includes(
+          'This repo may have several projects. Name the folders: sonar init services/api services/web.',
+        ),
+      ).toBe(expected);
+    },
+  );
+  it.each([
+    [1, false],
+    [2, false],
+    [1, true],
+  ] as const)(
+    'sets up %s selected folders from the Cloud project prompt (nested=%s)',
+    async (count, nested) => {
+      harness.state().withTelemetryEnabled();
+      const server = await harness
+        .newFakeServer()
+        .asSonarCloud()
+        .withAuthToken('folder-test-token')
+        .withOrganizations([
+          { key: 'my-org', name: 'My org', alm: { key: 'github' }, actions: { admin: true } },
+        ])
+        .withDopRepositories('my-org', [
+          { id: 'repo-1', name: 'repository', slug: 'example/repository' },
+        ])
+        .start();
+      harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+      git(
+        ['remote', 'add', 'origin', 'https://github.com/example/repository.git'],
+        harness.cwd.path,
+      );
+      const session = harness.runInteractive('init', {
+        cwd: nested ? `${harness.cwd.path}/api` : harness.cwd.path,
+      });
+      await session.waitText('Set up several projects in this repo');
+      session.keyDown();
+      session.keyDown();
+      session.keyEnter();
+      await session.waitText('Choose the project folders');
+      expect(session.output()).not.toContain('1 selected');
+      for (const [index, name] of ['api', 'web'].slice(0, count).entries()) {
+        session.write(name);
+        await session.waitText('1 match');
+        session.keyTab();
+        await session.waitText(`${index + 1} selected`);
+        session.write('\x7f'.repeat(name.length));
+      }
+      session.keyEnter();
+      if (count > 1) await session.accept('Bind the 2 new projects');
+      await session.decline('Set up your coding agents');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      const config = harness.cwd.file('.sonar-config.json').asJson() as {
+        project?: { path: string };
+        projects?: { path: string }[];
+      };
+      expect(
+        count === 1 ? [config.project?.path] : config.projects?.map(({ path }) => path),
+      ).toEqual(['api', 'web'].slice(0, count));
+      expect(
+        readInitExecutedEvents(harness.sonarUserHome.path).at(-1)?.event_payload.is_monorepo,
+      ).toBe(count > 1);
+    },
+  );
+
+  it('onboards each folder when several folders are ticked after agreeing to link', async () => {
+    harness.state().withTelemetryEnabled();
+    const keyFor = (name: string) =>
+      generateProjectProposal(`${harness.cwd.path}/${name}`, undefined, 'my-org').projectKey;
+    const rootKey = generateProjectProposal(harness.cwd.path, undefined, 'my-org').projectKey;
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([{ key: 'my-org', name: 'My org' }])
+      .withProject(rootKey)
+      .withProject(keyFor('api'))
+      .withProject(keyFor('web'))
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    const session = harness.runInteractive('init');
+    await session.accept('Link this directory to it?');
+    await session.waitText('Choose another');
+    session.keyDown();
+    session.keyEnter();
+    await session.waitText('Choose the project folders');
+    for (const [index, name] of ['api', 'web'].entries()) {
+      session.write(name);
+      await session.waitText('1 match');
+      session.keyTab();
+      await session.waitText(`${index + 1} selected`);
+      session.write('\x7f'.repeat(name.length));
+    }
+    session.keyEnter();
+    await session.accept('Link this directory to it?');
+    await session.accept('Link this directory to it?');
+    await session.decline('Set up your coding agents');
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+    const config = harness.cwd.file('.sonar-config.json').asJson() as {
+      projects: { path: string; projectKey: string }[];
+    };
+    expect(config.projects).toMatchObject([
+      { path: 'api', projectKey: keyFor('api') },
+      { path: 'web', projectKey: keyFor('web') },
+    ]);
+    expect(readInitExecutedEvents(harness.sonarUserHome.path).at(-1)?.event_payload).toMatchObject({
+      is_monorepo: true,
+      project_count: 2,
+    });
+    expect(result.stdout + result.stderr).not.toContain('A project links to one folder');
+  });
+  it.each(['0', '1'])(
+    'reuses recorded folders with --link --non-interactive (TTY=%s)',
+    async (tty) => {
+      harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: tty });
+      const server = await harness
+        .newFakeServer()
+        .asSonarCloud()
+        .withAuthToken('folder-test-token')
+        .withOrganizations([{ key: 'my-org', name: 'My org' }])
+        .withProject('api-key')
+        .withProject('web-key')
+        .start();
+      harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+      const projects = ['api', 'web'].map((path) => ({
+        path,
+        projectKey: `${path}-key`,
+        serverUrl: server.recordedAuthServerUrl(),
+        organization: 'my-org',
+      }));
+      harness.cwd.writeFile('.sonar-config.json', JSON.stringify({ projects }));
+      const before = harness.cwd.file('.sonar-config.json').asText();
+      const result = await harness.run('init api web --link --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Already configured (2):');
+      expect(result.stdout + result.stderr).not.toContain('Choose a project');
+      expect(result.stdout + result.stderr).not.toContain('Link it to another project');
+      expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
+      expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
+    },
+  );
 });

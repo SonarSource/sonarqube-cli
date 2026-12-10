@@ -49,7 +49,7 @@ describe('init authentication preflight', () => {
   });
 
   for (const source of ['saved', 'environment']) {
-    it.each(['init --non-interactive', 'init --monorepo'])(
+    it.each(['init --non-interactive', 'init'])(
       `rejects invalid ${source} Cloud credentials before %s proceeds`,
       async (command) => {
         const server = await harness.newFakeServer().asSonarCloud().withAuthToken(TOKEN).start();
@@ -157,8 +157,8 @@ describe('init authentication preflight', () => {
   it.each([
     'init --bind --non-interactive',
     'init --bind --dry-run --non-interactive',
-    'init --monorepo --bind --non-interactive web',
-    'init --monorepo --bind --dry-run --non-interactive web',
+    'init --bind --non-interactive web',
+    'init --bind --dry-run --non-interactive web',
   ])(
     'fails early when explicitly requested Cloud binding is denied: %s',
     async (command) => {
@@ -228,7 +228,8 @@ describe('init authentication preflight', () => {
       expect(server.getRecordedRequests().some((r) => r.path === '/api/organizations/search')).toBe(
         true,
       );
-      session.write('n');
+      session.keyDown();
+      session.keyEnter();
       await session.decline('Set up your coding agents');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
@@ -288,7 +289,7 @@ describe('init authentication preflight', () => {
     TIMEOUT,
   );
   for (const source of ['saved', 'environment']) {
-    it.each(['init --non-interactive', 'init --monorepo'])(
+    it.each(['init --non-interactive', 'init'])(
       `rejects invalid ${source} Server credentials before %s proceeds`,
       async (command) => {
         const server = await harness.newFakeServer().withAuthToken(TOKEN).start();
@@ -432,7 +433,7 @@ describe('init authentication preflight', () => {
       git(['remote', 'add', 'origin', remote], harness.cwd.path);
       harness.cwd.writeFile('api/.keep', '');
       harness.cwd.writeFile('web/.keep', '');
-      const command = `init --monorepo api=existing-key web${dryRun ? ' --dry-run' : ''}`;
+      const command = `init api=existing-key web${dryRun ? ' --dry-run' : ''}`;
       let result;
       if (dryRun) result = await harness.run(command);
       else {

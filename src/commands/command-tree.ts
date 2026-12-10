@@ -992,17 +992,14 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       '--non-interactive',
       'Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible',
     )
-    .option(
-      '--monorepo',
-      'Onboard several project roots: choose the folders in a tree, or name them as arguments. Roots already in .sonar-config.json are reported as configured',
-    )
+    .addOption(new SonarOption('--monorepo').hideHelp())
     .option(
       '--link [key]',
-      'Link a directory to an existing project: the one found for the repository, or the one named by key. Put a bare --link after folder arguments: sonar init services/api --link. With --monorepo, never creates projects (name each folder with <folder>=<key>)',
+      'Link a directory to an existing project: the one found for the repository, or the one named by key. Put a bare --link after folder arguments: sonar init services/api --link. With several folders, never creates projects (name each folder with <folder>=<key>)',
     )
     .option(
       '--bind',
-      'Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo, a root whose project already exists is offered for linking, and fails when declined or without a terminal',
+      'Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With several folders, a root whose project already exists is offered for linking, and fails when declined or without a terminal',
     )
     .option(
       '--dop-setting <key>',

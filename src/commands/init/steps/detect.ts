@@ -35,8 +35,8 @@ import { type GitRemoteBinding, ProjectBindingsClient } from '@/core/server/proj
 import type { Console } from '@/core/ui/console.ts';
 
 import { requireAnswer } from '../answer.ts';
-import type { InitPath, NoProjectPath } from '../init-outcome.ts';
-import type { InitIntent } from '../options.ts';
+import type { InitOutcome, InitPath, NoProjectPath } from '../init-outcome.ts';
+import type { InitIntent, MonorepoRootOption } from '../options.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 import { resolveBindingOrganization } from './binding-organization.ts';
@@ -54,12 +54,15 @@ export interface DetectDeps {
   /** The path the caller consented to with `--link` or `--bind`. */
   intent?: InitIntent;
   /**
-   * `--monorepo --link`: picks the existing project for a root named without a key, as
+   * `sonar init <folder> <folder> --link`: picks the existing project for a root named without a key, as
    * `sonar link --monorepo` does. Resolves to `null` when the root keeps its link.
    */
   chooseProject?: (projectRoot: string, items: readonly ConfigItem[]) => Promise<string | null>;
   /** Set only while the user may still be asked which single folder to link. */
   pickLinkFolder?: boolean;
+  /** The user already chose project creation before selecting a folder. */
+  newProjectChoice?: boolean;
+  onboardFolders?: (roots: readonly MonorepoRootOption[]) => Promise<InitOutcome>;
   telemetry?: InitTelemetryRecorder;
 }
 
@@ -296,7 +299,8 @@ async function chooseNewProjectPath(
     return noProject;
   }
   // Without a terminal, binding is the default: nobody is there to decline it.
-  const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
+  const bindWithoutPrompt =
+    intent?.kind === 'bind' || (!intent && !interactive) || deps.newProjectChoice;
   if (intent && !bindWithoutPrompt) {
     return { ...noProject, repositorySlug };
   }
@@ -318,9 +322,17 @@ async function chooseNewProjectPath(
     project?.record('project_bind', 'success');
     return { path: 'bound-new', projectRoot, remote, repositorySlug, organization };
   }
-  const bind = requireAnswer(
-    await console.confirmPrompt('Bind this repository to a new SonarQube project?', true),
+  const choice = requireAnswer(
+    await console.selectPrompt('Bind this repository to a new SonarQube project?', [
+      { value: 'bind', label: 'Create a project bound to this repository' },
+      { value: 'link', label: 'Do not create a bound project' },
+      { value: 'several', label: 'Set up several projects in this repo' },
+    ]),
   );
+  if (choice === 'several') {
+    return { path: 'choose-folders', projectRoot };
+  }
+  const bind = choice === 'bind';
   project?.record('project_bind', bind ? 'success' : 'declined');
   return bind
     ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }

@@ -18,11 +18,16 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { resolve } from 'node:path';
+
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { findGitRoot, getGitRemote } from '@/core/host/git/discover.ts';
+import { stripGitRemoteUrlUserinfo } from '@/core/server/git-remote-url.ts';
 import { resolveProjectUuids } from '@/core/telemetry/project-uuid.ts';
 import { hashRepoRoot } from '@/core/telemetry/repo-id.ts';
 
+import { classifyRemoteHost } from '../remote-host.ts';
 import { classifyInitFailure } from './failure-reason.ts';
 import {
   buildInitExecutedFact,
@@ -326,4 +331,27 @@ async function resolveUuids(
     uuids[index] = resolved[position];
   });
   return uuids;
+}
+
+/** The repository facts the run event carries; any lookup failure leaves them out. */
+export async function describeInitRun(
+  pathOption: string | undefined,
+  isInteractive: boolean,
+  auth: ResolvedAuth | undefined,
+): Promise<InitRunContext> {
+  try {
+    const { gitRoot, isGit } = findGitRoot(resolve(process.cwd(), pathOption ?? '.'));
+    if (!isGit) {
+      return { auth, isInteractive, remoteHost: null, repoRoot: null };
+    }
+    const remote = await getGitRemote(gitRoot);
+    return {
+      auth,
+      isInteractive,
+      remoteHost: classifyRemoteHost(remote ? stripGitRemoteUrlUserinfo(remote) : undefined),
+      repoRoot: gitRoot,
+    };
+  } catch {
+    return { auth, isInteractive, remoteHost: null, repoRoot: null };
+  }
 }

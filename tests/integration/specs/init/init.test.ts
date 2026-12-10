@@ -1435,7 +1435,8 @@ describe('sonar init', () => {
         withRemote('git@gitlab.com:group/subgroup/repository.git');
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.accept('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -1600,7 +1601,8 @@ describe('sonar init', () => {
         withRemote(remote);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.accept('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -1720,12 +1722,15 @@ describe('sonar init', () => {
     );
 
     it(
-      'rejects --link <key> together with --monorepo',
+      'rejects --link <key> with several folders',
       async () => {
-        const link = await harness.run('init --monorepo --non-interactive --link api-key');
+        initGitRepo(harness.cwd.path);
+        harness.cwd.writeFile('api/.keep', '');
+        harness.cwd.writeFile('web/.keep', '');
+        const link = await harness.run('init api web --non-interactive --link api-key');
 
         expect(link.exitCode).toBe(2);
-        expect(link.stderr).toContain('--link <key> does not apply with --monorepo');
+        expect(link.stderr).toContain('--link <key> does not apply with several folders');
       },
       TIMEOUT,
     );
@@ -1914,7 +1919,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -1946,7 +1952,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -1966,7 +1973,8 @@ describe('sonar init', () => {
         withRemote('git@ssh.dev.azure.com:v3/example/project/repository');
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -1983,7 +1991,8 @@ describe('sonar init', () => {
         withRemote('https://example.visualstudio.com/project/_git/repository');
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -2000,7 +2009,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -2022,7 +2032,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -2050,7 +2061,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.accept('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -2076,7 +2088,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(1);
@@ -2111,7 +2124,8 @@ describe('sonar init', () => {
         writeSonarConfig('https://sq.example.com');
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -2133,7 +2147,8 @@ describe('sonar init', () => {
         harness.cwd.writeFile('.sonar-config.json', '{ not json');
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(1);
@@ -2152,7 +2167,8 @@ describe('sonar init', () => {
         withRemote(AZURE_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -2171,7 +2187,8 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.accept('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyEnter();
         await session.decline('Authorize it in the browser');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
@@ -2191,7 +2208,9 @@ describe('sonar init', () => {
         withRemote(GITHUB_REMOTE);
 
         const session = harness.runInteractive('init');
-        await session.decline('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyDown();
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -2231,10 +2250,15 @@ describe('sonar init', () => {
     );
 
     it(
-      'asks again when several folders are ticked, since the agreed project links one folder',
+      'sets up separate projects when several folders are ticked after agreeing to link',
       async () => {
         await signInToCloud((server) =>
-          server.withGitRemoteBinding(GITHUB_REMOTE, 'bound_project').withProject('bound_project'),
+          withImportableRepo(
+            'github',
+            'example/repository',
+          )(server)
+            .withGitRemoteBinding(GITHUB_REMOTE, 'bound_project')
+            .withProject('bound_project'),
         );
         withRemote(GITHUB_REMOTE);
         harness.cwd.writeFile('api/.keep', '');
@@ -2254,16 +2278,15 @@ describe('sonar init', () => {
           session.write('\x7f'.repeat(name.length));
         }
         session.keyEnter();
-        await chooseRepositoryRoot(session);
+        await session.accept('Bind the 2 new projects');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("Linked this directory to project 'bound_project'");
-        expect(result.stderr).toContain('A project links to one folder');
-        expect(result.stdout).not.toContain('Generated project key');
+        expect(result.stdout).toContain('Created and bound to the repository (2):');
+        expect(result.stderr).not.toContain('A project links to one folder');
         const config = harness.cwd.file('.sonar-config.json').asText();
-        expect(config.match(/"projectKey"/g)).toHaveLength(1);
+        expect(config.match(/"projectKey"/g)).toHaveLength(2);
       },
       TIMEOUT,
     );
@@ -2466,22 +2489,6 @@ describe('sonar init', () => {
       stale?: boolean;
     }
 
-    /** Ticks the top-level folders by name in the tree, which lists them alphabetically after the root. */
-    async function tickFolders(
-      session: ReturnType<typeof harness.runInteractive>,
-      names: string[],
-    ) {
-      await session.waitText('Choose the project folders');
-      for (const name of names) {
-        session.write(name);
-        await session.waitText('1 match');
-        session.keyTab();
-        await session.waitText(`${names.indexOf(name) + 1} selected`);
-        session.write('\x7f'.repeat(name.length));
-      }
-      session.keyEnter();
-    }
-
     function writeMonorepoConfig(serverUrl: string, roots: Root[]) {
       initGitRepo(harness.cwd.path);
       for (const root of roots) {
@@ -2509,23 +2516,6 @@ describe('sonar init', () => {
     }
 
     it(
-      'points to folder arguments, and not to sonar link, when nothing is mapped, changing no file',
-      async () => {
-        await signInToCloud(() => {});
-        initGitRepo(harness.cwd.path);
-
-        const result = await harness.run('init --monorepo --non-interactive');
-
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('No project root is mapped in .sonar-config.json');
-        expect(result.stdout).toContain('sonar init <folder>[=<project key>] ...');
-        expect(result.stdout).not.toContain('sonar link');
-        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-      },
-      TIMEOUT,
-    );
-
-    it(
       'confirms each root of the file on the remote and warns, without creating anything, about one it lacks, even without a terminal',
       async () => {
         const serverUrl = await signInToCloud((server) => server.withProject('api-key'));
@@ -2535,7 +2525,7 @@ describe('sonar init', () => {
         ]);
         const before = harness.cwd.file('.sonar-config.json').asText();
 
-        const result = await harness.run('init --monorepo --non-interactive');
+        const result = await harness.run('init api web --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('Already configured (1):');
@@ -2560,7 +2550,7 @@ describe('sonar init', () => {
         writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
         harness.cwd.writeFile('web/.keep', '');
 
-        const session = harness.runInteractive('init --monorepo api=api-key web=web-key');
+        const session = harness.runInteractive('init api=api-key web=web-key');
         await session.waitText('Onboarding web');
         const beforeOnboarding = session.output();
         await session.decline(INTEGRATE_PROMPT);
@@ -2579,7 +2569,7 @@ describe('sonar init', () => {
         );
         writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'foreign-key' }]);
 
-        const result = await harness.run('init --monorepo --non-interactive');
+        const result = await harness.run('init api . --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toContain(
@@ -2596,57 +2586,11 @@ describe('sonar init', () => {
         const serverUrl = await signInToCloud((server) => server.withComponentShowStatus(500));
         writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
 
-        const result = await harness.run('init --monorepo --non-interactive');
+        const result = await harness.run('init api . --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toContain("Could not check whether 'api-key' (api) exists");
         expect(result.stderr).not.toContain('no such project exists');
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'leaves an already configured root alone',
-      async () => {
-        const serverUrl = await signInToCloud((server) => server.withProject('api-key'));
-        writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
-        const before = harness.cwd.file('.sonar-config.json').asText();
-
-        const session = harness.runInteractive('init --monorepo');
-        await tickFolders(session, ['api']);
-        await session.decline(INTEGRATE_PROMPT);
-        const result = await session.waitFinish();
-
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('Already configured (1):');
-        expect(result.stdout).toContain('api: api-key');
-        expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'still reports a mapped root the user did not tick, without ticking it for them',
-      async () => {
-        const serverUrl = await signInToCloud((server) =>
-          server.withProject('api-key').withProject('web-key'),
-        );
-        writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
-        harness.cwd.writeFile('web/.keep', '');
-
-        const session = harness.runInteractive('init --monorepo --link');
-        await tickFolders(session, ['web']);
-        await session.waitText('Choose a project');
-        session.write('web-key');
-        await session.waitText('1 match');
-        session.keyEnter();
-        await session.decline(INTEGRATE_PROMPT);
-        const result = await session.waitFinish();
-
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('Already configured (1):');
-        expect(result.stdout).toContain('api: api-key');
-        expect(result.stdout).toContain("Mapped web to project 'web-key'.");
       },
       TIMEOUT,
     );
@@ -2660,7 +2604,7 @@ describe('sonar init', () => {
         writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
         harness.cwd.writeFile('web/.keep', '');
 
-        const result = await harness.run('init --monorepo --link --non-interactive web=web-key');
+        const result = await harness.run('init api=api-key web=web-key --link --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('Already configured (1):');
@@ -2671,119 +2615,6 @@ describe('sonar init', () => {
           'api:api-key',
           'web:web-key',
         ]);
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'with --link asks which existing project each picked folder gets, and never creates one',
-      async () => {
-        await signInToCloud((server) => server.withProject('api-key'));
-        initGitRepo(harness.cwd.path);
-        harness.cwd.writeFile('api/.keep', '');
-
-        const session = harness.runInteractive('init --monorepo --link');
-        await tickFolders(session, ['api']);
-        await session.waitText('Choose a project');
-        session.write('api-key');
-        await session.waitText('1 match');
-        session.keyEnter();
-        await session.decline(INTEGRATE_PROMPT);
-        const result = await session.waitFinish();
-
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout).not.toContain('Generated project key');
-        expect(result.stdout).toContain("Mapped api to project 'api-key'.");
-        expect(harness.cwd.file('.sonar-config.json').asText()).toContain(
-          '"projectKey": "api-key"',
-        );
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'with --link offers a picked root that is already mapped another project, and keeps it when declined',
-      async () => {
-        const serverUrl = await signInToCloud((server) =>
-          server.withProject('api-key').withProject('web-key'),
-        );
-        writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
-        const before = harness.cwd.file('.sonar-config.json').asText();
-
-        const session = harness.runInteractive('init --monorepo --link');
-        await tickFolders(session, ['api']);
-        await session.waitText('is already linked to project api-key');
-        await session.decline('Link it to another project instead?');
-        await session.decline(INTEGRATE_PROMPT);
-        const result = await session.waitFinish();
-
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('Already configured (1):');
-        expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'with --link remaps a picked root that is already mapped when the user chooses another project',
-      async () => {
-        const serverUrl = await signInToCloud((server) =>
-          server.withProject('api-key').withProject('web-key'),
-        );
-        writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key' }]);
-
-        const session = harness.runInteractive('init --monorepo --link');
-        await tickFolders(session, ['api']);
-        await session.waitText('Link it to another project instead?');
-        session.write('y');
-        await session.waitText('Choose a project');
-        session.write('web-key');
-        await session.waitText('1 match');
-        session.keyEnter();
-        await session.decline(INTEGRATE_PROMPT);
-        const result = await session.waitFinish();
-
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("Mapped api to project 'web-key'.");
-        const config = harness.cwd.file('.sonar-config.json').asText();
-        expect(config).toContain('"projectKey": "web-key"');
-        expect(config).not.toContain('api-key');
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'reads the roots of a nested config, reports them as configured and warns where mappings are saved',
-      async () => {
-        const serverUrl = await signInToCloud((server) =>
-          server.withProject('api-key').withProject('web-key'),
-        );
-        initGitRepo(harness.cwd.path);
-        harness.cwd.writeFile(
-          '.sonar-config.json',
-          JSON.stringify({
-            project: { projectKey: 'api-key', path: '.', serverUrl, organization: ORG },
-          }),
-        );
-        harness.cwd.writeFile('sub/web/.keep', '');
-        harness.cwd.writeFile(
-          'sub/.sonar-config.json',
-          JSON.stringify({
-            projects: [
-              { projectKey: 'api-key', path: '.', serverUrl: STALE_SERVER },
-              { projectKey: 'web-key', path: 'web', serverUrl, organization: ORG },
-            ],
-          }),
-        );
-
-        const result = await harness.run('init --monorepo --non-interactive', {
-          cwd: join(harness.cwd.path, 'sub'),
-        });
-
-        expect(result.stdout + result.stderr).toContain(
-          'mappings will be saved to the .sonar-config.json at the repository root',
-        );
-        expect(result.stdout).toContain('Already configured (2):');
       },
       TIMEOUT,
     );
@@ -2860,9 +2691,7 @@ describe('sonar init', () => {
           const server = await startServer((s) => s.withProject('api-key'));
           makeRepository('api', 'web');
 
-          const result = await harness.run(
-            'init --monorepo --non-interactive api=api-key web=web-key',
-          );
+          const result = await harness.run('init --non-interactive api=api-key web=web-key');
 
           expect(result.stdout + result.stderr).toContain('web: Project web-key not found.');
           // Without a git remote, --bind could not create it either.
@@ -2879,29 +2708,11 @@ describe('sonar init', () => {
           const server = await startServer((s) => s.withProject('api-key'));
           makeRepository('api', 'web');
 
-          const result = await harness.run(
-            'init --monorepo --link --non-interactive api=api-key web=web-key',
-          );
+          const result = await harness.run('init --link --non-interactive api=api-key web=web-key');
 
           expect(result.stdout + result.stderr).toContain('Project web-key not found.');
           expect(createdKeys(server)).toEqual([]);
           expect(linkedRoots()).toMatchObject([{ path: 'api', projectKey: 'api-key' }]);
-        },
-        TIMEOUT,
-      );
-
-      it(
-        'with --link needs the key of a root that the file does not record',
-        async () => {
-          await startServer(() => {});
-          makeRepository('web');
-
-          const result = await harness.run('init --monorepo --link --non-interactive web');
-
-          expect(result.exitCode).toBe(2);
-          expect(result.stderr).toContain('Name it with sonar init web=<project key>.');
-          expect(result.stderr).not.toContain('--root');
-          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
         },
         TIMEOUT,
       );
@@ -2944,7 +2755,7 @@ describe('sonar init', () => {
           makeRepository('api', 'web');
 
           const result = await harness.run(
-            'init --monorepo --non-interactive --dry-run api=api-key web=web-key',
+            'init --non-interactive --dry-run api=api-key web=web-key',
           );
 
           expect(result.exitCode).toBe(0);
@@ -2961,32 +2772,13 @@ describe('sonar init', () => {
       );
 
       it(
-        'leaves a root that the file already links to the same project as it is',
-        async () => {
-          const server = await startServer((s) => s.withProject('api-key'));
-          makeRepository('api');
-          const command = 'init --monorepo --non-interactive api=api-key';
-
-          await harness.run(command);
-          const rerun = await harness.run(command);
-
-          expect(rerun.exitCode).toBe(0);
-          expect(rerun.stdout).toContain('Already configured (1)');
-          expect(createdKeys(server)).toEqual([]);
-        },
-        TIMEOUT,
-      );
-
-      it(
         'fails only the root that the file maps to another project',
         async () => {
           const serverUrl = await signInToCloud((s) => s.withProject('api-key'));
           writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'other-key' }]);
           harness.cwd.writeFile('web/.keep', '');
 
-          const result = await harness.run(
-            'init --monorepo --non-interactive api=api-key web=web-key',
-          );
+          const result = await harness.run('init --non-interactive api=api-key web=web-key');
 
           const output = result.stdout + result.stderr;
           expect(output).toContain("api is already mapped to 'other-key'");
@@ -3032,14 +2824,19 @@ describe('sonar init', () => {
         it(
           'keeps Server edition guidance out of Cloud monorepo rejections',
           async () => {
-            makeBindableRepository('web');
+            makeBindableRepository('web', 'docs');
             const server = await startServer((s) =>
-              bindable(s).withMonorepoProvisionRefusal(
-                generatedKey('web', GITHUB_REMOTE),
-                'Monorepo binding is not supported',
-              ),
+              bindable(s)
+                .withMonorepoProvisionRefusal(
+                  generatedKey('docs', GITHUB_REMOTE),
+                  'Monorepo binding is not supported',
+                )
+                .withMonorepoProvisionRefusal(
+                  generatedKey('web', GITHUB_REMOTE),
+                  'Monorepo binding is not supported',
+                ),
             );
-            const result = await harness.run('init --monorepo --bind --non-interactive web');
+            const result = await harness.run('init --bind --non-interactive web docs');
             const output = result.stdout + result.stderr;
             expect(output).toContain('Monorepo binding is not supported');
             expect(output).not.toContain('Enterprise Edition');
@@ -3055,7 +2852,7 @@ describe('sonar init', () => {
             const server = await startServer((s) => bindable(s));
             makeBindableRepository('api', 'web', 'docs');
 
-            const session = harness.runInteractive('init --monorepo api=api-key web docs');
+            const session = harness.runInteractive('init api=api-key web docs');
             await session.accept('Bind the 2 new projects');
             await session.decline(INTEGRATE_PROMPT);
             const result = await session.waitFinish();
@@ -3087,7 +2884,7 @@ describe('sonar init', () => {
             const server = await startServer((s) => bindable(s));
             makeBindableRepository('web', 'docs');
 
-            const result = await harness.run('init --monorepo --non-interactive --bind web docs');
+            const result = await harness.run('init --non-interactive --bind web docs');
 
             expect(result.exitCode).toBe(0);
             expect(batches(server)).toHaveLength(1);
@@ -3103,7 +2900,7 @@ describe('sonar init', () => {
             const server = await startServer((s) => bindable(s));
             makeBindableRepository('web', 'docs');
 
-            const result = await harness.run('init --monorepo --non-interactive web docs');
+            const result = await harness.run('init --non-interactive web docs');
 
             expect(result.exitCode).toBe(0);
             expect(batches(server)).toHaveLength(1);
@@ -3118,13 +2915,18 @@ describe('sonar init', () => {
           async () => {
             makeBindableRepository('web', 'docs');
             const server = await startServer((s) =>
-              bindable(s).withMonorepoProvisionRefusal(
-                generatedKey('docs', GITHUB_REMOTE),
-                'key is reserved',
-              ),
+              bindable(s)
+                .withMonorepoProvisionRefusal(
+                  generatedKey('docs', GITHUB_REMOTE),
+                  'Monorepo binding is not supported',
+                )
+                .withMonorepoProvisionRefusal(
+                  generatedKey('docs', GITHUB_REMOTE),
+                  'key is reserved',
+                ),
             );
 
-            const session = harness.runInteractive('init --monorepo web docs');
+            const session = harness.runInteractive('init web docs');
             await session.accept('Bind the 2 new projects');
             await session.decline(INTEGRATE_PROMPT);
             const result = await session.waitFinish();
@@ -3141,191 +2943,9 @@ describe('sonar init', () => {
           },
           TIMEOUT,
         );
-
-        it(
-          'adds the new roots to a repository that already has a bound project',
-          async () => {
-            const server = await startServer((s) =>
-              s
-                .withOrganizations([
-                  { key: ORG, name: ORG, alm: { key: 'github' }, actions: { admin: true } },
-                ])
-                .withDopRepositories(ORG, [
-                  {
-                    id: 'repo-1',
-                    name: 'repository',
-                    slug: 'example/repository',
-                    boundProjectIds: ['id-existing'],
-                    importedInCurrentOrg: true,
-                  },
-                ]),
-            );
-            makeBindableRepository('web');
-
-            const session = harness.runInteractive('init --monorepo web');
-            await session.accept('Bind the 1 new project');
-            await session.decline(INTEGRATE_PROMPT);
-            const result = await session.waitFinish();
-
-            expect(result.exitCode).toBe(0);
-            expect(batches(server)).toHaveLength(1);
-            expect(result.stdout).toContain('Created and bound to the repository (1):');
-            expect(linkedRoots()).toMatchObject([
-              { path: 'web', projectKey: generatedKey('web', GITHUB_REMOTE) },
-            ]);
-          },
-          TIMEOUT,
-        );
-
-        it(
-          'lists every new root as failed when the repository cannot be imported',
-          async () => {
-            const server = await startServer((s) =>
-              s
-                .withOrganizations([
-                  { key: ORG, name: ORG, alm: { key: 'github' }, actions: { admin: true } },
-                ])
-                .withDopRepositories(ORG, []),
-            );
-            makeBindableRepository('web');
-
-            const session = harness.runInteractive('init --monorepo web');
-            await session.accept('Bind the 1 new project');
-            await session.decline(INTEGRATE_PROMPT);
-            const result = await session.waitFinish();
-
-            expect(result.exitCode).toBe(0);
-            expect(batches(server)).toHaveLength(0);
-            expect(createdKeys(server)).toEqual([]);
-            expect(result.stdout).toContain('Failed (1):');
-            expect(result.stdout).toContain('not found');
-            expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-          },
-          TIMEOUT,
-        );
-
-        it(
-          'fails the new root, creating nothing, when the user declines binding',
-          async () => {
-            const server = await startServer((s) => bindable(s));
-            makeBindableRepository('web');
-
-            const session = harness.runInteractive('init --monorepo web');
-            await session.decline('Bind the 1 new project');
-            await session.decline(INTEGRATE_PROMPT);
-            const result = await session.waitFinish();
-
-            expect(result.stdout).toContain('web: No project was linked or created');
-            expect(result.stdout).toContain(
-              'Name an existing project with sonar init web=<project key>, or use --bind.',
-            );
-            expect(result.stdout).not.toContain('--root');
-            expect(batches(server)).toHaveLength(0);
-            expect(createdKeys(server)).toEqual([]);
-          },
-          TIMEOUT,
-        );
-
-        it(
-          'fails a root whose taken generated key is not linked under --bind, creating nothing',
-          async () => {
-            makeBindableRepository('web');
-            // The key depends on the remote, so the repository must exist before it is generated.
-            const server = await startServer((s) =>
-              bindable(s.withProject(generatedKey('web', GITHUB_REMOTE))),
-            );
-
-            const session = harness.runInteractive('init --monorepo --bind web');
-            await session.decline('Link this directory to it?');
-            await session.decline('another existing project');
-            const result = await session.waitFinish();
-
-            expect(result.exitCode).not.toBe(0);
-            const output = result.stdout + result.stderr;
-            expect(output).toContain(
-              'already exists and was not linked. Name it with sonar init web=<project key> to map it.',
-            );
-            expect(output).not.toContain('--root');
-            expect(createdKeys(server)).toEqual([]);
-            expect(batches(server)).toHaveLength(0);
-          },
-          TIMEOUT,
-        );
-
-        it(
-          'creates nothing in a dry run and previews the bound projects',
-          async () => {
-            const server = await startServer((s) => bindable(s));
-            makeBindableRepository('web');
-
-            const session = harness.runInteractive('init --monorepo --dry-run web');
-            await session.accept('Bind the 1 new project');
-            const result = await session.waitFinish();
-
-            expect(result.exitCode).toBe(0);
-            expect(result.stdout).toContain('Would be created and bound to the repository (1):');
-            expect(batches(server)).toHaveLength(0);
-            expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-          },
-          TIMEOUT,
-        );
       });
 
-      it(
-        'generates and prints the key of a root named without one',
-        async () => {
-          const server = await startServer(() => {});
-          makeRepository('web');
-
-          const result = await harness.run('init --monorepo --non-interactive web');
-
-          const key = generatedKey('web');
-          expect(key).toMatch(/^my-org_web-[0-9a-f]{12}$/);
-          expect(result.stdout).toContain(`Generated project key for web: ${key}`);
-          expect(createdKeys(server)).toEqual([]);
-        },
-        TIMEOUT,
-      );
-
       describe('a generated key that names an existing project', () => {
-        it(
-          'asks before mapping it, and maps it once the user agrees',
-          async () => {
-            await startServer((s) => s.withProject(generatedKey('web')));
-            makeRepository('web');
-
-            const session = harness.runInteractive('init --monorepo --bind web');
-            await session.accept('Link this directory to it?');
-            await session.decline(INTEGRATE_PROMPT);
-            const result = await session.waitFinish();
-
-            expect(result.exitCode).toBe(0);
-            expect(linkedRoots()).toMatchObject([{ path: 'web', projectKey: generatedKey('web') }]);
-          },
-          TIMEOUT,
-        );
-
-        it(
-          'fails the root, creating nothing, when the user declines the existing one',
-          async () => {
-            const server = await startServer((s) => s.withProject(generatedKey('web')));
-            makeRepository('web');
-
-            const session = harness.runInteractive('init --monorepo web');
-            await session.decline('Link this directory to it?');
-            await session.decline('another existing project');
-            await session.decline(INTEGRATE_PROMPT);
-            const result = await session.waitFinish();
-
-            expect(result.stdout).toContain('web: No project was linked or created');
-            // The project exists, which --bind refuses to touch.
-            expect(result.stdout).not.toContain('or use --bind');
-            expect(createdKeys(server)).toEqual([]);
-            expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-          },
-          TIMEOUT,
-        );
-
         it(
           'maps it without a terminal, along with a root named with its key',
           async () => {
@@ -3334,7 +2954,7 @@ describe('sonar init', () => {
             );
             makeRepository('api', 'web');
 
-            const result = await harness.run('init --monorepo --non-interactive web api=api-key');
+            const result = await harness.run('init --non-interactive web api=api-key');
 
             expect(result.exitCode).toBe(0);
             expect(createdKeys(server)).toEqual([]);
@@ -3355,9 +2975,7 @@ describe('sonar init', () => {
             );
             makeRepository('api', 'web');
 
-            const result = await harness.run(
-              'init --monorepo --non-interactive --bind web api=api-key',
-            );
+            const result = await harness.run('init --non-interactive --bind web api=api-key');
 
             const output = result.stdout + result.stderr;
             expect(output).toContain(
@@ -3372,31 +2990,12 @@ describe('sonar init', () => {
       });
 
       it(
-        'reuses the key the file already records for a root named without one, and leaves it as it is',
-        async () => {
-          const serverUrl = await signInToCloud((s) => s.withProject('api-key'));
-          writeMonorepoConfig(serverUrl, [{ path: 'api', key: 'api-key', stale: true }]);
-          const before = harness.cwd.file('.sonar-config.json').asText();
-
-          const result = await harness.run('init --monorepo --non-interactive api');
-
-          expect(result.exitCode).toBe(0);
-          expect(result.stdout).not.toContain('Generated project key');
-          expect(result.stdout).toContain('Already configured (1)');
-          expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
-        },
-        TIMEOUT,
-      );
-
-      it(
         'rejects a path that is not a directory of the repository before touching anything',
         async () => {
           const server = await startServer(() => {});
           makeRepository('api');
 
-          const result = await harness.run(
-            'init --monorepo --non-interactive api=api-key missing=web-key',
-          );
+          const result = await harness.run('init --non-interactive api=api-key missing=web-key');
 
           expect(result.exitCode).toBe(2);
           expect(result.stdout + result.stderr).toContain("Folder 'missing' does not exist.");
@@ -3407,7 +3006,7 @@ describe('sonar init', () => {
       );
 
       it(
-        'is refused without --monorepo',
+        'refuses an explicit missing project key',
         async () => {
           await startServer(() => {});
           makeRepository('api');
@@ -3518,14 +3117,20 @@ describe('sonar init', () => {
     );
 
     it(
-      'opens the tree for --monorepo without roots and maps every ticked folder',
+      'maps every ticked folder after agreeing to link',
       async () => {
         const apiKey = keyFor('services/api');
         const webKey = keyFor('web');
-        await signInToCloud((server) => server.withProject(apiKey).withProject(webKey));
+        await signInToCloud((server) =>
+          server
+            .withProject(generateProjectProposal(harness.cwd.path, undefined, ORG).projectKey)
+            .withProject(apiKey)
+            .withProject(webKey),
+        );
 
-        const session = harness.runInteractive('init --monorepo');
-        await session.waitText('Choose the project folders');
+        const session = harness.runInteractive('init');
+        await session.accept('Link this directory to it?');
+        await openTree(session);
         await tick(session, 'api', 1);
         await tick(session, 'web', 2);
         session.keyEnter();
@@ -3536,7 +3141,6 @@ describe('sonar init', () => {
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).not.toContain('Choose the folder to link');
         expect(linkedPaths()).toEqual([
           [apiKey, 'services/api'],
           [webKey, 'web'],
@@ -3546,11 +3150,11 @@ describe('sonar init', () => {
     );
 
     it(
-      'skips the tree for --monorepo with explicit roots',
+      'skips the tree with an explicit folder and project key',
       async () => {
         await signInToCloud((server) => server.withProject('web-key'));
 
-        const session = harness.runInteractive('init --monorepo web=web-key');
+        const session = harness.runInteractive('init web=web-key');
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -3564,9 +3168,14 @@ describe('sonar init', () => {
     it(
       'fails with the onboarding cancelled message, without writing the configuration, when the tree is cancelled',
       async () => {
-        await signInToCloud(() => {});
+        await signInToCloud(withImportableRepo('github', 'example/repository'));
+        git(['remote', 'add', 'origin', GITHUB_REMOTE], harness.cwd.path);
 
-        const session = harness.runInteractive('init --monorepo');
+        const session = harness.runInteractive('init');
+        await session.waitText('Set up several projects in this repo');
+        session.keyDown();
+        session.keyDown();
+        session.keyEnter();
         await session.waitText('Choose the project folders');
         session.keyCtrlC();
         const result = await session.waitFinish();
@@ -3655,7 +3264,9 @@ describe('sonar init', () => {
         harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
 
         const session = harness.runInteractive('init');
-        await session.decline('Bind this repository');
+        await session.waitText('Bind this repository');
+        session.keyDown();
+        session.keyEnter();
         await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
@@ -3690,25 +3301,6 @@ describe('sonar init', () => {
         const output = result.stdout + result.stderr;
         expect(output).toContain('No project was created.');
         expect(output).not.toContain('No SonarQube project exists');
-        expect(createRequests(server)).toEqual([]);
-      },
-      TIMEOUT,
-    );
-
-    it(
-      'reports a monorepo root without a project as failed instead of creating it',
-      async () => {
-        const server = await startServer();
-        initGitRepo(harness.cwd.path);
-        harness.cwd.writeFile('web/.keep', '');
-
-        const result = await harness.run('init --monorepo --non-interactive web');
-
-        const output = result.stdout + result.stderr;
-        expect(output).toContain(
-          'creating one without repository binding is not supported. Name an existing project with sonar init web=<project key>.',
-        );
-        expect(output).not.toContain('--root');
         expect(createRequests(server)).toEqual([]);
       },
       TIMEOUT,

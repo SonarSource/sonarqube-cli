@@ -97,7 +97,7 @@ export function validateIntentOptions(rawOptions: {
 /** A monorepo run maps many roots, so one project key cannot serve them. */
 function assertMonorepoLinkKey(): never {
   throw new InvalidOptionError(
-    '--link <key> does not apply with --monorepo: one key cannot serve several roots.',
+    '--link <key> does not apply with several folders: one key cannot serve several roots.',
     'Use a bare --link, and name each folder with sonar init <folder>=<project key>.',
   );
 }
@@ -223,11 +223,18 @@ function isDirectory(path: string): boolean {
 export function rejectRemovedFolderOptions(options: {
   path?: string;
   root?: readonly string[];
+  monorepo?: boolean;
 }): void {
-  if (options.path !== undefined || options.root !== undefined) {
+  if (options.path !== undefined || options.root !== undefined || options.monorepo) {
     throw new InvalidOptionError(
-      '--path and --root are no longer supported.',
+      '--path, --root and --monorepo are no longer supported.',
       'Name the folders instead: sonar init services/api services/web.',
     );
+  }
+}
+
+export function validateDopSetting(dopSetting: string | undefined, connectionType: string): void {
+  if (dopSetting !== undefined && connectionType === 'cloud') {
+    throw new InvalidOptionError('--dop-setting is only supported on SonarQube Server.');
   }
 }

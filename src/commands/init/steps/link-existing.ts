@@ -96,7 +96,12 @@ async function linkInChosenFolder(
   unbound = false,
 ): Promise<InitOutcome | null> {
   const target = await chooseLinkFolder(projectRoot, deps);
-  return 'cancelled' in target ? null : linkProject(projectKey, target.projectRoot, deps, unbound);
+  if ('cancelled' in target) return null;
+  if (target.kind === 'monorepo' && deps.onboardFolders) {
+    return deps.onboardFolders(target.roots);
+  }
+  if (target.kind === 'monorepo') return null;
+  return linkProject(projectKey, target.projectRoot, deps, unbound);
 }
 
 /** `--link <key>` is checked before it is written, since nothing found it on the server. */

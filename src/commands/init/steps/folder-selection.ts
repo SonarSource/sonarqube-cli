@@ -40,7 +40,7 @@ import type { DetectDeps } from './detect.ts';
 export type FolderSelection =
   /** One folder, onboarded on the usual single-project path. */
   | { kind: 'project'; projectRoot: string }
-  /** Several folders, or `--monorepo`: each is a monorepo root without a key. */
+  /** Several folders: each is a monorepo root without a key. */
   | { kind: 'monorepo'; roots: MonorepoRootOption[] };
 
 type PickFoldersOptions = Omit<ChooseFoldersOptions, 'inGitRepository' | 'items'>;
@@ -104,34 +104,20 @@ function toRoots(targetDir: string, folders: readonly string[]): MonorepoRootOpt
   return folders.map((folder) => ({ path: relativeProjectPath(targetDir, folder) }));
 }
 
-/**
- * Asked once the user has agreed to link: the one directory to link, or `cancelled` when the user
- * left the prompts so the caller can step back. The agreed project maps to a single folder, so
- * ticking several asks again; onboarding several folders is what `--monorepo` is for. Without
- * `deps.pickLinkFolder` nothing is asked and `projectRoot` stays.
- */
+/** The user agreed to link; several selected folders instead start per-folder onboarding. */
 export async function chooseLinkFolder(
   projectRoot: string,
   deps: DetectDeps,
-): Promise<{ projectRoot: string } | { cancelled: true }> {
+): Promise<FolderSelection | { cancelled: true }> {
   if (!deps.pickLinkFolder) {
-    return { projectRoot };
+    return { kind: 'project', projectRoot };
   }
-  for (;;) {
-    let selection: FolderSelection;
-    try {
-      selection = await pickFolders(projectRoot, { monorepo: false }, deps);
-    } catch (error) {
-      if (error instanceof FolderSelectionCancelledError) {
-        return { cancelled: true };
-      }
-      throw error;
+  try {
+    return await pickFolders(projectRoot, { monorepo: false }, deps);
+  } catch (error) {
+    if (error instanceof FolderSelectionCancelledError) {
+      return { cancelled: true };
     }
-    if (selection.kind === 'project') {
-      return { projectRoot: selection.projectRoot };
-    }
-    deps.console.warn(
-      "A project links to one folder. Tick a single folder, or use 'sonar init --monorepo' to onboard several.",
-    );
+    throw error;
   }
 }
