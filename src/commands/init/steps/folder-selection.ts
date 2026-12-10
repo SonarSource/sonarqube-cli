@@ -40,7 +40,7 @@ import type { DetectDeps } from './detect.ts';
 export type FolderSelection =
   /** One folder, onboarded on the usual single-project path. */
   | { kind: 'project'; projectRoot: string }
-  /** Several folders, or `--monorepo`: each is a monorepo root without a key, as `--root <path>` names it. */
+  /** Several folders, or `--monorepo`: each is a monorepo root without a key. */
   | { kind: 'monorepo'; roots: MonorepoRootOption[] };
 
 type PickFoldersOptions = Omit<ChooseFoldersOptions, 'inGitRepository' | 'items'>;

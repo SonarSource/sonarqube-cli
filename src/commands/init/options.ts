@@ -102,6 +102,24 @@ function assertMonorepoLinkKey(): never {
   );
 }
 
+/** `--link [key]` takes the next word as its key, so `--link api` before the folder links a project named `api`. */
+export function warnLinkKeyNamesFolder(
+  options: { link?: string | boolean; folders?: readonly string[] },
+  console: Console,
+  cwd = process.cwd(),
+): void {
+  const { link } = options;
+  if (typeof link !== 'string' || (options.folders?.length ?? 0) > 0) {
+    return;
+  }
+  if (!isDirectory(resolve(cwd, link))) {
+    return;
+  }
+  console.warn(
+    `--link '${link}' is read as a project key, but a folder named '${link}' exists. To link that folder, put --link after it: sonar init ${link} --link.`,
+  );
+}
+
 /** An intent only goes unused when the directory was already linked, which is never changed. */
 export function warnIgnoredIntent(intent: InitIntent | undefined, console: Console): void {
   if (!intent) {
@@ -178,18 +196,27 @@ function parseFolder(raw: string, cwd: string): MonorepoRootOption & { resolved:
     throw new InvalidOptionError(`Invalid folder '${raw}'.`);
   }
   const resolved = canonicalizePath(resolve(cwd, path));
-  let exists = false;
-  try {
-    exists = statSync(resolved).isDirectory();
-  } catch {
-    // Missing and unreadable directories both prevent onboarding.
-  }
-  if (!exists) throw new InvalidOptionError(`Folder '${path}' does not exist.`);
+  const kind = pathKind(resolved);
+  if (kind === 'file') throw new InvalidOptionError(`'${path}' is a file, not a folder.`);
+  if (kind !== 'directory') throw new InvalidOptionError(`Folder '${path}' does not exist.`);
   return {
     path,
     resolved,
     projectKey: keyed ? validateProjectKey(raw.slice(separator + 1), 'Folder key') : undefined,
   };
+}
+
+function pathKind(path: string): 'directory' | 'file' | 'missing' {
+  try {
+    return statSync(path).isDirectory() ? 'directory' : 'file';
+  } catch {
+    // Missing and unreadable paths both prevent onboarding.
+    return 'missing';
+  }
+}
+
+function isDirectory(path: string): boolean {
+  return pathKind(path) === 'directory';
 }
 
 /** Removed options remain recognizable only to provide migration guidance. */

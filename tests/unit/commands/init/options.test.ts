@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -31,6 +31,7 @@ import {
   validateProjectKey,
   validateProjectName,
   warnIgnoredIntent,
+  warnLinkKeyNamesFolder,
 } from '@/commands/init/options.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
@@ -141,6 +142,10 @@ describe('parseFolders', () => {
       { path: '.', projectKey: undefined },
     ]);
   });
+  it('says a file is not a folder', () => {
+    writeFileSync(join(repo, 'notes.txt'), '');
+    expect(() => parseFolders(['notes.txt'], repo)).toThrow("'notes.txt' is a file, not a folder.");
+  });
   it('rejects a missing folder and invalid keys', () => {
     expect(() => parseFolders(['absent'], repo)).toThrow("Folder 'absent' does not exist.");
     expect(() => parseFolders(['web=bad key'], repo)).toThrow(/^Folder key must contain/);
@@ -218,5 +223,36 @@ describe('warnIgnoredIntent', () => {
       '--bind ignored: this directory is already linked in .sonar-config.json.',
       "--link ignored: this directory is already linked in .sonar-config.json. To link it to 'other' instead, run 'sonar link other'.",
     ]);
+  });
+});
+
+describe('warnLinkKeyNamesFolder', () => {
+  let cwd: string;
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), 'link-key-'));
+    mkdirSync(join(cwd, 'api'));
+  });
+  afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+
+  function warnings(options: { link?: string | boolean; folders?: readonly string[] }): string[] {
+    const console = new FakeConsole();
+    warnLinkKeyNamesFolder(options, console, cwd);
+    return console.calls
+      .filter((call) => call.method === 'warn')
+      .map((call) => String(call.args[0]));
+  }
+
+  it('warns when the key names an existing folder', () => {
+    expect(warnings({ link: 'api' })).toEqual([
+      "--link 'api' is read as a project key, but a folder named 'api' exists. To link that folder, put --link after it: sonar init api --link.",
+    ]);
+  });
+  it.each([
+    { link: 'other' },
+    { link: true },
+    { link: undefined },
+    { link: 'api', folders: ['web'] },
+  ])('says nothing for %o', (options) => {
+    expect(warnings(options)).toEqual([]);
   });
 });

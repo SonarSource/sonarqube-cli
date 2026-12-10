@@ -86,6 +86,15 @@ describe('sonar init telemetry', () => {
     return readProjectInitEvents(harness.sonarUserHome.path).map((event) => event.event_payload);
   }
 
+  it('reports invalid folder arguments as a failed run', async () => {
+    initGitRepo(harness.cwd.path);
+
+    const result = await harness.run('init absent --non-interactive');
+
+    expect(result.exitCode).toBe(2);
+    expect(runEvent().failure_reason).toBeTruthy();
+  });
+
   it(
     'reports an already set up directory, sharing the invocation id of the command event',
     async () => {

@@ -47,6 +47,7 @@ import {
   rejectRemovedFolderOptions,
   validateIntentOptions,
   warnIgnoredIntent,
+  warnLinkKeyNamesFolder,
 } from './options.ts';
 import { renderInitOutcome } from './output.ts';
 import { classifyRemoteHost } from './remote-host.ts';
@@ -87,35 +88,40 @@ export interface InitOptions {
  * running it again resumes from whatever is already in place.
  */
 export async function init(options: InitOptions, ctx: CommandInvocationContext): Promise<void> {
-  rejectRemovedFolderOptions(options);
-  const parsed = parseFolders(options.folders);
-  const single =
-    parsed.folders.length === 1 && !options.monorepo ? parsed.folders.at(0) : undefined;
-  if (
-    parsed.folders.length === 1 &&
-    parsed.folders.at(0)?.projectKey &&
-    typeof options.link === 'string'
-  ) {
-    throw new InvalidOptionError('Name the project once: either <folder>=<key> or --link <key>.');
-  }
-  if (parsed.folders.length === 1 && parsed.folders.at(0)?.projectKey && options.bind) {
-    throw new InvalidOptionError(
-      '--link, --bind cannot be combined: each picks a different onboarding path.',
-      'A <folder>=<key> argument links an existing project; drop --bind.',
-    );
-  }
-  const projectRoot = single ? resolve(parsed.projectRoot, single.path) : parsed.projectRoot;
-  options = {
-    ...options,
-    monorepo: options.monorepo === true || parsed.folders.length > 1,
-    link: single?.projectKey ?? options.link,
-    bind: single?.projectKey ? undefined : options.bind,
-  };
   const interactive = !options.nonInteractive && ctx.console.canPrompt();
   const dryRun = options.dryRun === true;
-  const telemetry = new InitTelemetryRecorder(options.monorepo === true);
+  const telemetry = new InitTelemetryRecorder(
+    options.monorepo === true || (options.folders?.length ?? 0) > 1,
+  );
   const session: { auth?: ResolvedAuth } = {};
+  let projectRoot: string | undefined;
+  // Argument errors are init failures too, so the validation runs inside the telemetry scope.
   try {
+    rejectRemovedFolderOptions(options);
+    const parsed = parseFolders(options.folders);
+    const single =
+      parsed.folders.length === 1 && !options.monorepo ? parsed.folders.at(0) : undefined;
+    if (
+      parsed.folders.length === 1 &&
+      parsed.folders.at(0)?.projectKey &&
+      typeof options.link === 'string'
+    ) {
+      throw new InvalidOptionError('Name the project once: either <folder>=<key> or --link <key>.');
+    }
+    if (parsed.folders.length === 1 && parsed.folders.at(0)?.projectKey && options.bind) {
+      throw new InvalidOptionError(
+        '--link, --bind cannot be combined: each picks a different onboarding path.',
+        'A <folder>=<key> argument links an existing project; drop --bind.',
+      );
+    }
+    warnLinkKeyNamesFolder(options, ctx.console);
+    projectRoot = single ? resolve(parsed.projectRoot, single.path) : parsed.projectRoot;
+    options = {
+      ...options,
+      monorepo: options.monorepo === true || parsed.folders.length > 1,
+      link: single?.projectKey ?? options.link,
+      bind: single?.projectKey ? undefined : options.bind,
+    };
     await onboard(options, ctx, {
       interactive,
       dryRun,
