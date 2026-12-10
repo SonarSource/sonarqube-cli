@@ -2882,6 +2882,22 @@ describe('sonar init', () => {
       );
 
       it(
+        'with --link needs the key of each folder that the file does not record',
+        async () => {
+          await startServer(() => {});
+          makeRepository('web', 'docs');
+
+          const result = await harness.run('init --link --non-interactive web docs');
+
+          expect(result.exitCode).toBe(2);
+          expect(result.stderr).toContain('Name it with sonar init web=<project key>.');
+          expect(result.stderr).not.toContain('--root');
+          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        },
+        TIMEOUT,
+      );
+
+      it(
         'stops when a named key is the one the file records for another folder',
         async () => {
           const server = await startServer((s) => s.withProject('api-key'));
@@ -2965,21 +2981,6 @@ describe('sonar init', () => {
       function generatedKey(folder: string, remote?: string) {
         return generateProjectProposal(`${harness.cwd.path}/${folder}`, remote, ORG).projectKey;
       }
-
-      it(
-        'with --link needs the key of each folder that the file does not record',
-        async () => {
-          await startServer(() => {});
-          makeRepository('web', 'docs');
-
-          const result = await harness.run('init web docs --link --non-interactive');
-
-          expect(result.exitCode).toBe(2);
-          expect(result.stderr).toContain('web=<project key>');
-          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
-        },
-        TIMEOUT,
-      );
 
       it(
         'leaves folders that the file already links to the same projects as they are',
@@ -3229,7 +3230,10 @@ describe('sonar init', () => {
 
             expect(result.stdout).toContain('web: No project was linked or created');
             expect(result.stdout).toContain('docs: No project was linked or created');
-            expect(result.stdout).toContain('or use --bind.');
+            expect(result.stdout).toContain(
+              'Name an existing project with sonar init web=<project key>, or use --bind.',
+            );
+            expect(result.stdout).not.toContain('--root');
             expect(batches(server)).toHaveLength(0);
             expect(createdKeys(server)).toEqual([]);
           },
@@ -3257,7 +3261,11 @@ describe('sonar init', () => {
             const result = await session.waitFinish();
 
             expect(result.exitCode).not.toBe(0);
-            expect(result.stdout + result.stderr).toContain('already exists and was not linked');
+            const output = result.stdout + result.stderr;
+            expect(output).toContain(
+              'already exists and was not linked. Name it with sonar init web=<project key> to map it.',
+            );
+            expect(output).not.toContain('--root');
             expect(createdKeys(server)).toEqual([]);
             expect(batches(server)).toHaveLength(0);
           },
@@ -3690,9 +3698,11 @@ describe('sonar init', () => {
 
         const result = await harness.run('init --non-interactive web docs');
 
-        expect(result.stdout + result.stderr).toContain(
-          'creating one without repository binding is not supported',
+        const output = result.stdout + result.stderr;
+        expect(output).toContain(
+          'creating one without repository binding is not supported. Name an existing project with sonar init web=<project key>.',
         );
+        expect(output).not.toContain('--root');
         expect(createRequests(server)).toEqual([]);
       },
       TIMEOUT,
