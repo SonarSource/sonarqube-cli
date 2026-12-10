@@ -42,7 +42,7 @@ function repositoryIdentity(remote: string): RepositoryIdentity | undefined {
   return name ? { name, identity: `git:${parsed.host}/${path}` } : undefined;
 }
 
-function keySegment(name: string): string {
+export function keySegment(name: string): string {
   const slug = name
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')

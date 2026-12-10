@@ -49,9 +49,10 @@ import { renderInitOutcome } from './output.ts';
 import { classifyRemoteHost } from './remote-host.ts';
 import { resolveInitAuth } from './steps/auth.ts';
 import { runBoundNew } from './steps/bind.ts';
+import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath, resolveProjectRoot } from './steps/detect.ts';
-import { pickFolders } from './steps/folder-selection.ts';
+import { pickMonorepoRoots } from './steps/folder-selection.ts';
 import { offerIntegrate } from './steps/integrate.ts';
 import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
@@ -258,11 +259,7 @@ async function run(
     const linkOnly = intent?.kind === 'link';
     const monorepoDeps: DetectDeps =
       linkOnly && interactive ? { ...deps, chooseProject: projectChooser(ctx, auth) } : deps;
-    const outcome = await runMonorepo(projectRoot, monorepoDeps, roots, linkOnly);
-    if (outcome.kind === 'no-monorepo-roots') {
-      telemetry.record('detect', 'failed');
-      telemetry.stopAt('detect', 'unknown');
-    }
+    const outcome = await runMonorepoRoots(projectRoot, monorepoDeps, roots, linkOnly);
     return { outcome, auth };
   }
   // The folders are asked about only once the user agrees to link, so the steps do the asking.
@@ -270,6 +267,16 @@ async function run(
     ? { ...deps, pickLinkFolder: true }
     : deps;
   const detected = await detectInitPath(projectRoot, pickingDeps);
+  if (detected.path === 'bound-several') {
+    const assigned = await assignBoundOrBackOut(detected, deps, telemetry);
+    if ('complete' in assigned) {
+      const project = telemetry.detected(initPathIdOf(assigned.complete));
+      return { outcome: await runDetectedPath(assigned.complete, deps, project), auth };
+    }
+    // `--link` maps folders to existing projects only, as `--monorepo --link` does.
+    const linkOnly = intent?.kind === 'link';
+    return { outcome: await runMonorepoRoots(projectRoot, deps, assigned.roots, linkOnly), auth };
+  }
   const project = telemetry.detected(initPathIdOf(detected));
   if (detected.path === 'no-project' && !project.has('project_bind')) {
     project.record('project_bind', 'skipped');
@@ -277,7 +284,49 @@ async function run(
   return { outcome: await runDetectedPath(detected, pickingDeps, project), auth };
 }
 
-function initPathIdOf(detected: InitPath): InitPathId {
+/**
+ * Leaving the prompts of a directory the file already links reports what is linked, as a run that
+ * never offered the missing projects would; anywhere else it ends the onboarding. Every other run
+ * onboards, or fails onboarding, a monorepo.
+ */
+async function assignBoundOrBackOut(
+  detected: Extract<InitPath, { path: 'bound-several' }>,
+  deps: DetectDeps,
+  telemetry: InitTelemetryRecorder,
+): Promise<
+  { roots: readonly MonorepoRootOption[] } | { complete: Extract<InitPath, { path: 'complete' }> }
+> {
+  try {
+    const roots = await assignBoundProjects(detected, deps);
+    telemetry.markMonorepo();
+    return { roots };
+  } catch (error) {
+    if (error instanceof OnboardingCancelledError && detected.complete) {
+      return { complete: detected.complete };
+    }
+    telemetry.markMonorepo();
+    throw error;
+  }
+}
+
+async function runMonorepoRoots(
+  projectRoot: string,
+  deps: DetectDeps,
+  roots: readonly MonorepoRootOption[],
+  linkOnly: boolean,
+): Promise<InitOutcome> {
+  const outcome = await runMonorepo(projectRoot, deps, roots, linkOnly);
+  if (outcome.kind === 'no-monorepo-roots') {
+    deps.telemetry?.record('detect', 'failed');
+    deps.telemetry?.stopAt('detect', 'unknown');
+  }
+  return outcome;
+}
+
+/** The paths that onboard the one directory `sonar init` points at. */
+type SingleProjectPath = Exclude<InitPath, { path: 'bound-several' }>;
+
+function initPathIdOf(detected: SingleProjectPath): InitPathId {
   switch (detected.path) {
     case 'complete':
       return 'already_done';
@@ -321,8 +370,7 @@ async function monorepoRootsToOnboard(
     return named;
   }
   try {
-    const selection = await pickFolders(projectRoot, true, deps);
-    return selection.kind === 'monorepo' ? selection.roots : named;
+    return await pickMonorepoRoots(projectRoot, {}, deps);
   } catch (error) {
     throw error instanceof FolderSelectionCancelledError ? new OnboardingCancelledError() : error;
   }
@@ -339,7 +387,7 @@ function askFolders(
 
 /** `bound-new` hands back `no-project` only when the user declined the DevOps platform authorization. */
 async function runDetectedPath(
-  detected: InitPath,
+  detected: SingleProjectPath,
   deps: DetectDeps,
   project: ProjectInitRecorder,
 ): Promise<InitOutcome> {
@@ -403,7 +451,7 @@ async function noProject(
 
 /** The file says the directory is set up; the remote may disagree, which is reported but never repaired. */
 async function checkCompleteLinks(
-  { projectRoot, projects }: Extract<InitPath, { path: 'complete' }>,
+  { projectRoot, projects, unassignedKeys }: Extract<InitPath, { path: 'complete' }>,
   deps: DetectDeps,
 ): Promise<Extract<InitOutcome, { kind: 'complete' }>> {
   const issues = await findLinkedProjectIssues(
@@ -417,7 +465,7 @@ async function checkCompleteLinks(
   const projectKeys = projects
     .map(({ projectKey }) => projectKey)
     .filter((projectKey) => !unavailable.has(projectKey));
-  return { kind: 'complete', projectKeys, issues };
+  return { kind: 'complete', projectKeys, issues, ...(unassignedKeys && { unassignedKeys }) };
 }
 
 function fallBack(

@@ -19,8 +19,10 @@
  */
 
 import {
+  type ChooseFoldersOptions,
   chooseProjectFolders,
   FolderSelectionCancelledError,
+  pickProjectFolders,
 } from '@/commands/link/choose-folder.ts';
 import { type FolderPicker, TreeFolderPicker } from '@/commands/link/folder-picker.ts';
 import logger from '@/core/observability/logger.ts';
@@ -41,6 +43,8 @@ export type FolderSelection =
   /** Several folders, or `--monorepo`: each is a monorepo root without a key, as `--root <path>` names it. */
   | { kind: 'monorepo'; roots: MonorepoRootOption[] };
 
+type PickFoldersOptions = Omit<ChooseFoldersOptions, 'inGitRepository' | 'items'>;
+
 /** Only annotates the tree: a config that cannot be read is reported where the mapping is written, with its hint. */
 async function readLinkedItems(targetDir: string): Promise<ConfigItem[]> {
   try {
@@ -58,7 +62,7 @@ async function readLinkedItems(targetDir: string): Promise<ConfigItem[]> {
  */
 export async function pickFolders(
   projectRoot: string,
-  monorepo: boolean,
+  options: PickFoldersOptions,
   { console }: Pick<DetectDeps, 'console'>,
   picker: FolderPicker = new TreeFolderPicker(console),
 ): Promise<FolderSelection> {
@@ -66,20 +70,38 @@ export async function pickFolders(
   const items = await readLinkedItems(targetDir);
   const folders = await chooseProjectFolders(
     targetDir,
-    { inGitRepository, items, monorepo },
+    { inGitRepository, items, ...options },
     picker,
     console,
   );
   if (folders === undefined) {
     return { kind: 'project', projectRoot: targetDir };
   }
-  if (folders.length === 1 && !monorepo) {
+  if (folders.length === 1 && !options.monorepo) {
     return { kind: 'project', projectRoot: folders[0] };
   }
-  return {
-    kind: 'monorepo',
-    roots: folders.map((folder) => ({ path: relativeProjectPath(targetDir, folder) })),
-  };
+  return { kind: 'monorepo', roots: toRoots(targetDir, folders) };
+}
+
+/** The tree opens straight away and every ticked folder becomes a root: no single-project outcome exists. */
+export async function pickMonorepoRoots(
+  projectRoot: string,
+  options: Pick<PickFoldersOptions, 'suggestProject' | 'expandFolder'>,
+  { console }: Pick<DetectDeps, 'console'>,
+  picker: FolderPicker = new TreeFolderPicker(console),
+): Promise<MonorepoRootOption[]> {
+  const { targetDir, inGitRepository } = await resolveProjectTarget(projectRoot);
+  const items = await readLinkedItems(targetDir);
+  const folders = await pickProjectFolders(
+    targetDir,
+    { inGitRepository, items, ...options },
+    picker,
+  );
+  return toRoots(targetDir, folders);
+}
+
+function toRoots(targetDir: string, folders: readonly string[]): MonorepoRootOption[] {
+  return folders.map((folder) => ({ path: relativeProjectPath(targetDir, folder) }));
 }
 
 /**
@@ -98,7 +120,7 @@ export async function chooseLinkFolder(
   for (;;) {
     let selection: FolderSelection;
     try {
-      selection = await pickFolders(projectRoot, false, deps);
+      selection = await pickFolders(projectRoot, { monorepo: false }, deps);
     } catch (error) {
       if (error instanceof FolderSelectionCancelledError) {
         return { cancelled: true };

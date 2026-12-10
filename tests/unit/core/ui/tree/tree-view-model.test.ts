@@ -207,6 +207,75 @@ describe('TreeViewModel selection and submit', () => {
   });
 });
 
+describe('TreeViewModel preselect', () => {
+  const ticked = (vm: TreeViewModel<string>) => vm.snapshot().chosen.map((choice) => choice.value);
+
+  it('ticks the rows it matches as soon as they are shown', () => {
+    const { vm } = create(repository({ preselect: (value) => value === 'web' }));
+
+    expect(ticked(vm)).toEqual(['web']);
+    expect(vm.snapshot().entries.map((entry) => entry.checked)).toEqual([false, false, true]);
+  });
+
+  it('ticks a matching row only once its parent is expanded', async () => {
+    const { vm } = create(repository({ preselect: (value) => value === 'services/api' }));
+    expect(ticked(vm)).toEqual([]);
+
+    vm.moveBy(1);
+    vm.expand();
+    await flush();
+
+    expect(ticked(vm)).toEqual(['services/api']);
+  });
+
+  it('keeps a row unticked by the user unticked when it is shown again', async () => {
+    const found: SearchResults<string> = { options: [{ value: 'web', label: 'web' }], total: 1 };
+    const scheduler = manualScheduler();
+    const { vm } = create(
+      repository({ preselect: (value) => value === 'web', search: () => Promise.resolve(found) }),
+      true,
+      scheduler.schedule,
+    );
+    vm.moveBy(2);
+    vm.toggle();
+
+    vm.setQuery('web');
+    scheduler.run();
+    await flush();
+
+    expect(ticked(vm)).toEqual([]);
+  });
+
+  it('ticks a matching search result the first time it is found', async () => {
+    const found: SearchResults<string> = {
+      options: [{ value: 'services/api', label: 'services/api' }],
+      total: 1,
+    };
+    const scheduler = manualScheduler();
+    const { vm } = create(
+      repository({
+        preselect: (value) => value === 'services/api',
+        search: () => Promise.resolve(found),
+      }),
+      true,
+      scheduler.schedule,
+    );
+
+    vm.setQuery('api');
+    scheduler.run();
+    await flush();
+
+    expect(ticked(vm)).toEqual(['services/api']);
+  });
+
+  it('ticks nothing in a single-select tree', () => {
+    const { vm } = create(repository({ preselect: () => true }), false);
+
+    expect(vm.snapshot().entries.every((entry) => entry.checked === undefined)).toBe(true);
+    expect(vm.submit()).toEqual({ submitted: ['.'] });
+  });
+});
+
 describe('TreeViewModel search', () => {
   const found: SearchResults<string> = {
     options: [{ value: 'services/api', label: 'services/api' }],

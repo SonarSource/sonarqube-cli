@@ -118,8 +118,16 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
   const enclosing = connected.filter((mapping) => mapping.contains);
   // A lone project below the root leaves the rest of it unlinked, but several of them are a monorepo.
   const linked = enclosing.length > 0 || connected.length < 2 ? enclosing : connected;
+  const mapped = connected.map(({ projectKey, projectRoot: root }) => ({
+    projectKey,
+    projectRoot: root,
+  }));
+
+  const rawRemote = isGit ? await getGitRemote(gitRoot) : '';
+  const remote = rawRemote ? stripGitRemoteUrlUserinfo(rawRemote) : undefined;
+  const { intent } = deps;
   if (linked.length > 0) {
-    return {
+    const complete: InitPath = {
       path: 'complete',
       projectRoot,
       projects: linked.map(({ projectKey, projectRoot: root }) => ({
@@ -127,11 +135,12 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         projectRoot: root,
       })),
     };
+    // A flag names what to do, and a directory inside a linked project is that project alone, so
+    // only a plain run over the monorepo looks for bound projects the file lacks.
+    return remote && !intent && enclosing.length === 0
+      ? completeOrMissing(complete, remote, mapped, deps)
+      : complete;
   }
-
-  const rawRemote = isGit ? await getGitRemote(gitRoot) : '';
-  const remote = rawRemote ? stripGitRemoteUrlUserinfo(rawRemote) : undefined;
-  const { intent } = deps;
   if (intent?.kind === 'link' && intent.projectKey) {
     return {
       path: 'link-existing',
@@ -150,6 +159,25 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
 
   // Only the server binding proves the project exists; a key in local config may name none.
   const binding = await lookupRemoteBinding(deps, remote);
+  return pathForBinding(binding, { projectRoot, remote, mapped, onPath }, deps);
+}
+
+/** The onboarding path for what the server binds the git remote to. */
+function pathForBinding(
+  binding: GitRemoteBinding,
+  {
+    projectRoot,
+    remote,
+    mapped,
+    onPath,
+  }: {
+    projectRoot: string;
+    remote: string;
+    mapped: readonly { projectKey: string; projectRoot: string }[];
+    onPath: CompleteProjectMapping[];
+  },
+  deps: DetectDeps,
+): Promise<InitPath> | InitPath {
   switch (binding.kind) {
     case 'in-org':
       return {
@@ -158,18 +186,70 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         remote,
         projectKey: binding.projectKey,
       };
+    case 'several':
+      // `--bind` asks for one more project bound to the repository, which a monorepo may well want.
+      if (deps.intent?.kind === 'bind') {
+        break;
+      }
+      return {
+        path: 'bound-several',
+        projectRoot,
+        remote,
+        projectKeys: binding.projectKeys,
+        linked: mapped,
+      };
     case 'other-org':
-      throw otherOrganizationError(auth, recordedOtherOrganization(onPath, auth));
+      throw otherOrganizationError(deps.auth, recordedOtherOrganization(onPath, deps.auth));
     case 'unknown':
-      deps.console.info(
-        'Could not check whether this repository is already bound; continuing without that check.',
-        'stderr',
-      );
+      noteBindingCheckSkipped(deps);
       break;
     case 'unbound':
       break;
   }
   return chooseNewProjectPath(projectRoot, remote, binding.kind === 'unbound', deps);
+}
+
+/**
+ * A monorepo set up in part still has bound projects without a folder: the terminal offers them,
+ * a script hears which. A failed lookup leaves the file's word final.
+ */
+async function completeOrMissing(
+  complete: Extract<InitPath, { path: 'complete' }>,
+  remote: string,
+  mapped: readonly { projectKey: string; projectRoot: string }[],
+  deps: DetectDeps,
+): Promise<InitPath> {
+  const binding = await lookupRemoteBinding(deps, remote);
+  if (binding.kind === 'unknown') {
+    noteBindingCheckSkipped(deps);
+  }
+  if (binding.kind !== 'several') {
+    return complete;
+  }
+  const mappedKeys = new Set(mapped.map(({ projectKey }) => projectKey));
+  const unassignedKeys = binding.projectKeys.filter((key) => !mappedKeys.has(key));
+  if (unassignedKeys.length === 0) {
+    return complete;
+  }
+  if (!deps.interactive) {
+    return { ...complete, unassignedKeys };
+  }
+  return {
+    path: 'bound-several',
+    projectRoot: complete.projectRoot,
+    remote,
+    projectKeys: binding.projectKeys,
+    linked: mapped,
+    complete: { ...complete, unassignedKeys },
+  };
+}
+
+/** A failed lookup must not read as "nothing is bound": say the check did not happen. */
+function noteBindingCheckSkipped({ console }: Pick<DetectDeps, 'console'>): void {
+  console.info(
+    'Could not check whether this repository is already bound; continuing without that check.',
+    'stderr',
+  );
 }
 
 function lookupRemoteBinding(

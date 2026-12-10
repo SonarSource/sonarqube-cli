@@ -100,6 +100,11 @@ function recordBindDecision(
   }
 }
 
+/** Whether new roots can be created and bound here, so a prompt offers creation only where it works. */
+export function canBindNewRoots(remote: string | undefined): boolean {
+  return bindableSlug(remote) !== null;
+}
+
 /**
  * Provisions every root through one batched import. A repository takes its monorepo binding once,
  * so this never runs per root. Resolves to each root's result, or to undefined when the roots are
