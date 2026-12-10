@@ -1418,9 +1418,11 @@ describe('integrate claude — hook migration scenarios', () => {
       );
 
       await setupAndRun(server.baseUrl(), 'tok');
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
       const reset = await harness.run('system reset --force');
 
       expect(reset.exitCode).toBe(0);
+      expect(reset.stdout).toMatch(/Removed \d+ integration target/);
       const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
         hooks?: { PreToolUse?: unknown[]; Notification?: unknown };
       };
