@@ -112,6 +112,25 @@ describe('hosted-mcp-bridge', () => {
     expect(result.stderr).toContain('Ignoring duplicate pending MCP request ID');
   });
 
+  it('exits when the client stops reading stdout while a request is in flight', async () => {
+    const received = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    fixture.handle = async (message) => {
+      if (message.id === 2) {
+        received.resolve();
+        await release.promise;
+      }
+      return response(message, { done: message.id });
+    };
+    const session = await fixture.connect();
+    session.write(line({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
+    await received.promise;
+    await session.closeOutput();
+    release.resolve();
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+  }, 20000);
+
   it('forwards cancellation and exits on EOF without waiting for the cancelled request', async () => {
     const received = Promise.withResolvers<void>();
     fixture.handle = (message) => {

@@ -117,6 +117,7 @@ class HostedMcpBridge {
     this.agentTransport.onclose = this.stop;
     this.hostedTransport.onclose = this.stop;
     process.stdin.once('end', this.onInputEnd);
+    process.stdout.once('error', this.stop);
     for (const [signal, code] of [
       ['SIGHUP', HANGUP_EXIT_CODE],
       ['SIGINT', INTERRUPTED_EXIT_CODE],
@@ -133,6 +134,7 @@ class HostedMcpBridge {
 
   private detachProcessHandlers(): void {
     process.stdin.off('end', this.onInputEnd);
+    process.stdout.off('error', this.stop);
     for (const [signal, handler] of this.signalHandlers) process.off(signal, handler);
     this.signalHandlers.clear();
   }
