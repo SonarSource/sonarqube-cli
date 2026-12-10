@@ -1588,15 +1588,15 @@
       "requiresAuth": false,
       "depth": 1,
       "parentId": "sonar",
-      "arguments": [
-        {
-          "name": "folder",
-          "description": "Folders to onboard, optionally followed by =<project key>",
-          "required": false,
-          "variadic": true
-        }
-      ],
+      "arguments": [],
       "options": [
+        {
+          "flags": "--path <directory>",
+          "long": "--path",
+          "description": "Directory to onboard (default: current directory)",
+          "type": "string",
+          "required": false
+        },
         {
           "flags": "--non-interactive",
           "long": "--non-interactive",
@@ -1605,16 +1605,30 @@
           "required": false
         },
         {
+          "flags": "--monorepo",
+          "long": "--monorepo",
+          "description": "Onboard several project roots: choose the folders in a tree, or name them with --root. Roots already in .sonar-config.json are reported as configured",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "flags": "--root <path[=key]>",
+          "long": "--root",
+          "description": "With --monorepo: a project root relative to the repository root, optionally with its project key (generated when omitted), e.g. services/api=my_api. Repeatable; skips the folder tree",
+          "type": "string",
+          "required": false
+        },
+        {
           "flags": "--link [key]",
           "long": "--link",
-          "description": "Link a directory to an existing project: the one found for the repository, or the one named by key. Put a bare --link after folder arguments: sonar init services/api --link. With several folders, never creates projects (name each folder with <folder>=<key>)",
+          "description": "Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each root with --root <path>=<key>)",
           "type": "string",
           "required": false
         },
         {
           "flags": "--bind",
           "long": "--bind",
-          "description": "Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With several folders, a root whose project already exists is offered for linking, and fails when declined or without a terminal",
+          "description": "Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo (SonarQube Cloud only), a root whose project already exists is offered for linking, and fails when declined or without a terminal",
           "type": "boolean",
           "required": false
         },
