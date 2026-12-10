@@ -2899,8 +2899,40 @@ describe('sonar init', () => {
           const result = await harness.run('init --monorepo --link --non-interactive web');
 
           expect(result.exitCode).toBe(2);
-          expect(result.stderr).toContain('web=<project key>');
+          expect(result.stderr).toContain('Name it with sonar init web=<project key>.');
+          expect(result.stderr).not.toContain('--root');
           expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'stops when a named key is the one the file records for another folder',
+        async () => {
+          const server = await startServer((s) => s.withProject('api-key'));
+          makeRepository('api', 'web');
+          const recorded = {
+            project: {
+              projectKey: 'api-key',
+              path: 'api',
+              serverUrl: server.recordedAuthServerUrl(),
+              organization: ORG,
+            },
+          };
+          harness.cwd.writeFile('.sonar-config.json', JSON.stringify(recorded));
+          const before = harness.cwd.file('.sonar-config.json').asText();
+
+          const result = await harness.run('init --non-interactive api web=api-key');
+
+          expect(result.exitCode).toBe(2);
+          expect(result.stderr).toContain(
+            "sonar init resolves more than one directory to project 'api-key'.",
+          );
+          expect(result.stderr).toContain(
+            'Name a different key for one of them with sonar init <path>=<project key>.',
+          );
+          expect(result.stderr).not.toContain('--root');
+          expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
         },
         TIMEOUT,
       );
@@ -3184,7 +3216,10 @@ describe('sonar init', () => {
             const result = await session.waitFinish();
 
             expect(result.stdout).toContain('web: No project was linked or created');
-            expect(result.stdout).toContain('or use --bind.');
+            expect(result.stdout).toContain(
+              'Name an existing project with sonar init web=<project key>, or use --bind.',
+            );
+            expect(result.stdout).not.toContain('--root');
             expect(batches(server)).toHaveLength(0);
             expect(createdKeys(server)).toEqual([]);
           },
@@ -3206,7 +3241,11 @@ describe('sonar init', () => {
             const result = await session.waitFinish();
 
             expect(result.exitCode).not.toBe(0);
-            expect(result.stdout + result.stderr).toContain('already exists and was not linked');
+            const output = result.stdout + result.stderr;
+            expect(output).toContain(
+              'already exists and was not linked. Name it with sonar init web=<project key> to map it.',
+            );
+            expect(output).not.toContain('--root');
             expect(createdKeys(server)).toEqual([]);
             expect(batches(server)).toHaveLength(0);
           },
@@ -3320,7 +3359,11 @@ describe('sonar init', () => {
               'init --monorepo --non-interactive --bind web api=api-key',
             );
 
-            expect(result.stdout + result.stderr).toContain('web=<project key>');
+            const output = result.stdout + result.stderr;
+            expect(output).toContain(
+              'nothing says whether web belongs to it. Name it with sonar init web=<project key> to map it.',
+            );
+            expect(output).not.toContain('--root');
             expect(createdKeys(server)).toEqual([]);
             expect(linkedRoots()).toMatchObject([{ path: 'api', projectKey: 'api-key' }]);
           },
@@ -3661,9 +3704,11 @@ describe('sonar init', () => {
 
         const result = await harness.run('init --monorepo --non-interactive web');
 
-        expect(result.stdout + result.stderr).toContain(
-          'creating one without repository binding is not supported',
+        const output = result.stdout + result.stderr;
+        expect(output).toContain(
+          'creating one without repository binding is not supported. Name an existing project with sonar init web=<project key>.',
         );
+        expect(output).not.toContain('--root');
         expect(createRequests(server)).toEqual([]);
       },
       TIMEOUT,

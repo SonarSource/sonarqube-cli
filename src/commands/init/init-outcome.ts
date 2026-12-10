@@ -25,7 +25,7 @@ import type { InitFailureReason } from './telemetry/init-telemetry.ts';
 
 /**
  * The onboarding path `sonar init` selected, before anything ran.
- * `projectRoot` is always the directory `init` was pointed at (`--path`, default the current one).
+ * `projectRoot` is always the directory `init` was pointed at (its folder argument, default the current one).
  * `remote` is the git origin URL without embedded credentials.
  */
 export type InitPath =
@@ -118,7 +118,7 @@ export type MonorepoRootResult =
   | { path: string; kind: 'would-bind'; projectKey: string }
   /** The file links the root, but the remote cannot confirm the project; nothing was created. */
   | { path: string; kind: 'unavailable'; projectKey: string; problem: LinkedProjectProblem }
-  /** `--root` names another key than the one the file maps the root to; the file was left as it is. */
+  /** `<folder>=<key>` names another key than the one the file maps the root to; the file was left as it is. */
   | { path: string; kind: 'conflict'; projectKey: string; recordedKey: string }
   /** The user left the root out, or declined the confirmation for it. */
   | { path: string; kind: 'skipped' }
