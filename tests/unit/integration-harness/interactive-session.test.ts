@@ -330,4 +330,17 @@ describe('InteractiveSession', () => {
     expect(result.exitCode).toBe(1);
     expect(session.output()).toContain('pick one');
   });
+
+  it('closes stdout once and tolerates a second call or an already finished stream', async () => {
+    const fake = createFakeProcess();
+    const session = InteractiveSession.fromProcess(fake.handle, { timeoutMs: 2000 });
+
+    await session.closeStdout();
+    await session.closeStdout();
+    fake.close(0);
+    await session.closeStdout();
+
+    const result = await session.waitFinish();
+    expect(result.exitCode).toBe(0);
+  });
 });

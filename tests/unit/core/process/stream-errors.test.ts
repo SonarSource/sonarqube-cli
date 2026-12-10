@@ -20,7 +20,14 @@
 
 import { expect, it } from 'bun:test';
 
-import { ignoreBrokenPipe } from '@/core/process/stream-errors.ts';
+import { ignoreBrokenPipe, isBrokenPipe } from '@/core/process/stream-errors.ts';
+
+it('recognizes only a broken pipe error', () => {
+  expect(isBrokenPipe(Object.assign(new Error('broken pipe'), { code: 'EPIPE' }))).toBe(true);
+  expect(isBrokenPipe(Object.assign(new Error('stream failed'), { code: 'EIO' }))).toBe(false);
+  expect(isBrokenPipe(new Error('no code'))).toBe(false);
+  expect(isBrokenPipe(undefined)).toBe(false);
+});
 
 it('ignores a broken output pipe and preserves other stream errors', () => {
   const brokenPipe = Object.assign(new Error('broken pipe'), { code: 'EPIPE' });

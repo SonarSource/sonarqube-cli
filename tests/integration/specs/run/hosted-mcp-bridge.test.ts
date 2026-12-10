@@ -20,7 +20,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { TestHarness } from '../../harness';
-import { HostedMcpFixture, line, type Message, messages, response } from './fixtures/hosted-mcp.ts';
+import {
+  HostedMcpFixture,
+  INITIALIZE,
+  line,
+  type Message,
+  messages,
+  response,
+} from './fixtures/hosted-mcp.ts';
 
 describe('hosted-mcp-bridge', () => {
   let harness: TestHarness;
@@ -125,9 +132,21 @@ describe('hosted-mcp-bridge', () => {
     const session = await fixture.connect();
     session.write(line({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
     await received.promise;
-    await session.closeOutput();
+    await session.closeStdout();
     release.resolve();
-    const result = await session.waitFinish();
+    const result = await session.waitForExit();
+    expect(result.exitCode).toBe(0);
+  }, 20000);
+
+  it('exits when the client stops reading stdout before the initialize response', async () => {
+    const release = Promise.withResolvers<void>();
+    fixture.initializeWait = release.promise;
+    const session = harness.runInteractive('run mcp', { timeoutMs: 15000 });
+    session.write(line(INITIALIZE));
+    await fixture.initializeReceived.promise;
+    await session.closeStdout();
+    release.resolve();
+    const result = await session.waitForExit();
     expect(result.exitCode).toBe(0);
   }, 20000);
 
