@@ -431,7 +431,9 @@ describe('init folder arguments', () => {
     harness.state().withTelemetryEnabled();
     const result = await harness.run('init api web --link my-key --non-interactive');
     expect(result.exitCode).toBe(2);
-    expect(result.stderr).toContain('--link <key> does not apply with several folders');
+    expect(result.stderr).toContain(
+      '--link <key> names one project, but several folders are given.',
+    );
     expect(readInitExecutedEvents(harness.sonarUserHome.path).at(-1)?.event_payload).toMatchObject({
       is_monorepo: true,
     });
