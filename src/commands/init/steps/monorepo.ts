@@ -206,7 +206,7 @@ function canBind({ remote }: MonorepoRoot): boolean {
 
 /**
  * The key generated for a root names an existing project: it is offered for linking, as for one
- * directory, without `--bind`, which refuses to touch a project that already exists.
+ * directory, unless an explicit intent already authorizes linking it.
  */
 async function offerGeneratedProject(
   { mapping, path, remote }: MonorepoRoot,
@@ -227,14 +227,6 @@ async function offerGeneratedProject(
   if (outcome.kind === 'dry-run') {
     return { path, kind: 'would-link', projectKey: mapping.projectKey };
   }
-  if (deps.intent?.kind === 'bind') {
-    return {
-      path,
-      kind: 'failed',
-      reason: `Project '${mapping.projectKey}' already exists and was not linked. Name it with sonar init ${path}=<project key> to map it.`,
-    };
-  }
-  // The project exists, which `--bind` refuses to touch.
   return noProjectForRoot(path, false, 'cancelled');
 }
 
@@ -247,17 +239,10 @@ function onboardSelectedRoot(
   switch (status.kind) {
     case 'existing':
       // A key the user named is consent to map it; one the CLI guessed is asked about, as for a single project.
-      if (!root.generated || linkOnly) {
+      if (!root.generated || linkOnly || deps.intent?.kind === 'bind') {
         return mapExistingRoot(root, deps);
       }
-      // `--bind` refuses to touch an existing project, and without a terminal it cannot be asked.
-      return deps.interactive || deps.intent?.kind !== 'bind'
-        ? offerGeneratedProject(root, deps)
-        : Promise.resolve({
-            path: root.path,
-            kind: 'failed',
-            reason: `Project '${root.mapping.projectKey}' already exists, and nothing says whether ${root.path} belongs to it. Name it with sonar init ${root.path}=<project key> to map it.`,
-          });
+      return offerGeneratedProject(root, deps);
     case 'new':
       if (root.userKeyed) {
         return Promise.resolve({
@@ -271,7 +256,7 @@ function onboardSelectedRoot(
         ? Promise.resolve({
             path: root.path,
             kind: 'failed',
-            reason: `Project '${root.mapping.projectKey}' does not exist in ${deps.auth.orgKey ?? 'the active organization'}, and --link never creates one.`,
+            reason: `No project found. Name its project: sonar init ${root.path}=<project key>.`,
             failure: 'no_project_available',
           })
         : Promise.resolve(noProjectForRoot(root.path, canBind(root)));
@@ -559,13 +544,6 @@ async function mapExplicitRoots(
       named === undefined
         ? keyForUnkeyedRoot(resolved, recorded, remote, auth)
         : { projectKey: named, generated: false };
-    // Scripts get no say in a guessed key, so link-only wants it named.
-    if (linkOnly && key.generated && !deps.interactive) {
-      throw new InvalidOptionError(
-        `--link needs an existing project for ${path}, but no key is recorded for it.`,
-        `Name it with sonar init ${path}=<project key>.`,
-      );
-    }
     if (projectKey !== undefined) {
       userKeyedRoots.add(pathComparisonKey(resolved));
     }

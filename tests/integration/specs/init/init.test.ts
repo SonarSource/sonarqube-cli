@@ -1217,16 +1217,15 @@ describe('sonar init', () => {
       );
 
       it(
-        'refuses --bind, since it would create a second project',
+        'links the existing generated project with --bind',
         async () => {
           const { server } = await startWithUnboundProject();
 
           const result = await harness.run('init --non-interactive --bind');
 
-          expect(result.exitCode).toBe(2);
-          expect(result.stderr).toContain('--bind would create a second project for it');
+          expect(result.exitCode).toBe(0);
           expect(provisioned(server)).toHaveLength(0);
-          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+          expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
         },
         TIMEOUT,
       );
@@ -1730,7 +1729,9 @@ describe('sonar init', () => {
         const link = await harness.run('init api web --non-interactive --link api-key');
 
         expect(link.exitCode).toBe(2);
-        expect(link.stderr).toContain('--link <key> does not apply with several folders');
+        expect(link.stderr).toContain(
+          '--link <key> names one project, but several folders are given.',
+        );
       },
       TIMEOUT,
     );
@@ -1754,7 +1755,7 @@ describe('sonar init', () => {
     );
 
     it(
-      'refuses --bind for a repository that already has a project',
+      'links the repository project with --bind',
       async () => {
         await signInToCloud((server) =>
           server.withGitRemoteBinding(GITHUB_REMOTE, 'bound_project'),
@@ -1763,10 +1764,9 @@ describe('sonar init', () => {
 
         const result = await harness.run('init --non-interactive --bind');
 
-        expect(result.exitCode).toBe(2);
-        expect(result.stderr).toContain('--bind would create a second project for it');
-        expect(result.stderr).toContain("Run 'sonar init' again with --link to link it.");
-        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("Linked this directory to project 'bound_project'");
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('bound_project');
       },
       TIMEOUT,
     );
@@ -2882,18 +2882,28 @@ describe('sonar init', () => {
         TIMEOUT,
       );
 
-      it(
-        'with --link needs the key of each folder that the file does not record',
-        async () => {
-          await startServer(() => {});
+      it.each([true, false])(
+        'with --link checks generated keys and keeps valid folders (all exist: %s)',
+        async (allExist) => {
           makeRepository('web', 'docs');
+          const server = await startServer((s) => {
+            s.withProject(generatedKey('web'));
+            return allExist ? s.withProject(generatedKey('docs')) : s;
+          });
 
           const result = await harness.run('init --link --non-interactive web docs');
 
-          expect(result.exitCode).toBe(2);
-          expect(result.stderr).toContain('Name it with sonar init web=<project key>.');
-          expect(result.stderr).not.toContain('--root');
-          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+          expect(result.exitCode).toBe(0);
+          expect(createdKeys(server)).toEqual([]);
+          const expected = [{ path: 'web', projectKey: generatedKey('web') }];
+          if (allExist) {
+            expected.push({ path: 'docs', projectKey: generatedKey('docs') });
+          } else {
+            expect(result.stdout + result.stderr).toContain(
+              'docs: No project found. Name its project: sonar init docs=<project key>.',
+            );
+          }
+          expect(linkedRoots()).toMatchObject(expected);
         },
         TIMEOUT,
       );
@@ -3242,7 +3252,7 @@ describe('sonar init', () => {
         );
 
         it(
-          'fails folders whose taken generated keys are not linked under --bind, creating nothing',
+          'links existing generated projects under --bind without creating projects',
           async () => {
             makeBindableRepository('web', 'docs');
             // The key depends on the remote, so the repository must exist before it is generated.
@@ -3255,18 +3265,14 @@ describe('sonar init', () => {
             );
 
             const session = harness.runInteractive('init --bind web docs');
-            for (let i = 0; i < 2; i++) {
-              await session.decline('Link this directory to it?');
-              await session.decline('another existing project');
-            }
+            await session.decline(INTEGRATE_PROMPT);
             const result = await session.waitFinish();
 
-            expect(result.exitCode).not.toBe(0);
-            const output = result.stdout + result.stderr;
-            expect(output).toContain(
-              'already exists and was not linked. Name it with sonar init web=<project key> to map it.',
-            );
-            expect(output).not.toContain('--root');
+            expect(result.exitCode).toBe(0);
+            expect(linkedRoots()).toMatchObject([
+              { path: 'web', projectKey: generatedKey('web', GITHUB_REMOTE) },
+              { path: 'docs', projectKey: generatedKey('docs', GITHUB_REMOTE) },
+            ]);
             expect(createdKeys(server)).toEqual([]);
             expect(batches(server)).toHaveLength(0);
           },
@@ -3294,7 +3300,7 @@ describe('sonar init', () => {
 
       describe('a generated key that names an existing project', () => {
         it(
-          'asks before mapping each, and maps them once the user agrees',
+          'maps each existing project without asking with --bind',
           async () => {
             await startServer((s) =>
               s.withProject(generatedKey('web')).withProject(generatedKey('docs')),
@@ -3302,8 +3308,6 @@ describe('sonar init', () => {
             makeRepository('web', 'docs');
 
             const session = harness.runInteractive('init --bind web docs');
-            await session.accept('Link this directory to it?');
-            await session.accept('Link this directory to it?');
             await session.decline(INTEGRATE_PROMPT);
             const result = await session.waitFinish();
 
@@ -3334,7 +3338,7 @@ describe('sonar init', () => {
 
             expect(result.stdout).toContain('web: No project was linked or created');
             expect(result.stdout).toContain('docs: No project was linked or created');
-            // The projects exist, which --bind refuses to touch.
+            // The projects already exist, so creating them is not an option.
             expect(result.stdout).not.toContain('or use --bind');
             expect(createdKeys(server)).toEqual([]);
             expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
@@ -3364,7 +3368,7 @@ describe('sonar init', () => {
         );
 
         it(
-          'fails that root with --bind without a terminal, and still maps a root named with its key',
+          'links generated and explicit existing projects with --bind without a terminal',
           async () => {
             const server = await startServer((s) =>
               s.withProject(generatedKey('web')).withProject('api-key'),
@@ -3374,12 +3378,13 @@ describe('sonar init', () => {
             const result = await harness.run('init --non-interactive --bind web api=api-key');
 
             const output = result.stdout + result.stderr;
-            expect(output).toContain(
-              'nothing says whether web belongs to it. Name it with sonar init web=<project key> to map it.',
-            );
+            expect(result.exitCode).toBe(0);
             expect(output).not.toContain('--root');
             expect(createdKeys(server)).toEqual([]);
-            expect(linkedRoots()).toMatchObject([{ path: 'api', projectKey: 'api-key' }]);
+            expect(linkedRoots()).toMatchObject([
+              { path: 'web', projectKey: generatedKey('web') },
+              { path: 'api', projectKey: 'api-key' },
+            ]);
           },
           TIMEOUT,
         );
