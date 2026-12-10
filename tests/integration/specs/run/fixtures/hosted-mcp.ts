@@ -71,6 +71,8 @@ export class HostedMcpFixture {
   healthRequests = 0;
   healthBody = '';
   healthWait: Promise<void> | undefined;
+  initializeWait: Promise<void> | undefined;
+  readonly initializeReceived = Promise.withResolvers<void>();
   handle: (message: Message, request: Request) => Response | Promise<Response> = (message) =>
     response(message, { tools: [] });
   constructor(private readonly harness: TestHarness) {
@@ -98,7 +100,11 @@ export class HostedMcpFixture {
         if (request.method === 'GET') return new Response(null, { status: 405 });
         const message = (await request.json()) as Message;
         this.requests.push({ message, headers: request.headers });
-        if (message.method === 'initialize') return response(message, INIT_RESULT);
+        if (message.method === 'initialize') {
+          this.initializeReceived.resolve();
+          if (this.initializeWait) await this.initializeWait;
+          return response(message, INIT_RESULT);
+        }
         if (message.method === 'notifications/initialized')
           return new Response(null, { status: 202 });
         return this.handle(message, request);

@@ -23,6 +23,7 @@ import {
   StreamableHTTPError,
 } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
 import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.js';
 import {
   CancelledNotificationSchema,
@@ -35,6 +36,7 @@ import {
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { HostedMcpClient } from '@/core/host/mcp/hosted-mcp-client.ts';
+import { isBrokenPipe } from '@/core/process/stream-errors.ts';
 
 import type { McpRunOptions } from './mcp.ts';
 
@@ -42,6 +44,16 @@ const REQUEST_TIMEOUT_MS = 60000;
 const HANGUP_EXIT_CODE = 129;
 const INTERRUPTED_EXIT_CODE = 130;
 const TERMINATED_EXIT_CODE = 143;
+
+/** Write to stdout and settle on the write callback, which reports a broken pipe (the SDK transport waits for `drain` forever). */
+function writeAgentMessage(message: JSONRPCMessage): Promise<void> {
+  return new Promise((resolve, reject) => {
+    process.stdout.write(serializeMessage(message), (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
 
 type PendingRequest = {
   method: string;
@@ -243,10 +255,13 @@ class HostedMcpBridge {
     }
     this.activeForwards++;
     try {
-      await this.agentTransport.send(message);
+      await writeAgentMessage(message);
     } catch (error) {
-      this.reportError(error);
-      process.exitCode = 1;
+      // A broken pipe means the agent is gone, like the end of stdin: stop without failing.
+      if (!isBrokenPipe(error)) {
+        this.reportError(error);
+        process.exitCode = 1;
+      }
       this.stop();
     } finally {
       this.activeForwards--;
