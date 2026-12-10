@@ -21,6 +21,7 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import { findGitRoot } from '@/core/host/git/discover.ts';
@@ -228,12 +229,15 @@ export function rejectRemovedFolderOptions(options: {
   if (options.path !== undefined || options.root !== undefined || options.monorepo) {
     throw new InvalidOptionError(
       '--path, --root and --monorepo are no longer supported.',
-      'Name the folders instead: sonar init services/api services/web.',
+      'Name the folders instead: sonar init services/api services/web',
     );
   }
 }
 
-export function validateDopSetting(dopSetting: string | undefined, connectionType: string): void {
+export function validateDopSetting(
+  dopSetting: string | undefined,
+  connectionType: ResolvedAuth['connectionType'],
+): void {
   if (dopSetting !== undefined && connectionType === 'cloud') {
     throw new InvalidOptionError('--dop-setting is only supported on SonarQube Server.');
   }

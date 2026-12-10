@@ -60,6 +60,7 @@ import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
 import { runMonorepo } from './steps/monorepo.ts';
 import { runNoProject } from './steps/no-project.ts';
+import { hasWorkspaceMarkers } from './steps/workspace-markers.ts';
 import type { InitPathId } from './telemetry/init-telemetry.ts';
 import {
   describeInitRun,
@@ -88,7 +89,7 @@ export interface InitOptions {
 export async function init(options: InitOptions, ctx: CommandInvocationContext): Promise<void> {
   const interactive = !options.nonInteractive && ctx.console.canPrompt();
   const dryRun = options.dryRun === true;
-  const telemetry = new InitTelemetryRecorder(false);
+  const telemetry = new InitTelemetryRecorder();
   const session: { auth?: ResolvedAuth } = {};
   let projectRoot: string | undefined;
   // Argument errors are init failures too, so the validation runs inside the telemetry scope.
@@ -199,9 +200,15 @@ async function onboard(
     }
   }
   renderInitOutcome(outcome, auth, console, dryRun);
-  const severalMapped = outcome.kind === 'complete' && outcome.projectKeys.length > 1;
-  if (!interactive && !options.folders?.length && outcome.kind !== 'monorepo' && !severalMapped) {
-    showWorkspaceHint(projectRoot, console);
+  // Several folders already answer the hint, and a rerun on a set-up repo should not repeat it.
+  const hintAnswered = outcome.kind === 'monorepo' || outcome.kind === 'complete';
+  if (
+    !interactive &&
+    !options.folders?.length &&
+    !hintAnswered &&
+    hasWorkspaceMarkers(projectRoot)
+  ) {
+    showWorkspaceHint(console);
   }
   if (auth) {
     const http = new SonarHttpClient(auth.serverUrl, auth.token);

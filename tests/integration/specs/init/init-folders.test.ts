@@ -52,7 +52,7 @@ describe('init folder arguments', () => {
       const result = await harness.run(`init ${option} --non-interactive`);
       expect(result.exitCode).toBe(2);
       expect(result.stderr).toContain(
-        'Name the folders instead: sonar init services/api services/web.',
+        'Name the folders instead: sonar init services/api services/web',
       );
       expect(result.stdout + result.stderr).not.toContain('Sign in');
     },
@@ -239,7 +239,7 @@ describe('init folder arguments', () => {
         content.includes('[workspace]');
       expect(
         output.includes(
-          'This repo may have several projects. Name the folders: sonar init services/api services/web.',
+          'This repo may have several projects. Name the folders: sonar init services/api services/web',
         ),
       ).toBe(expected);
     },
@@ -363,5 +363,29 @@ describe('init folder arguments', () => {
     expect(result.stdout + result.stderr).not.toContain('This repo may have several projects');
     expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
     expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
+  });
+  it('does not repeat the workspace hint when the repo already has one project set up', async () => {
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([{ key: 'my-org', name: 'My org' }])
+      .withProject('root-key')
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    const project = {
+      path: '.',
+      projectKey: 'root-key',
+      serverUrl: server.recordedAuthServerUrl(),
+      organization: 'my-org',
+    };
+    harness.cwd.writeFile('.sonar-config.json', JSON.stringify({ project }));
+    harness.cwd.writeFile('pnpm-workspace.yaml', 'packages: [api, web]');
+    const before = harness.cwd.file('.sonar-config.json').asText();
+    const result = await harness.run('init --non-interactive');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Nothing left to set up.');
+    expect(result.stdout + result.stderr).not.toContain('This repo may have several projects');
+    expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
   });
 });

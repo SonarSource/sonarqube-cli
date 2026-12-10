@@ -161,7 +161,7 @@ describe('parseFolders', () => {
         expect(error).toBeInstanceOf(InvalidOptionError);
         expect((error as InvalidOptionError).exitCode).toBe(2);
         expect((error as InvalidOptionError).remediationHint).toBe(
-          'Name the folders instead: sonar init services/api services/web.',
+          'Name the folders instead: sonar init services/api services/web',
         );
       }
     },

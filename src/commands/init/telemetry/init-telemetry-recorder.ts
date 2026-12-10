@@ -194,10 +194,12 @@ export class InitTelemetryRecorder {
   private projects: ProjectInitRecorder[] | undefined;
   private active: ProjectInitRecorder | undefined;
   private runStop: Stop<InitStepId> | undefined;
+  private isMonorepo = false;
 
-  constructor(private isMonorepo: boolean) {}
-
-  /** Detection found a repository bound to several projects, so the run onboards it as a monorepo. */
+  /**
+   * The run sets up several folders. Mark it before onboarding them, so errors and refusals are
+   * reported for the run rather than for one project.
+   */
   markMonorepo(): void {
     this.isMonorepo = true;
   }
