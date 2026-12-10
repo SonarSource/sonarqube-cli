@@ -139,7 +139,13 @@ export class ProjectBindingsClient {
           if (!Array.isArray(bindings)) {
             return okAsync(undefined);
           }
-          const keys = [...found, ...bindings.map((b) => b.projectKey)];
+          const pageKeys = bindings.map((b) => b.projectKey);
+          const seen = new Set(found);
+          // A server that ignores pageIndex repeats one page: a list that stopped growing is not complete.
+          if (pageIndex > 1 && pageKeys.length > 0 && pageKeys.every((key) => seen.has(key))) {
+            return okAsync(undefined);
+          }
+          const keys = [...found, ...pageKeys];
           const page = result.value?.page;
           // An answer without paging is a single page.
           const last =

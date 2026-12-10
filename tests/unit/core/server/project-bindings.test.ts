@@ -409,6 +409,49 @@ describe('ProjectBindingsClient', () => {
       });
     });
 
+    /** A server answering page after page, each with 500 fresh keys, as far as `total` allows. */
+    function mockPagedBindings(total: number) {
+      return spyOn(globalThis, 'fetch').mockImplementation(((input: string | URL | Request) => {
+        const pageIndex = Number(new URL(urlOf(input)).searchParams.get('pageIndex'));
+        const first = (pageIndex - 1) * 500;
+        const count = Math.max(0, Math.min(500, total - first));
+        return Promise.resolve(
+          okJsonResponse({
+            projectBindings: Array.from({ length: count }, (_, i) => ({
+              projectId: `id-${first + i}`,
+              projectKey: `key-${first + i}`,
+            })),
+            page: { pageIndex, pageSize: 500, total },
+          }),
+        );
+      }) as typeof fetch);
+    }
+
+    it('reads every page of a SonarQube Server monorepo with tens of thousands of bindings', async () => {
+      fetchSpy = mockPagedBindings(30_000);
+      const binding = await client.resolveGitRemoteBinding(remoteUrl).orThrow();
+      expect(binding.kind).toBe('several');
+      expect(binding.kind === 'several' && binding.projectKeys).toHaveLength(30_000);
+      expect(fetchSpy).toHaveBeenCalledTimes(60);
+    });
+
+    it('is unknown on SonarQube Server when every page repeats the first one', async () => {
+      const page = Array.from({ length: 500 }, (_, i) => ({
+        projectId: `id-${i}`,
+        projectKey: `key-${i}`,
+      }));
+      fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+        okJsonResponse({
+          projectBindings: page,
+          page: { pageIndex: 1, pageSize: 500, total: 1_000_000 },
+        }),
+      );
+      expect(await client.resolveGitRemoteBinding(remoteUrl).orThrow()).toEqual({
+        kind: 'unknown',
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
     it('is in-org on SonarQube Server when a binding exists', async () => {
       fetchSpy = mockFetch({
         projectBindings: [{ projectId: 'proj:123', projectKey: 'my-project' }],
