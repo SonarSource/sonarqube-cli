@@ -322,7 +322,7 @@ async function run(
     : deps;
   const detected = await detectInitPath(projectRoot, pickingDeps);
   if (detected.path === 'bound-several') {
-    const assigned = await assignBoundOrBackOut(detected, deps, telemetry);
+    const assigned = await assignBoundOrBackOut(detected, deps, telemetry, settings.pathGiven);
     if ('complete' in assigned) {
       const project = telemetry.detected(initPathIdOf(assigned.complete));
       return { outcome: await runDetectedPath(assigned.complete, deps, project), auth };
@@ -347,11 +347,16 @@ async function assignBoundOrBackOut(
   detected: Extract<InitPath, { path: 'bound-several' }>,
   deps: DetectDeps,
   telemetry: InitTelemetryRecorder,
+  pathGiven: boolean,
 ): Promise<
   { roots: readonly MonorepoRootOption[] } | { complete: Extract<InitPath, { path: 'complete' }> }
 > {
   try {
-    const roots = await assignBoundProjects(detected, deps);
+    const roots = await assignBoundProjects(
+      detected,
+      deps,
+      pathGiven ? detected.projectRoot : undefined,
+    );
     telemetry.markMonorepo();
     return { roots };
   } catch (error) {

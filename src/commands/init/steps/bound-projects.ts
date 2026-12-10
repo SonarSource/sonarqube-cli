@@ -29,7 +29,7 @@ import { findGitRoot } from '@/core/host/git/discover.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import { canonicalizePath, normalizePath } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
-import { resolveProjectTarget } from '@/core/project-discovery/link-target.ts';
+import { relativeProjectPath, resolveProjectTarget } from '@/core/project-discovery/link-target.ts';
 import { resolveContainedPath } from '@/core/project-discovery/shared-project-config.ts';
 
 import { OnboardingCancelledError, requireAnswer } from '../answer.ts';
@@ -55,11 +55,12 @@ const CREATE_NEW = ' create';
 export async function assignBoundProjects(
   { projectRoot, remote, projectKeys, linked }: BoundSeveralPath,
   deps: DetectDeps,
+  selectedRoot?: string,
 ): Promise<MonorepoRootOption[]> {
   const { console } = deps;
   const linkedKeys = new Set(linked.map(({ projectKey }) => projectKey));
   const missing = projectKeys.filter((key) => !linkedKeys.has(key));
-  if (!deps.interactive) {
+  if (!deps.interactive && selectedRoot === undefined) {
     const keyList = missing.map((key) => '  ' + key).join('\n');
     throw new CommandFailedError(
       `${describeBound(projectKeys.length, missing.length)}. Name the folder of each: sonar init <folder>=<key> ...\n${keyList}`,
@@ -67,13 +68,18 @@ export async function assignBoundProjects(
   }
   console.info(`${describeBound(projectKeys.length, missing.length)}: ${listKeys(missing)}`);
   const boundKeyOf = boundKeyFinder(missing, remote, deps);
-  const expandFolder = await parentsOfBoundFolders(projectRoot, missing, boundKeyOf);
-  const folders = await pickBoundFolders(
-    projectRoot,
-    { suggestProject: boundKeyOf, expandFolder },
-    deps,
-  );
   const { targetDir } = await resolveProjectTarget(projectRoot);
+  const folders =
+    selectedRoot === undefined
+      ? await pickBoundFolders(
+          projectRoot,
+          {
+            suggestProject: boundKeyOf,
+            expandFolder: await parentsOfBoundFolders(projectRoot, missing, boundKeyOf),
+          },
+          deps,
+        )
+      : [{ path: relativeProjectPath(targetDir, selectedRoot) }];
   const linkedKeyOf = new Map(
     linked.map(({ projectKey, projectRoot: root }) => [canonicalizePath(root), projectKey]),
   );
@@ -92,6 +98,12 @@ export async function assignBoundProjects(
     const matched = generated !== undefined && remaining.delete(generated);
     return { path, projectKey: matched ? generated : undefined };
   });
+
+  if (!deps.interactive && keyed.some(({ projectKey }) => projectKey === undefined)) {
+    throw new CommandFailedError(
+      'The folder does not match a bound project. Name its project with sonar init <folder>=<key>.',
+    );
+  }
 
   // One folder's prompt finishes before the next starts, and sees the keys taken so far.
   const roots = await keyed.reduce(async (previous, { path, projectKey }) => {

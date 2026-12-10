@@ -197,6 +197,58 @@ describe('sonar init: repository bound to several projects', () => {
     );
 
     it(
+      'links only the named folder to its matching bound project without a terminal',
+      async () => {
+        const apiKey = keyFor('api');
+        const webKey = keyFor('web');
+        const server = await start([apiKey, webKey]);
+
+        const result = await harness.run('init api --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        expect(linkedPaths()).toEqual([[apiKey, 'api']]);
+        expect(creations(server)).toHaveLength(0);
+        expect(result.stdout + result.stderr).not.toContain('Choose the project folders');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'asks only for the project of the named folder when its key is ambiguous',
+      async () => {
+        const server = await start(['web-key', 'api-key']);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: '1' });
+
+        const session = harness.runInteractive('init api');
+        await session.waitText('Choose the SonarQube project for api');
+        expect(session.output()).not.toContain('Choose the project folders');
+        session.keyEnter();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(linkedPaths()).toEqual([['web-key', 'api']]);
+        expect(creations(server)).toHaveLength(0);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'requires an explicit key for an ambiguous named folder without a terminal',
+      async () => {
+        const server = await start(['web-key', 'api-key']);
+
+        const result = await harness.run('init api --non-interactive');
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout + result.stderr).toContain('sonar init <folder>=<key>');
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        expect(creations(server)).toHaveLength(0);
+      },
+      TIMEOUT,
+    );
+
+    it(
       'starts with the folders ticked whose generated key a bound project has, and links them',
       async () => {
         const apiKey = keyFor('api');
