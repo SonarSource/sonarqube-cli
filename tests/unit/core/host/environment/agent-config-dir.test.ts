@@ -40,6 +40,28 @@ describe('agent configuration directories', () => {
     const path = platform === 'win32' ? win32 : posix;
     const home = platform === 'win32' ? String.raw`C:\Users\me` : '/Users/me';
     const absolute = platform === 'win32' ? String.raw`D:\custom config` : '/custom config';
+    for (const value of [
+      '~',
+      '~/custom pi',
+      ' ~/custom pi ',
+      ...(platform === 'win32' ? [String.raw`~\custom pi`] : []),
+    ]) {
+      it(`expands Pi home paths for ${JSON.stringify(value)} on ${platform}`, () => {
+        const env = { PI_CODING_AGENT_DIR: value, CLAUDE_CONFIG_DIR: value };
+        const expected = path.join(home, value.trim().slice(2));
+        expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.resolve(value.trim()));
+        expect(resolveAgentConfigEnvOverrides(env, platform, home)).toEqual({
+          PI_CODING_AGENT_DIR: expected,
+          CLAUDE_CONFIG_DIR: path.resolve(value.trim()),
+        });
+      });
+    }
+    it(`keeps named-user tilde paths literal on ${platform}`, () => {
+      expect(resolvePiConfigDir(home, { PI_CODING_AGENT_DIR: '~other/pi' }, platform)).toBe(
+        path.resolve('~other/pi'),
+      );
+    });
     for (const value of [undefined, '', '  ']) {
       it(`uses defaults on ${platform} for ${JSON.stringify(value)}`, () => {
         const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
@@ -113,6 +135,12 @@ describe('agent configuration environment warnings', () => {
     );
     expect(warning).toContain('CLAUDE_CONFIG_DIR');
     expect(warning).toContain('literal "~"');
+    expect(
+      findInvalidAgentConfigEnvWarning(
+        { envVar: 'PI_CODING_AGENT_DIR', kind: 'directory' },
+        { PI_CODING_AGENT_DIR: '~' },
+      ),
+    ).toBeUndefined();
   });
 
   it('warns when a directory variable points to an existing file or under a file ancestor', () => {
