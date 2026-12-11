@@ -45,6 +45,7 @@ function createFakeSonar(answer: (call: HookCall) => Answer) {
     callback: (error: Error | null, stdout: string) => void,
   ) => ({
     stdin: {
+      on: () => undefined,
       end: (rawPayload: string) => {
         const call = {
           subcommand: args[1],

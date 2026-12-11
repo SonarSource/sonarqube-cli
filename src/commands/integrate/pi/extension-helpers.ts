@@ -24,11 +24,12 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOOK_TIMEOUT_MS = 60000;
+const MAX_HOOK_OUTPUT_BYTES = 64 * 1024 * 1024;
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
 function runHook<T>(subcommand: string, payload: unknown, timeout: number = HOOK_TIMEOUT_MS, cwd?: string): Promise<T> {
   return new Promise((resolvePromise, reject) => {
-    const child = execFile('sonar', ['hook', ...subcommand.split(' ')], { timeout, cwd }, (error, stdout) => {
+    const child = execFile('sonar', ['hook', ...subcommand.split(' ')], { timeout, cwd, maxBuffer: MAX_HOOK_OUTPUT_BYTES }, (error, stdout) => {
       if (error) return reject(error);
       try {
         resolvePromise(JSON.parse(stdout) as T);
@@ -36,6 +37,7 @@ function runHook<T>(subcommand: string, payload: unknown, timeout: number = HOOK
         reject(parseError);
       }
     });
+    child.stdin?.on('error', reject);
     child.stdin?.end(JSON.stringify(payload));
   });
 }

@@ -74,5 +74,6 @@ for (const step of input.steps) {
   results.push((await handler(step.payload, ctx)) ?? null);
 }
 
-process.stdout.write(JSON.stringify({ registered: [...handlers.keys()], results, sentMessages }));
+const output = JSON.stringify({ registered: [...handlers.keys()], results, sentMessages });
+await new Promise((done) => process.stdout.write(output, done));
 process.exit(0);
