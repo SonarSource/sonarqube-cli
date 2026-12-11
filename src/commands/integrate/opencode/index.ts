@@ -21,6 +21,10 @@
 // Integrate command — setup SonarQube integration for OpenCode.
 
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import {
+  resolveOpenCodeConfigDir,
+  resolveOpenCodeMcpFile,
+} from '@/core/host/environment/agent-config-dir.ts';
 import { printAgentNonInteractiveAlternativeHint } from '@/core/ui/components/agent-prompt-hint.ts';
 
 import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
@@ -52,6 +56,10 @@ export async function integrateOpenCode(
 
   await finalizeAgentInstall<OpenCodeIntegrationOptions>({
     integrationId: OPENCODE_INTEGRATION_ID,
+    attrs: {
+      openCodeConfigDir: resolveOpenCodeConfigDir(),
+      openCodeMcpFile: resolveOpenCodeMcpFile(),
+    },
     options,
     auth,
     ctx,

@@ -414,6 +414,115 @@ describe('relocated agent configuration', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'relocates OpenCode plugins, skills, AGENTS.md cleanup, and custom OPENCODE_CONFIG MCP file with status, update, and reset',
+    async () => {
+      const serverUrl = await setupVortexServer(harness);
+      const customDir = join(harness.userHome.path, 'custom opencode');
+      const customConfig = join(harness.userHome.path, 'custom files', 'my-opencode.json');
+      harness.withExtraEnv({
+        OPENCODE_CONFIG_DIR: customDir,
+        OPENCODE_CONFIG: customConfig,
+        SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+        SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
+      });
+      harness.userHome.writeFile(
+        'custom opencode/AGENTS.md',
+        'User guidance\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nlegacy sqaa\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
+      harness.userHome.writeFile(
+        '.config/opencode/AGENTS.md',
+        'Default guidance\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nkeep untouched\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
+
+      const install = await harness.run('integrate opencode --non-interactive');
+      expect(install.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom opencode/plugins/sonar-secrets.ts')).toBe(true);
+      expect(harness.userHome.exists('custom opencode/plugins/sonar-sqaa.ts')).toBe(true);
+      expect(
+        harness.userHome.exists('custom opencode/skills/sonar-context-augmentation/SKILL.md'),
+      ).toBe(true);
+      expect(harness.userHome.exists('custom files/my-opencode.json')).toBe(true);
+      expect(harness.userHome.exists('custom opencode/opencode.json')).toBe(false);
+      expect(harness.userHome.exists('.config/opencode/plugins/sonar-secrets.ts')).toBe(false);
+      expect(harness.userHome.exists('.config/opencode/opencode.json')).toBe(false);
+      const agentsMd = harness.userHome.file('custom opencode', 'AGENTS.md').asText();
+      expect(agentsMd).toContain('User guidance');
+      expect(agentsMd).not.toContain('legacy sqaa');
+      expect(agentsMd).toContain('sonar-context-augmentation-protocol');
+      expect(harness.userHome.file('.config', 'opencode', 'AGENTS.md').asText()).toContain(
+        'keep untouched',
+      );
+
+      // status recognizes custom OPENCODE_CONFIG filename via integrationId ('opencode')
+      harness.state().withRawState(harness.stateJsonFile.asText());
+      const status = await harness.run('system status --format json');
+      expect(status.exitCode).toBe(0);
+      const statusJson = JSON.parse(status.stdout) as {
+        integrations: Array<{
+          id: string;
+          path?: string;
+          mcp?: { configured: boolean; valid: boolean };
+        }>;
+      };
+      const ocEntry = statusJson.integrations.find((entry) => entry.id === 'opencode');
+      expect(ocEntry?.path).toContain('custom opencode');
+      expect(ocEntry?.mcp).toEqual({ configured: true, valid: true });
+
+      // Strip OpenCode attrs so post-update reconcile exercises recordedResources fallback
+      const state = harness.stateJsonFile.asJson() as CliState;
+      state.config.cliVersion = '1.14.0';
+      for (const integration of state.integrations.installed) {
+        for (const feature of integration.features) {
+          delete feature.attrs?.openCodeConfigDir;
+          delete feature.attrs?.openCodeMcpFile;
+        }
+      }
+      harness.state().withRawState(JSON.stringify(state));
+      rmSync(join(customDir, 'plugins', 'sonar-secrets.ts'));
+      harness.userHome.writeFile('other opencode/plugins/sonar-secrets.ts', '// other profile');
+      harness.withExtraEnv({
+        OPENCODE_CONFIG_DIR: join(harness.userHome.path, 'other opencode'),
+        OPENCODE_CONFIG: join(harness.userHome.path, 'other files', 'other.json'),
+      });
+      const update = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+      expect(update.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom opencode/plugins/sonar-secrets.ts')).toBe(true);
+      expect(harness.userHome.exists('other files/other.json')).toBe(false);
+      expect(harness.userHome.file('other opencode', 'plugins', 'sonar-secrets.ts').asText()).toBe(
+        '// other profile',
+      );
+
+      // Reset removes originally installed files and leaves active env locations untouched
+      const reset = await harness.run('system reset --force');
+      expect(reset.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom opencode/plugins/sonar-secrets.ts')).toBe(false);
+      expect(harness.userHome.exists('custom files/my-opencode.json')).toBe(false);
+      expect(harness.userHome.file('custom opencode', 'AGENTS.md').asText().trim()).toBe(
+        'User guidance',
+      );
+      expect(harness.userHome.file('other opencode', 'plugins', 'sonar-secrets.ts').asText()).toBe(
+        '// other profile',
+      );
+    },
+    { timeout: 60000 },
+  );
+
+  it(
+    'detects opencode through its relocated OPENCODE_CONFIG_DIR directory',
+    async () => {
+      const configPath = join(harness.userHome.path, 'custom opencode');
+      mkdirSync(configPath, { recursive: true });
+      harness.withExtraEnv({ OPENCODE_CONFIG_DIR: configPath });
+      const session = harness.runInteractive('integrate');
+      await session.waitText('Detected agents on your machine: OpenCode');
+      session.keyCtrlC();
+      const result = await session.waitFinish();
+      expect(result.stdout).toContain('Detected agents on your machine:');
+    },
+    { timeout: 30000 },
+  );
+
   for (const agent of ['claude', 'pi'] as const) {
     const variable = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'PI_CODING_AGENT_DIR';
     const configDir = `custom ${agent}`;

@@ -18,12 +18,13 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'bun:test';
 
 import { VORTEX_FEATURE_ID } from '@/commands/integrate/_common/vortex.ts';
 import {
+  openCodeConfigDir,
   openCodeIntegration,
   resolveOpenCodeAgentsMdPath,
   resolveOpenCodeCagSkillPath,
@@ -35,6 +36,7 @@ import type { IntegrationContext } from '@/core/framework/features';
 import { isFeatureContainer } from '@/core/framework/features/types.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
+import { restoreEnv } from '../../../../_common/isolated-cli-env.ts';
 
 function fakeContext(scope: IntegrationContext['scope'], targetRoot: string): IntegrationContext {
   return {
@@ -115,6 +117,124 @@ describe('resolveOpenCodeMcpConfigPath', () => {
   it('writes to <project>/opencode.json for the project scope', () => {
     expect(resolveOpenCodeMcpConfigPath(fakeContext('project', '/project/root'))).toBe(
       join('/project/root', 'opencode.json'),
+    );
+  });
+});
+
+describe('relocated OpenCode configuration', () => {
+  it('honours OPENCODE_CONFIG_DIR and OPENCODE_CONFIG for global scope while keeping project scope unchanged', () => {
+    const prevDir = process.env.OPENCODE_CONFIG_DIR;
+    const prevFile = process.env.OPENCODE_CONFIG;
+    const expectedDir = resolve('/custom/opencode dir');
+    const expectedFile = resolve('/custom/my-oc.json');
+    process.env.OPENCODE_CONFIG_DIR = '/custom/opencode dir';
+    process.env.OPENCODE_CONFIG = '/custom/my-oc.json';
+    try {
+      expect(resolveOpenCodeSecretsPluginPath(fakeContext('global', '/home/jonathan'))).toBe(
+        join(expectedDir, 'plugins', 'sonar-secrets.ts'),
+      );
+      expect(resolveOpenCodeCagSkillPath(fakeContext('global', '/home/jonathan'))).toBe(
+        join(expectedDir, 'skills', 'sonar-context-augmentation', 'SKILL.md'),
+      );
+      expect(resolveOpenCodeAgentsMdPath(fakeContext('global', '/home/jonathan'))).toBe(
+        join(expectedDir, 'AGENTS.md'),
+      );
+      expect(resolveOpenCodeMcpConfigPath(fakeContext('global', '/home/jonathan'))).toBe(
+        expectedFile,
+      );
+      expect(resolveOpenCodeSecretsPluginPath(fakeContext('project', '/project/root'))).toBe(
+        join('/project/root', '.opencode', 'plugins', 'sonar-secrets.ts'),
+      );
+      expect(resolveOpenCodeMcpConfigPath(fakeContext('project', '/project/root'))).toBe(
+        join('/project/root', 'opencode.json'),
+      );
+    } finally {
+      restoreEnv('OPENCODE_CONFIG_DIR', prevDir);
+      restoreEnv('OPENCODE_CONFIG', prevFile);
+    }
+  });
+
+  it('preserves recorded OpenCode paths on update from attrs or recorded resources', () => {
+    const home = resolve('/home/jonathan');
+    const recordedDir = resolve('/recorded/oc');
+    const fromPlugin = resolve('/from-plugin');
+    const fromSkill = resolve('/from-skill');
+    const fromAgentsMd = resolve('/from-agents');
+    const recordedMcp = resolve('/recorded/custom.json');
+    const fromMcp = resolve('/from-mcp/my-config.json');
+    const recordedMeta = {
+      updatedByCliVersion: '1.15.0',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const updateBase: IntegrationContext = {
+      ...fakeContext('global', home),
+      executionMode: 'update',
+    };
+    expect(openCodeConfigDir({ ...updateBase, attrs: { openCodeConfigDir: recordedDir } })).toBe(
+      recordedDir,
+    );
+    expect(
+      openCodeConfigDir({
+        ...updateBase,
+        recordedResources: [
+          {
+            id: 'opencode-secrets-plugin',
+            resourceType: 'whole-file',
+            path: join(fromPlugin, 'plugins', 'sonar-secrets.ts'),
+            ...recordedMeta,
+          },
+        ],
+      }),
+    ).toBe(fromPlugin);
+    expect(
+      openCodeConfigDir({
+        ...updateBase,
+        recordedResources: [
+          {
+            id: 'context-augmentation-skill',
+            resourceType: 'whole-file',
+            path: join(fromSkill, 'skills', 'sonar-context-augmentation', 'SKILL.md'),
+            ...recordedMeta,
+          },
+        ],
+      }),
+    ).toBe(fromSkill);
+    expect(
+      openCodeConfigDir({
+        ...updateBase,
+        recordedResources: [
+          {
+            id: 'sqaa-instructions-file',
+            resourceType: 'text-snippet',
+            path: join(fromAgentsMd, 'AGENTS.md'),
+            ...recordedMeta,
+          },
+        ],
+      }),
+    ).toBe(fromAgentsMd);
+    expect(openCodeConfigDir(updateBase)).toBe(join(home, '.config', 'opencode'));
+
+    expect(
+      resolveOpenCodeMcpConfigPath({
+        ...updateBase,
+        attrs: { openCodeMcpFile: recordedMcp },
+      }),
+    ).toBe(recordedMcp);
+    expect(
+      resolveOpenCodeMcpConfigPath({
+        ...updateBase,
+        recordedResources: [
+          {
+            id: 'mcp-config',
+            resourceType: 'json-patch',
+            path: fromMcp,
+            ...recordedMeta,
+          },
+        ],
+      }),
+    ).toBe(fromMcp);
+    expect(resolveOpenCodeMcpConfigPath(updateBase)).toBe(
+      join(home, '.config', 'opencode', 'opencode.json'),
     );
   });
 });
