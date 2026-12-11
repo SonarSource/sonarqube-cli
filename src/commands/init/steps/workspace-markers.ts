@@ -22,6 +22,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { findGitRoot } from '@/core/host/git/discover.ts';
+import logger from '@/core/observability/logger.ts';
 
 /** Maven and Gradle module files are left out: such a build is usually one SonarQube project. */
 const WORKSPACE_FILES = [
@@ -44,23 +45,37 @@ export function hasWorkspaceMarkers(projectRoot: string): boolean {
   );
 }
 
-function hasPackageWorkspaces(root: string): boolean {
+/** A missing file just means no marker; an unreadable or invalid one is logged, as the hint then silently disappears. */
+function readMarkerFile(path: string): string | undefined {
   try {
-    const manifest: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      logger.debug(`Could not read ${path} to look for a workspace: ${(error as Error).message}`);
+    }
+    return undefined;
+  }
+}
+
+function hasPackageWorkspaces(root: string): boolean {
+  const path = join(root, 'package.json');
+  const content = readMarkerFile(path);
+  if (content === undefined) return false;
+  try {
+    const manifest: unknown = JSON.parse(content);
     return (
       manifest !== null && typeof manifest === 'object' && Object.hasOwn(manifest, 'workspaces')
     );
-  } catch {
+  } catch (error) {
+    logger.debug(`Could not parse ${path} to look for a workspace: ${(error as Error).message}`);
     return false;
   }
 }
 
 function hasCargoWorkspace(root: string): boolean {
-  try {
-    return readFileSync(join(root, 'Cargo.toml'), 'utf8')
-      .split('\n')
-      .some((line) => line.split('#', 1)[0].trim() === '[workspace]');
-  } catch {
-    return false;
-  }
+  return (
+    readMarkerFile(join(root, 'Cargo.toml'))
+      ?.split('\n')
+      .some((line) => line.split('#', 1)[0].trim() === '[workspace]') ?? false
+  );
 }

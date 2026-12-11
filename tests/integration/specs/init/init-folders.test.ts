@@ -400,6 +400,44 @@ describe('init folder arguments', () => {
     expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
     expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
   });
+  describe('workspace hint', () => {
+    const HINT = 'This repo may have several projects';
+    beforeEach(async () => {
+      const server = await harness
+        .newFakeServer()
+        .asSonarCloud()
+        .withAuthToken('folder-test-token')
+        .withOrganizations([
+          { key: 'my-org', name: 'My org', alm: { key: 'github' }, actions: { admin: true } },
+        ])
+        .withDopRepositories('my-org', [
+          { id: 'repo-1', name: 'repository', slug: 'example/repository' },
+        ])
+        .start();
+      harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+      git(
+        ['remote', 'add', 'origin', 'https://github.com/example/repository.git'],
+        harness.cwd.path,
+      );
+      harness.cwd.writeFile('pnpm-workspace.yaml', 'packages: [api, web]');
+    });
+
+    it('is not shown when a folder argument names the folder', async () => {
+      const result = await harness.run('init api --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain(HINT);
+    });
+
+    it('is not shown in interactive mode, which offers the folders itself', async () => {
+      const session = harness.runInteractive('init');
+      await session.waitText('Set up several projects in this repo');
+      session.keyEnter();
+      await session.decline('Set up your coding agents');
+      const result = await session.waitFinish();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain(HINT);
+    });
+  });
   it('does not repeat the workspace hint when the repo already has one project set up', async () => {
     const server = await harness
       .newFakeServer()
