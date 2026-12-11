@@ -60,6 +60,22 @@ describe('detectInstalledAgents', () => {
     expect(detectInstalledAgents(home, env)).toEqual(['claude', 'pi']);
   });
 
+  it('detects relocated Codex via CODEX_HOME without checking ~/.codex', () => {
+    const env = {
+      ...hermeticEnv(),
+      CODEX_HOME: join(home, 'custom codex'),
+    };
+    mkdirSync(join(home, '.codex'));
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.CODEX_HOME);
+    expect(detectInstalledAgents(home, env)).toEqual(['codex']);
+  });
+
+  it('falls back to ~/.codex when CODEX_HOME is empty or whitespace', () => {
+    mkdirSync(join(home, '.codex'));
+    expect(detectInstalledAgents(home, { ...hermeticEnv(), CODEX_HOME: '   ' })).toEqual(['codex']);
+  });
+
   it('detects nothing in an empty home directory', () => {
     expect(detectInstalledAgents(home, hermeticEnv())).toEqual([]);
   });

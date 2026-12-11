@@ -18,18 +18,25 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
 import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateCodex } from '@/commands/integrate/codex';
+import { codexConfigDir, codexHookContext } from '@/commands/integrate/codex/declaration.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import * as token from '@/core/auth/token.ts';
 import { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import type { IntegrationContext } from '@/core/framework/features';
 import * as registry from '@/core/framework/features';
+import { getDefaultState } from '@/core/state/state.ts';
 import { VortexEntitlementClient } from '@/core/vortex/entitlement.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
+import { restoreEnv } from '../../../../_common/isolated-cli-env.ts';
 
 const SERVER_AUTH = new ResolvedAuth({
   token: 'test-token',
@@ -109,5 +116,70 @@ describe('integrateCodex', () => {
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
     expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
+  });
+
+  it('records resolved codexConfigDir in integration attrs', async () => {
+    await integrateCodex({}, SERVER_CTX);
+
+    expect(installIntegrationSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        integrationId: 'codex',
+        attrs: expect.objectContaining({
+          codexConfigDir: join(homedir(), '.codex'),
+        }),
+      }),
+    );
+  });
+
+  it('keeps project-scope codex config under targetRoot even when CODEX_HOME is set', () => {
+    const previous = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = '/custom/codex';
+    try {
+      const context: IntegrationContext = {
+        state: getDefaultState('test'),
+        targetRoot: '/tmp/project',
+        scope: 'project',
+        executionMode: 'install',
+        console: fake,
+        resolvedDependencies: new Map(),
+      };
+      expect(codexConfigDir(context)).toBe(join('/tmp/project', '.codex'));
+      expect(codexHookContext(context)).toBe(context);
+    } finally {
+      restoreEnv('CODEX_HOME', previous);
+    }
+  });
+
+  it('preserves recorded codex paths on update from attrs or recorded resources', () => {
+    const home = resolve('/Users/me');
+    const recordedDir = resolve('/recorded/codex');
+    const fromAgentsMd = resolve('/from-agents');
+    const meta = { updatedByCliVersion: '1.15.0', updatedAt: '2026-01-01T00:00:00.000Z' };
+    const base: IntegrationContext = {
+      state: getDefaultState('test'),
+      targetRoot: home,
+      scope: 'global',
+      executionMode: 'update',
+      console: fake,
+      resolvedDependencies: new Map(),
+    };
+    expect(codexConfigDir({ ...base, attrs: { codexConfigDir: recordedDir } })).toBe(recordedDir);
+    expect(
+      codexConfigDir({
+        ...base,
+        recordedResources: [
+          {
+            id: 'codex-secrets-instructions',
+            resourceType: 'text-snippet',
+            path: join(fromAgentsMd, 'AGENTS.md'),
+            ...meta,
+          },
+        ],
+      }),
+    ).toBe(fromAgentsMd);
+    expect(codexConfigDir(base)).toBe(join(home, '.codex'));
+    expect(codexHookContext({ ...base, attrs: { codexConfigDir: recordedDir } })).toMatchObject({
+      hookConfigRoot: recordedDir,
+    });
   });
 });

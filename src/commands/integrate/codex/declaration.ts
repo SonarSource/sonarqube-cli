@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type {
   IntegrationContext,
@@ -27,7 +27,12 @@ import type {
   SubfeatureDeclaration,
 } from '@/core/framework/features';
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
+import { resolveCodexConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
+import {
+  reRootGlobalHookContext,
+  resolveRecordedConfigPath,
+} from '../_common/agent-config-path.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createCompletionAnalysisHookSubfeature } from '../_common/features/completion-analysis-hook-feature.ts';
 import {
@@ -64,6 +69,29 @@ const POSTTOOL_SECRETS_SCRIPT_REL = 'sonar-secrets/build-scripts/posttool-secret
 const POSTTOOL_SQAA_SCRIPT_REL = 'sonar-sqaa/build-scripts/posttool-sqaa';
 const SESSION_START_CONTEXT_LIMIT = 5_000;
 
+export function codexConfigDir(context: IntegrationContext): string {
+  if (context.scope !== 'global') return join(context.targetRoot, CODEX_CONFIG_DIR);
+  return resolveRecordedConfigPath(
+    context,
+    'codexConfigDir',
+    (resources) => {
+      const configPath = resources.find(
+        (resource) =>
+          resource.path &&
+          (basename(resource.path) === HOOKS_FILE ||
+            basename(resource.path) === CONFIG_TOML_FILE ||
+            basename(resource.path) === AGENTS_MD_FILE),
+      )?.path;
+      return configPath ? dirname(configPath) : undefined;
+    },
+    resolveCodexConfigDir,
+  );
+}
+
+export function codexHookContext(context: IntegrationContext): IntegrationContext {
+  return reRootGlobalHookContext(context, codexConfigDir);
+}
+
 export const CODEX_INTEGRATION_ID = 'codex';
 export const CODEX_HOOKS_CONFIG_RESOURCE_ID = 'codex-hooks-config';
 const CODEX_DISPLAY_NAME = 'Codex';
@@ -77,12 +105,17 @@ const codexVortexFeature = (() => {
       createCompletionAnalysisHookSubfeature<CodexIntegrationOptions>({
         agent: 'codex',
         configDir: CODEX_CONFIG_DIR,
+        resolveContext: codexHookContext,
         settingsPath: resolveCodexHooksPath,
       }),
       createContextAugmentationSubfeature<CodexIntegrationOptions>({
         agent: 'codex',
         scriptPath: (context) =>
-          resolveAgentHookScriptPath(context, CODEX_CONFIG_DIR, SESSION_START_SCRIPT_REL),
+          resolveAgentHookScriptPath(
+            codexHookContext(context),
+            CODEX_CONFIG_DIR,
+            SESSION_START_SCRIPT_REL,
+          ),
         hookConfigResource: createCagHookConfigResource(),
       }),
     ],
@@ -144,7 +177,7 @@ function createSessionStartHookEntry(
   matcher: string | undefined,
 ) {
   return createAgentHookEntry(
-    context,
+    codexHookContext(context),
     CODEX_CONFIG_DIR,
     eventType,
     matcher,
@@ -164,7 +197,11 @@ function createSqaaPostToolUseHookSubfeature(): SubfeatureDeclaration<CodexInteg
         id: 'posttool-sqaa-script',
         displayName: 'Codex PostToolUse hook script',
         targetPath: (context) =>
-          resolveAgentHookScriptPath(context, CODEX_CONFIG_DIR, POSTTOOL_SQAA_SCRIPT_REL),
+          resolveAgentHookScriptPath(
+            codexHookContext(context),
+            CODEX_CONFIG_DIR,
+            POSTTOOL_SQAA_SCRIPT_REL,
+          ),
         content: {
           unix: buildUnixHookScript('codex-post-tool-use'),
           windows: buildWindowsHookScript('codex-post-tool-use'),
@@ -179,7 +216,7 @@ function createSqaaPostToolUseHookSubfeature(): SubfeatureDeclaration<CodexInteg
         patch: (document, context) =>
           upsertAgentHooks(document, [
             createAgentHookEntry(
-              context,
+              codexHookContext(context),
               CODEX_CONFIG_DIR,
               'PostToolUse',
               'apply_patch',
@@ -195,18 +232,18 @@ function createSqaaPostToolUseHookSubfeature(): SubfeatureDeclaration<CodexInteg
 
 function resolveCodexAgentsMdPath(context: IntegrationContext): string {
   // Codex reads project guidance from `AGENTS.md` at the repository root, and
-  // global guidance from `~/.codex/AGENTS.md`.
+  // global guidance from `<CODEX_HOME>/AGENTS.md` (default `~/.codex/AGENTS.md`).
   return context.scope === 'global'
-    ? join(context.targetRoot, CODEX_CONFIG_DIR, AGENTS_MD_FILE)
+    ? join(codexConfigDir(context), AGENTS_MD_FILE)
     : join(context.targetRoot, AGENTS_MD_FILE);
 }
 
 function resolveCodexHooksPath(context: IntegrationContext): string {
-  return join(context.targetRoot, CODEX_CONFIG_DIR, HOOKS_FILE);
+  return join(codexConfigDir(context), HOOKS_FILE);
 }
 
 function resolveCodexMcpConfigPath(context: IntegrationContext): string {
-  return join(context.targetRoot, CODEX_CONFIG_DIR, CONFIG_TOML_FILE);
+  return join(codexConfigDir(context), CONFIG_TOML_FILE);
 }
 
 function resolveCodexSkillPath(context: IntegrationContext): string {
@@ -216,6 +253,7 @@ function resolveCodexSkillPath(context: IntegrationContext): string {
 function createCodexSecretsDetectionResources(): ResourceDeclaration[] {
   return createSonarSecretsHooksResources({
     configDir: CODEX_CONFIG_DIR,
+    resolveContext: codexHookContext,
     hooksConfigFileName: HOOKS_FILE,
     scripts: [
       {

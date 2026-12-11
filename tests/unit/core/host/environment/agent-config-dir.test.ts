@@ -29,6 +29,7 @@ import {
   resolveAgentConfigEnvOverrides,
   resolveClaudeConfigDir,
   resolveClaudeMcpFile,
+  resolveCodexConfigDir,
   resolvePiConfigDir,
   warnInvalidAgentConfigEnv,
 } from '@/core/host/environment/agent-config-dir.ts';
@@ -64,10 +65,15 @@ describe('agent configuration directories', () => {
     });
     for (const value of [undefined, '', '  ']) {
       it(`uses defaults on ${platform} for ${JSON.stringify(value)}`, () => {
-        const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
+        const env = {
+          CLAUDE_CONFIG_DIR: value,
+          PI_CODING_AGENT_DIR: value,
+          CODEX_HOME: value,
+        };
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.join(home, '.claude'));
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(home, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(path.join(home, '.pi', 'agent'));
+        expect(resolveCodexConfigDir(home, env, platform)).toBe(path.join(home, '.codex'));
       });
     }
     for (const value of [
@@ -77,14 +83,23 @@ describe('agent configuration directories', () => {
       ' config with edge spaces ',
     ]) {
       it(`resolves ${JSON.stringify(value)} on ${platform}`, () => {
-        const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
+        const env = {
+          CLAUDE_CONFIG_DIR: value,
+          PI_CODING_AGENT_DIR: value,
+          CODEX_HOME: value,
+        };
         const expected = path.resolve(value.trim());
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(expected);
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(expected, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveCodexConfigDir(home, env, platform)).toBe(expected);
         expect(resolveAgentConfigEnvOverrides(env, platform)).toEqual({
           CLAUDE_CONFIG_DIR: expected,
           PI_CODING_AGENT_DIR: expected,
+          CODEX_HOME: expected,
+        });
+        expect(resolveAgentConfigEnvOverrides({ CODEX_HOME: value }, platform, home)).toEqual({
+          CODEX_HOME: expected,
         });
       });
     }
@@ -135,6 +150,12 @@ describe('agent configuration environment warnings', () => {
     );
     expect(warning).toContain('CLAUDE_CONFIG_DIR');
     expect(warning).toContain('literal "~"');
+    expect(
+      findInvalidAgentConfigEnvWarning(
+        { envVar: 'CODEX_HOME', kind: 'directory' },
+        { CODEX_HOME: '~/.my-codex' },
+      ),
+    ).toContain('CODEX_HOME');
     expect(
       findInvalidAgentConfigEnvWarning(
         { envVar: 'PI_CODING_AGENT_DIR', kind: 'directory' },
