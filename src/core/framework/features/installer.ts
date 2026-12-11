@@ -245,10 +245,14 @@ export class IntegrationInstaller {
     context: IntegrationContext,
     feature: FeatureDeclaration<TOptions>,
     callbacks: RemoveFeatureCallbacks<TOptions> = {},
+    installedFeature?: InstalledIntegrationFeature,
   ): Promise<void> {
     const subfeatures = declaredSubfeatures(feature);
     for (const resource of resolveAllResources(feature, subfeatures)) {
-      await resource.remove(context);
+      const recorded = installedFeature
+        ? recordedFeatureResources(installedFeature).find((entry) => entry.id === resource.id)
+        : undefined;
+      await resource.remove({ ...context, resourcePath: recorded?.path }); // NOSONAR: resources can patch the same file and must be removed in order.
       callbacks.onResourceRemoved?.(resource);
     }
 
@@ -285,7 +289,9 @@ export class IntegrationInstaller {
       if (application.removeExternal) {
         await application.removeExternal(); // NOSONAR: feature removals and state updates must remain ordered.
       } else {
-        await this.removeFeature(context, feature, options.callbacks ?? {});
+        const installedFeature = findInstalledFeature(state, context, integration, feature);
+        const callbacks = options.callbacks ?? {};
+        await this.removeFeature(context, feature, callbacks, installedFeature); // NOSONAR: feature removals and state updates must remain ordered.
       }
 
       removeInstalledFeature(state, context, integration, feature);
@@ -340,7 +346,11 @@ export class IntegrationInstaller {
 
     for (const resource of subfeature.resources ?? []) {
       if (recordedResourceIds.has(resource.id)) {
-        await resource.remove(context);
+        const removalContext = {
+          ...context,
+          resourcePath: recorded.resources?.find((entry) => entry.id === resource.id)?.path,
+        };
+        await resource.remove(removalContext); // NOSONAR: resources can patch the same file and must be removed in order.
       }
     }
 

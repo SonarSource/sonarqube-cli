@@ -57,7 +57,7 @@ export async function resolvePath(
   context: IntegrationContext,
   path: PathResolver,
 ): Promise<string> {
-  return typeof path === 'function' ? path(context) : path;
+  return context.resourcePath ?? (typeof path === 'function' ? path(context) : path);
 }
 
 export async function writeFileIfChanged(

@@ -108,7 +108,11 @@ export function resolveAgentHookScriptPath(
   configDir: string,
   scriptPath: string,
 ): string {
-  return join(context.targetRoot, configDir, HOOKS_DIR, `${scriptPath}${hookScriptExtension()}`);
+  return join(
+    context.hookConfigRoot ?? join(context.targetRoot, configDir),
+    HOOKS_DIR,
+    `${scriptPath}${hookScriptExtension()}`,
+  );
 }
 
 function resolveHookCommandPath(context: IntegrationContext, relativePath: string): string {
@@ -133,7 +137,9 @@ export function resolveAgentHookCommand(
 ): string {
   const extension = process.platform === 'win32' ? '.ps1' : '.sh';
   const relativePath = join(configDir, HOOKS_DIR, `${scriptPath}${extension}`);
-  const commandPath = resolveHookCommandPath(context, relativePath);
+  const commandPath = context.hookConfigRoot
+    ? join(context.hookConfigRoot, HOOKS_DIR, `${scriptPath}${extension}`)
+    : resolveHookCommandPath(context, relativePath);
 
   if (process.platform === 'win32') {
     return `powershell -NoProfile -ExecutionPolicy Bypass -File ${quoteWindowsHookScriptPath(commandPath.replaceAll('\\', '/'))}`;

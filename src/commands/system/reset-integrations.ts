@@ -131,7 +131,7 @@ async function tryRemoveInstalledFeature(
   );
 
   try {
-    await integrationInstaller.removeFeature(context, featureDeclaration);
+    await integrationInstaller.removeFeature(context, featureDeclaration, {}, installedFeature);
     return {
       status: 'removed',
       integrationStateId: installed.id,

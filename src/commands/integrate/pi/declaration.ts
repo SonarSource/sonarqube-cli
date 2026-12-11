@@ -27,6 +27,7 @@ import type {
   SubfeatureDeclaration,
 } from '@/core/framework/features';
 import { wholeFile } from '@/core/framework/features';
+import { resolvePiConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationExtensionSubfeature } from '../_common/features/context-augmentation-feature.ts';
@@ -43,7 +44,11 @@ import {
 import { PI_SQAA_EXTENSION_CONTENT } from './sqaa-extension-content.ts';
 
 const PI_PROJECT_CONFIG_DIR = '.pi';
-const PI_GLOBAL_CONFIG_DIR = join('.pi', 'agent');
+function piConfigDir(context: IntegrationContext): string {
+  if (context.scope !== 'global') return join(context.targetRoot, PI_PROJECT_CONFIG_DIR);
+  const recorded = context.executionMode === 'update' ? context.attrs?.piConfigDir : undefined;
+  return typeof recorded === 'string' ? recorded : resolvePiConfigDir(context.targetRoot);
+}
 const EXTENSIONS_DIR = 'extensions';
 const SECRETS_EXTENSION_FILE = 'sonar-secrets.ts';
 const SQAA_EXTENSION_FILE = 'sonar-sqaa.ts';
@@ -54,8 +59,7 @@ export const PI_INTEGRATION_ID = 'pi';
 const PI_DISPLAY_NAME = 'Pi';
 
 function resolveExtensionFilePath(context: IntegrationContext, fileName: string): string {
-  const configDir = context.scope === 'global' ? PI_GLOBAL_CONFIG_DIR : PI_PROJECT_CONFIG_DIR;
-  return join(context.targetRoot, configDir, EXTENSIONS_DIR, fileName);
+  return join(piConfigDir(context), EXTENSIONS_DIR, fileName);
 }
 
 export function resolvePiSecretsExtensionPath(context: IntegrationContext): string {
@@ -71,8 +75,7 @@ export function resolvePiCagExtensionPath(context: IntegrationContext): string {
 }
 
 export function resolvePiMcpConfigPath(context: IntegrationContext): string {
-  const configDir = context.scope === 'global' ? PI_GLOBAL_CONFIG_DIR : PI_PROJECT_CONFIG_DIR;
-  return join(context.targetRoot, configDir, MCP_CONFIG_FILE);
+  return join(piConfigDir(context), MCP_CONFIG_FILE);
 }
 
 function createSqaaExtensionSubfeature(): SubfeatureDeclaration<IntegrateAgentOptions> {

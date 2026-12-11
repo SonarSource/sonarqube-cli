@@ -41,6 +41,7 @@ import type {
   ResolvedNetworkConfig,
 } from '@/core/host/connectivity/types.ts';
 import { CURRENT_DISTRIBUTION } from '@/core/host/distribution.ts';
+import { resolveClaudeConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 import {
   runtimeHealthMessage,
   runtimeStatusLine,
@@ -162,7 +163,9 @@ interface AuthenticatedChecks {
 type CliUpdateInfo = UpdateCheckResult;
 
 function abbreviatePath(p: string): string {
-  return p.replace(homedir(), '~');
+  const home = homedir();
+  if (p === home) return '~';
+  return p.startsWith(home + '/') || p.startsWith(home + '\\') ? '~' + p.slice(home.length) : p;
 }
 
 function getBinaryDisplayName(binaryId: string): string {
@@ -404,7 +407,9 @@ function getLegacyAgentPath(agentId: string, state: CliState): string | undefine
     const ext = state.agentExtensions.find((e) => e.agentId === 'claude-code' && e.kind === 'hook');
     if (ext) {
       const base = ext.global ? homedir() : ext.projectRoot;
-      return abbreviatePath(join(base, '.claude', 'settings.json'));
+      return abbreviatePath(
+        join(ext.global ? resolveClaudeConfigDir(base) : join(base, '.claude'), 'settings.json'),
+      );
     }
   }
   return undefined;

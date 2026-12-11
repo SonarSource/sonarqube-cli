@@ -1,0 +1,55 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { posix, win32 } from 'node:path';
+
+import { describe, expect, it } from 'bun:test';
+
+import {
+  resolveClaudeConfigDir,
+  resolveClaudeMcpFile,
+  resolvePiConfigDir,
+} from '@/core/host/environment/agent-config-dir.ts';
+
+describe('agent configuration directories', () => {
+  for (const platform of ['linux', 'win32'] as const) {
+    const path = platform === 'win32' ? win32 : posix;
+    const home = platform === 'win32' ? String.raw`C:\Users\me` : '/Users/me';
+    const absolute = platform === 'win32' ? String.raw`D:\custom config` : '/custom config';
+    for (const value of [undefined, '', '  ']) {
+      it(`uses defaults on ${platform} for ${JSON.stringify(value)}`, () => {
+        const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
+        expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.join(home, '.claude'));
+        expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(home, '.claude.json'));
+        expect(resolvePiConfigDir(home, env, platform)).toBe(path.join(home, '.pi', 'agent'));
+      });
+    }
+    for (const value of [absolute, 'relative config', ' config with edge spaces ']) {
+      it(`resolves ${JSON.stringify(value)} on ${platform}`, () => {
+        const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
+        expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.resolve(value));
+        expect(resolveClaudeMcpFile(home, env, platform)).toBe(
+          path.join(path.resolve(value), '.claude.json'),
+        );
+        expect(resolvePiConfigDir(home, env, platform)).toBe(path.resolve(value));
+      });
+    }
+  }
+});
