@@ -227,6 +227,13 @@ async function offerGeneratedProject(
   if (outcome.kind === 'dry-run') {
     return { path, kind: 'would-link', projectKey: mapping.projectKey };
   }
+  if (deps.intent?.kind === 'bind') {
+    return {
+      path,
+      kind: 'failed',
+      reason: `Project '${mapping.projectKey}' already exists and was not linked. Name it with sonar init ${path}=<project key> to map it.`,
+    };
+  }
   return noProjectForRoot(path, false, 'cancelled');
 }
 
@@ -238,11 +245,18 @@ function onboardSelectedRoot(
 ): Promise<MonorepoRootResult> {
   switch (status.kind) {
     case 'existing':
-      // Explicit keys and link/bind intents need no confirmation; otherwise offer the generated key.
-      if (!root.generated || linkOnly || deps.intent?.kind === 'bind') {
+      // A key the user named is consent to map it; one the CLI guessed is asked about, as for a single project.
+      if (!root.generated || linkOnly) {
         return mapExistingRoot(root, deps);
       }
-      return offerGeneratedProject(root, deps);
+      // `--bind` does not claim a guessed project, and without a terminal it cannot be asked.
+      return deps.interactive || deps.intent?.kind !== 'bind'
+        ? offerGeneratedProject(root, deps)
+        : Promise.resolve({
+            path: root.path,
+            kind: 'failed',
+            reason: `Project '${root.mapping.projectKey}' already exists, and nothing says whether ${root.path} belongs to it. Name it with sonar init ${root.path}=<project key> to map it.`,
+          });
     case 'new':
       if (root.userKeyed) {
         return Promise.resolve({
@@ -544,6 +558,13 @@ async function mapExplicitRoots(
       named === undefined
         ? keyForUnkeyedRoot(resolved, recorded, remote, auth)
         : { projectKey: named, generated: false };
+    // Scripts get no say in a guessed key, so link-only wants it named.
+    if (linkOnly && key.generated && !deps.interactive) {
+      throw new InvalidOptionError(
+        `--link needs an existing project for ${path}, but no key is recorded for it.`,
+        `Name it with sonar init ${path}=<project key>.`,
+      );
+    }
     if (projectKey !== undefined) {
       userKeyedRoots.add(pathComparisonKey(resolved));
     }

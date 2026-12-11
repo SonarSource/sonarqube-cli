@@ -41,7 +41,7 @@ import { showAnalysisResults, writeMapping } from './mapping.ts';
  * abandon linking (default no, which reopens the picker) before doing the same. The chosen project
  * is mapped in `.sonar-config.json` and its existing results are shown. `--link`, or a run without a
  * terminal, answers the first question, and `--link <key>` names the project instead. `--bind`
- * also links the found project, so no second project is created.
+ * also links the found project, with a warning, so no second project is created.
  */
 export async function runLinkExisting(
   { projectRoot, projectKey: foundKey, requested, remoteUnbound }: LinkExistingPath,
@@ -59,6 +59,11 @@ export async function runLinkExisting(
     const linked = await linkInChosenFolder(foundKey, projectRoot, deps, remoteUnbound);
     if (linked === null) {
       throw new FolderSelectionCancelledError();
+    }
+    if (intent?.kind === 'bind' && linked.kind === 'linked') {
+      console.warn(
+        `--bind did not create a project: '${linked.projectKey}' already exists for this repository, so the directory was linked to it.`,
+      );
     }
     return linked;
   }
