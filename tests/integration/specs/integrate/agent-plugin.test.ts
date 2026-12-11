@@ -1072,6 +1072,7 @@ describe('agent plugin installation', () => {
   it('prints Grok Build installation instructions', async () => {
     const result = await harness.run('integrate grok-build --non-interactive');
     expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('In Grok Build, run:');
     expect(result.stdout).toContain('/add-plugin sonarqube');
   }, 30000);
 });

@@ -81,7 +81,7 @@ describe('integrate grok-build', () => {
   it('is listed in sonar integrate --help', async () => {
     const result = await harness.run('integrate --help');
     expect(result.stdout).toContain('grok-build');
-    expect(result.stdout).not.toMatch(/\bcursor\b/);
+    expect(result.stdout).not.toMatch(/\bcursor\b/i);
   });
 
   it('keeps cursor as a deprecated alias with one warning and its telemetry identity', async () => {
