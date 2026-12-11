@@ -18,16 +18,23 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { posix, win32 } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, posix, win32 } from 'node:path';
 
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import {
+  findInvalidAgentConfigEnvWarning,
+  resolveAgentConfigEnvOverrides,
   resolveClaudeConfigDir,
   resolveClaudeMcpFile,
   resolveCodexConfigDir,
   resolvePiConfigDir,
+  warnInvalidAgentConfigEnv,
 } from '@/core/host/environment/agent-config-dir.ts';
+
+import { FakeConsole } from '../../../../_common/fake-console.ts';
 
 describe('agent configuration directories', () => {
   for (const platform of ['linux', 'win32'] as const) {
@@ -64,7 +71,97 @@ describe('agent configuration directories', () => {
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(expected, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
         expect(resolveCodexConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveAgentConfigEnvOverrides(env, platform)).toEqual({
+          CLAUDE_CONFIG_DIR: expected,
+          PI_CODING_AGENT_DIR: expected,
+          CODEX_HOME: expected,
+        });
       });
     }
   }
+});
+
+describe('agent configuration environment warnings', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'sonar-agent-env-warn-'));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('returns undefined when the variable is unset, blank, or points to a valid directory path', () => {
+    const existingDir = join(tempDir, 'existing');
+    mkdirSync(existingDir);
+    expect(
+      findInvalidAgentConfigEnvWarning({ envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' }, {}),
+    ).toBeUndefined();
+    expect(
+      findInvalidAgentConfigEnvWarning(
+        { envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' },
+        { CLAUDE_CONFIG_DIR: '   ' },
+      ),
+    ).toBeUndefined();
+    expect(
+      findInvalidAgentConfigEnvWarning(
+        { envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' },
+        { CLAUDE_CONFIG_DIR: existingDir },
+      ),
+    ).toBeUndefined();
+    expect(
+      findInvalidAgentConfigEnvWarning(
+        { envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' },
+        { CLAUDE_CONFIG_DIR: join(tempDir, 'not-yet-created', 'nested') },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('warns on literal tilde paths', () => {
+    const warning = findInvalidAgentConfigEnvWarning(
+      { envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' },
+      { CLAUDE_CONFIG_DIR: '~/.my-claude' },
+    );
+    expect(warning).toContain('CLAUDE_CONFIG_DIR');
+    expect(warning).toContain('literal "~"');
+  });
+
+  it('warns when a directory variable points to an existing file or under a file ancestor', () => {
+    const filePath = join(tempDir, 'not-a-dir');
+    writeFileSync(filePath, 'content');
+
+    const directWarning = findInvalidAgentConfigEnvWarning(
+      { envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' },
+      { CLAUDE_CONFIG_DIR: filePath },
+    );
+    expect(directWarning).toContain('points to a file instead of a directory');
+
+    const nestedWarning = findInvalidAgentConfigEnvWarning(
+      { envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' },
+      { CLAUDE_CONFIG_DIR: join(filePath, 'sub', 'dir') },
+    );
+    expect(nestedWarning).toContain('is not a directory');
+  });
+
+  it('warns when a file variable points to an existing directory', () => {
+    const warning = findInvalidAgentConfigEnvWarning(
+      { envVar: 'CLAUDE_CONFIG_DIR', kind: 'file' },
+      { CLAUDE_CONFIG_DIR: tempDir },
+    );
+    expect(warning).toContain('points to a directory instead of a file');
+  });
+
+  it('emits warnings through console.warn for matching integration specs', () => {
+    const filePath = join(tempDir, 'plain-file');
+    writeFileSync(filePath, 'x');
+    const console = new FakeConsole();
+
+    warnInvalidAgentConfigEnv('claude-code', console, { CLAUDE_CONFIG_DIR: filePath });
+    expect(console.calls.some((call) => call.method === 'warn')).toBe(true);
+
+    const silentConsole = new FakeConsole();
+    warnInvalidAgentConfigEnv('unknown-agent', silentConsole, { CLAUDE_CONFIG_DIR: filePath });
+    expect(silentConsole.calls).toHaveLength(0);
+  });
 });

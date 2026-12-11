@@ -22,11 +22,7 @@ import { homedir } from 'node:os';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { InspectInstalledContext } from '@/core/framework/features/types.ts';
-import {
-  resolveClaudeConfigDir,
-  resolveCodexConfigDir,
-  resolvePiConfigDir,
-} from '@/core/host/environment/agent-config-dir.ts';
+import { resolveAgentConfigEnvOverrides } from '@/core/host/environment/agent-config-dir.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
 import type { Console } from '@/core/ui/console.ts';
 
@@ -67,17 +63,7 @@ export function agentPluginManualInstructions(integrationId: string): string[] {
 }
 
 function pluginProcessEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' };
-  if (process.env.CLAUDE_CONFIG_DIR?.trim()) {
-    env.CLAUDE_CONFIG_DIR = resolveClaudeConfigDir();
-  }
-  if (process.env.PI_CODING_AGENT_DIR?.trim()) {
-    env.PI_CODING_AGENT_DIR = resolvePiConfigDir();
-  }
-  if (process.env.CODEX_HOME?.trim()) {
-    env.CODEX_HOME = resolveCodexConfigDir();
-  }
-  return env;
+  return { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', ...resolveAgentConfigEnvOverrides() };
 }
 
 type RemovalTarget = { command: string; args: string[] };

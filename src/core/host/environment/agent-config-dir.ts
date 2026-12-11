@@ -18,12 +18,45 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { posix, win32 } from 'node:path';
+import { dirname, posix, resolve, win32 } from 'node:path';
+
+import type { Console } from '@/core/ui/console.ts';
+
+export const AGENT_CONFIG_ENV_VARS = [
+  'CLAUDE_CONFIG_DIR',
+  'PI_CODING_AGENT_DIR',
+  'CODEX_HOME',
+] as const;
+
+export type AgentConfigEnvVar = (typeof AGENT_CONFIG_ENV_VARS)[number];
+
+export interface AgentConfigEnvSpec {
+  envVar: AgentConfigEnvVar;
+  kind: 'directory' | 'file';
+}
+
+const INTEGRATION_CONFIG_ENV_SPECS: Partial<Record<string, readonly AgentConfigEnvSpec[]>> = {
+  'claude-code': [{ envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' }],
+  pi: [{ envVar: 'PI_CODING_AGENT_DIR', kind: 'directory' }],
+  codex: [{ envVar: 'CODEX_HOME', kind: 'directory' }],
+};
 
 function configOverride(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
+  return trimmed || undefined;
+}
+
+function resolveEnvPath(
+  value: string | undefined,
+  home: string,
+  defaultSegments: readonly string[],
+  platform: NodeJS.Platform,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const override = configOverride(value);
+  return override ? path.resolve(override) : path.join(home, ...defaultSegments);
 }
 
 export function resolveClaudeConfigDir(
@@ -31,9 +64,7 @@ export function resolveClaudeConfigDir(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const path = platform === 'win32' ? win32 : posix;
-  const override = configOverride(env.CLAUDE_CONFIG_DIR);
-  return override ? path.resolve(override) : path.join(home, '.claude');
+  return resolveEnvPath(env.CLAUDE_CONFIG_DIR, home, ['.claude'], platform);
 }
 
 export function resolveClaudeMcpFile(
@@ -52,9 +83,7 @@ export function resolvePiConfigDir(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const path = platform === 'win32' ? win32 : posix;
-  const override = configOverride(env.PI_CODING_AGENT_DIR);
-  return override ? path.resolve(override) : path.join(home, '.pi', 'agent');
+  return resolveEnvPath(env.PI_CODING_AGENT_DIR, home, ['.pi', 'agent'], platform);
 }
 
 export function resolveCodexConfigDir(
@@ -62,7 +91,78 @@ export function resolveCodexConfigDir(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string {
+  return resolveEnvPath(env.CODEX_HOME, home, ['.codex'], platform);
+}
+
+/**
+ * Normalizes any non-empty agent config override in `env` to an absolute path
+ * against the current working directory so child CLIs spawned in another `cwd`
+ * resolve relative paths identically.
+ */
+export function resolveAgentConfigEnvOverrides(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
   const path = platform === 'win32' ? win32 : posix;
-  const override = configOverride(env.CODEX_HOME);
-  return override ? path.resolve(override) : path.join(home, '.codex');
+  const overrides: NodeJS.ProcessEnv = {};
+  for (const key of AGENT_CONFIG_ENV_VARS) {
+    const override = configOverride(env[key]);
+    if (override) {
+      overrides[key] = path.resolve(override);
+    }
+  }
+  return overrides;
+}
+
+function findNonDirectoryAncestor(targetPath: string): string | undefined {
+  let current = dirname(targetPath);
+  let parent = dirname(current);
+  while (current !== parent) {
+    if (existsSync(current)) {
+      return statSync(current).isDirectory() ? undefined : current;
+    }
+    current = parent;
+    parent = dirname(current);
+  }
+  return undefined;
+}
+
+export function findInvalidAgentConfigEnvWarning(
+  spec: AgentConfigEnvSpec,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const override = configOverride(env[spec.envVar]);
+  if (!override) return undefined;
+  if (override === '~' || override.startsWith('~/') || override.startsWith('~\\')) {
+    return `${spec.envVar} is set to "${override}" with a literal "~", which is treated as a relative path rather than your home directory. Expand it to an absolute path or unset ${spec.envVar}.`;
+  }
+  const resolved = resolve(override);
+  if (existsSync(resolved)) {
+    const isDir = statSync(resolved).isDirectory();
+    if (spec.kind === 'directory' && !isDir) {
+      return `${spec.envVar} points to a file instead of a directory (${resolved}). Fix or unset ${spec.envVar}.`;
+    }
+    if (spec.kind === 'file' && isDir) {
+      return `${spec.envVar} points to a directory instead of a file (${resolved}). Fix or unset ${spec.envVar}.`;
+    }
+    return undefined;
+  }
+  const badAncestor = findNonDirectoryAncestor(resolved);
+  if (badAncestor) {
+    return `${spec.envVar} points to an invalid path (${resolved}) because "${badAncestor}" is not a directory. Fix or unset ${spec.envVar}.`;
+  }
+  return undefined;
+}
+
+export function warnInvalidAgentConfigEnv(
+  integrationId: string,
+  console: Console,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  for (const spec of INTEGRATION_CONFIG_ENV_SPECS[integrationId] ?? []) {
+    const warning = findInvalidAgentConfigEnvWarning(spec, env);
+    if (warning) {
+      console.warn(warning);
+    }
+  }
 }

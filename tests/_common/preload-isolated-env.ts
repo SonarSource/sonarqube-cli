@@ -20,6 +20,8 @@
 
 /** Bun test preload: opt out of telemetry/Sentry in the test runner unless overridden. */
 
+import { AGENT_CONFIG_ENV_VARS } from '@/core/host/environment/agent-config-dir.ts';
+
 import { ISOLATED_CLI_SPAWN_ENV } from './isolated-cli-env.js';
 
 for (const [key, value] of Object.entries(ISOLATED_CLI_SPAWN_ENV)) {
@@ -29,6 +31,6 @@ for (const [key, value] of Object.entries(ISOLATED_CLI_SPAWN_ENV)) {
 }
 
 // Agent integration tests must not use the developer's configuration directories.
-delete process.env.CLAUDE_CONFIG_DIR;
-delete process.env.PI_CODING_AGENT_DIR;
-delete process.env.CODEX_HOME;
+for (const key of AGENT_CONFIG_ENV_VARS) {
+  delete process.env[key];
+}

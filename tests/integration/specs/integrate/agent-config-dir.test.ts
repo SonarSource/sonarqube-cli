@@ -29,6 +29,21 @@ import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.j
 import { normalizePath, TestHarness } from '../../harness';
 import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 
+const VORTEX_ORG = 'denis-troller-sonar';
+
+async function setupVortexServer(harness: TestHarness): Promise<string> {
+  const server = await harness
+    .newFakeServer()
+    .withAuthToken('cloud-token')
+    .withOrganizations([{ key: VORTEX_ORG, name: 'Test org' }])
+    .withVortexEntitlement(VORTEX_ORG, 'test-uuid')
+    .withProject('proj')
+    .start();
+  harness.withAuth(server.baseUrl(), 'cloud-token', VORTEX_ORG);
+  harness.state().withContextAugmentationBinaryInstalled();
+  return server.baseUrl();
+}
+
 describe('relocated agent configuration', () => {
   let harness: TestHarness;
   beforeEach(async () => {
@@ -44,20 +59,11 @@ describe('relocated agent configuration', () => {
   it(
     'keeps relocated Claude Vortex scripts and commands together during update',
     async () => {
-      const org = 'denis-troller-sonar';
-      const server = await harness
-        .newFakeServer()
-        .withAuthToken('cloud-token')
-        .withOrganizations([{ key: org, name: 'Test org' }])
-        .withVortexEntitlement(org, 'test-uuid')
-        .withProject('proj')
-        .start();
-      harness.withAuth(server.baseUrl(), 'cloud-token', org);
-      harness.state().withContextAugmentationBinaryInstalled();
+      const serverUrl = await setupVortexServer(harness);
       harness.withExtraEnv({
         CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'claude vortex'),
-        SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
-        SONARQUBE_CLI_SONARCLOUD_API_URL: server.baseUrl(),
+        SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+        SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
       });
       harness.userHome.writeFile(
         '.claude/skills/sonar-context-augmentation/SKILL.md',
@@ -177,23 +183,25 @@ describe('relocated agent configuration', () => {
   );
 
   it(
+    'warns when CLAUDE_CONFIG_DIR points to a file instead of a directory',
+    async () => {
+      harness.userHome.writeFile('not-a-dir', 'plain file');
+      harness.withExtraEnv({ CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'not-a-dir') });
+      const result = await harness.run('integrate claude --non-interactive');
+      expect(result.stderr).toContain('CLAUDE_CONFIG_DIR points to a file instead of a directory');
+    },
+    { timeout: 30000 },
+  );
+
+  it(
     'relocates Codex hooks, config.toml, AGENTS.md cleanup, status, update, and reset via CODEX_HOME',
     async () => {
-      const org = 'denis-troller-sonar';
-      const server = await harness
-        .newFakeServer()
-        .withAuthToken('cloud-token')
-        .withOrganizations([{ key: org, name: 'Test org' }])
-        .withVortexEntitlement(org, 'test-uuid')
-        .withProject('proj')
-        .start();
-      harness.withAuth(server.baseUrl(), 'cloud-token', org);
-      harness.state().withContextAugmentationBinaryInstalled();
+      const serverUrl = await setupVortexServer(harness);
       const customDir = join(harness.userHome.path, 'custom codex');
       harness.withExtraEnv({
         CODEX_HOME: customDir,
-        SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
-        SONARQUBE_CLI_SONARCLOUD_API_URL: server.baseUrl(),
+        SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+        SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
       });
       harness.userHome.writeFile(
         'custom codex/AGENTS.md',
@@ -240,9 +248,14 @@ describe('relocated agent configuration', () => {
       expect(codexEntry?.path).toContain('custom codex');
       expect(codexEntry?.mcp?.valid).toBe(true);
 
-      // Simulate post-update reconcile while CODEX_HOME points elsewhere
+      // Strip codexConfigDir attr so post-update reconcile exercises recordedResources fallback
       const state = harness.stateJsonFile.asJson() as CliState;
       state.config.cliVersion = '1.14.0';
+      for (const integration of state.integrations.installed) {
+        for (const feature of integration.features) {
+          delete feature.attrs?.codexConfigDir;
+        }
+      }
       harness.state().withRawState(JSON.stringify(state));
       harness.userHome.writeFile('custom codex/hooks.json', '{}');
       harness.userHome.writeFile('other codex/hooks.json', '{"hooks":{}}');
@@ -254,7 +267,6 @@ describe('relocated agent configuration', () => {
       expect(harness.userHome.file('custom codex', 'hooks.json').asText()).toBe(hooksJson);
       expect(harness.userHome.file('other codex', 'hooks.json').asText()).toBe('{"hooks":{}}');
 
-      // Reset removes the originally installed profile and leaves the active CODEX_HOME untouched
       const reset = await harness.run('system reset --force');
       expect(reset.exitCode).toBe(0);
       expect(harness.userHome.exists('custom codex/hooks.json')).toBe(false);
