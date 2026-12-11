@@ -227,8 +227,7 @@ const RELEASE_NOTES_FORMAT_EXAMPLE = `\
 # SonarQube CLI v0.7.0
 
 This release introduces the \`sonar integrate git\` command for installing secrets \
-pre-commit/pre-push git hook. Also it adds MCP configuration for \`sonar integrate claude\` \
-and fixes some bugs.
+pre-commit/pre-push git hook. Also it adds MCP configuration for \`sonar integrate claude\`.
 
 ## Features
 
@@ -244,7 +243,8 @@ and fixes some bugs.
 
 # SonarQube CLI v0.10.0
 
-This release introduces several improvements and fixes some bugs.
+This release adds Linux ARM64 support and token validation in \`sonar auth status\`, \
+and fixes SonarQube Cloud US region support.
 
 ## New Features & Enhancements
 
@@ -268,8 +268,7 @@ This release introduces several improvements and fixes some bugs.
 
 ## Miscellaneous
 
-* Continued foundational work on the upcoming SCA dependency analysis command (not yet user-facing).
-* Internal refactors and dependency bumps.`;
+* Continued foundational work on the upcoming SCA dependency analysis command (not yet user-facing).`;
 
 function extractJiraKeys(commits: CommitEntry[]): string[] {
   const set = new Set<string>();
@@ -442,6 +441,7 @@ function buildPrompt(
     '- **Suggested section names** (these are recommendations, not a fixed list — feel free to add, rename, or split sections when it improves readability): `## Features` for new user-facing functionality and enhancements, `## Bug Fixes` for user-facing fixes, `## Security`, `## Performance`, `## Installation`, `## Documentation`, etc. when they materially apply. Omit any section that would be empty.',
     '- **`## Miscellaneous`** is the catch-all for foundational work, internal improvements, dependency bumps, refactors, or items whose user impact is not visible in this release. Summarize at the level of themes (e.g., "Continued foundational work on SCA dependency analysis") rather than listing each commit/ticket. Omit the section if there is nothing meaningful to mention.',
     '- **Group by feature scope**: write one bullet per command or feature area, never one per commit or ticket. Merge every change to the same command (e.g., all `sonar init` changes) into a single bullet that names the command in bold and summarizes what changed. Split a command across bullets only when its changes belong in different sections (e.g., a feature and a bug fix).',
+    '- **No generic claims**: every bullet and the summary paragraph must name the concrete command, flag, behavior, or platform they affect. Never write statements that could fit any release, such as "UI improvements", "various bug fixes", "performance improvements", "stability improvements", "dependency updates", or "internal refactors". If a change cannot be described concretely, omit it.',
     '- Keep entries short and user-facing.',
     '- Do not include internal ticket prefixes (e.g. `CLI-123`), implementation details, or commit SHAs in the output.',
     '- Output Markdown only — no preamble, no closing remarks, no code fences around the document.',
