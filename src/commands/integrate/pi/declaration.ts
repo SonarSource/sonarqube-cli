@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type {
   IntegrationContext,
@@ -27,7 +27,9 @@ import type {
   SubfeatureDeclaration,
 } from '@/core/framework/features';
 import { wholeFile } from '@/core/framework/features';
+import { resolvePiConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
+import { resolveRecordedConfigPath } from '../_common/agent-config-path.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationExtensionSubfeature } from '../_common/features/context-augmentation-feature.ts';
 import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
@@ -43,7 +45,24 @@ import {
 import { PI_SQAA_EXTENSION_CONTENT } from './sqaa-extension-content.ts';
 
 const PI_PROJECT_CONFIG_DIR = '.pi';
-const PI_GLOBAL_CONFIG_DIR = join('.pi', 'agent');
+export function piConfigDir(context: IntegrationContext): string {
+  if (context.scope !== 'global') return join(context.targetRoot, PI_PROJECT_CONFIG_DIR);
+  return resolveRecordedConfigPath(
+    context,
+    'piConfigDir',
+    (resources) => {
+      const mcp = resources.find(
+        (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
+      )?.path;
+      if (mcp) return dirname(mcp);
+      const extension = resources.find(
+        (resource) => resource.path && basename(dirname(resource.path)) === EXTENSIONS_DIR,
+      )?.path;
+      return extension ? dirname(dirname(extension)) : undefined;
+    },
+    resolvePiConfigDir,
+  );
+}
 const EXTENSIONS_DIR = 'extensions';
 const SECRETS_EXTENSION_FILE = 'sonar-secrets.ts';
 const SQAA_EXTENSION_FILE = 'sonar-sqaa.ts';
@@ -54,8 +73,7 @@ export const PI_INTEGRATION_ID = 'pi';
 const PI_DISPLAY_NAME = 'Pi';
 
 function resolveExtensionFilePath(context: IntegrationContext, fileName: string): string {
-  const configDir = context.scope === 'global' ? PI_GLOBAL_CONFIG_DIR : PI_PROJECT_CONFIG_DIR;
-  return join(context.targetRoot, configDir, EXTENSIONS_DIR, fileName);
+  return join(piConfigDir(context), EXTENSIONS_DIR, fileName);
 }
 
 export function resolvePiSecretsExtensionPath(context: IntegrationContext): string {
@@ -71,8 +89,7 @@ export function resolvePiCagExtensionPath(context: IntegrationContext): string {
 }
 
 export function resolvePiMcpConfigPath(context: IntegrationContext): string {
-  const configDir = context.scope === 'global' ? PI_GLOBAL_CONFIG_DIR : PI_PROJECT_CONFIG_DIR;
-  return join(context.targetRoot, configDir, MCP_CONFIG_FILE);
+  return join(piConfigDir(context), MCP_CONFIG_FILE);
 }
 
 function createSqaaExtensionSubfeature(): SubfeatureDeclaration<IntegrateAgentOptions> {

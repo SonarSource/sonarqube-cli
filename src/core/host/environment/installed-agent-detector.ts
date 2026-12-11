@@ -29,6 +29,11 @@ import { join } from 'node:path';
 
 import { CURSOR_CONFIG_DIR } from '@/core/config-constants.ts';
 
+import {
+  resolveClaudeConfigDir,
+  resolveClaudeMcpFile,
+  resolvePiConfigDir,
+} from './agent-config-dir.ts';
 import type { CallerAgent } from './agent-detector.ts';
 import { resolveDevinConfigDir } from './devin-config-dir.ts';
 
@@ -71,13 +76,16 @@ function underHome(...markers: string[]): MarkerResolver {
  */
 const AGENT_MARKERS: Record<DetectedAgentId, MarkerResolver> = {
   cursor: underHome(CURSOR_CONFIG_DIR),
-  claude: underHome('.claude', '.claude.json'),
+  claude: ({ home, env, platform }) => [
+    resolveClaudeConfigDir(home, env, platform),
+    resolveClaudeMcpFile(home, env, platform),
+  ],
   codex: underHome('.codex'),
   copilot: underHome('.copilot'),
   antigravity: underHome(join('.gemini', 'config')),
   opencode: underHome(join('.config', 'opencode')),
   devin: ({ home, env, platform }) => [resolveDevinConfigDir(home, env, platform)],
-  pi: underHome(join('.pi', 'agent')),
+  pi: ({ home, env, platform }) => [resolvePiConfigDir(home, env, platform)],
 };
 
 export function detectInstalledAgents(

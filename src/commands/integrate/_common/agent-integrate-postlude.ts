@@ -26,6 +26,8 @@
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { installIntegration } from '@/core/framework/features';
+import { warnInvalidAgentConfigEnv } from '@/core/host/environment/agent-config-dir.ts';
+import type { IntegrationStateAttribute } from '@/core/state/state.ts';
 
 import { supportedIntegrations } from '../index.ts';
 import { resolveIntegrateInstallTarget } from './agent-integrate-prelude.ts';
@@ -41,6 +43,7 @@ export interface FinalizeAgentInstallParams<TOptions extends IntegrateAgentOptio
   options: IntegrateAgentOptions;
   auth: ResolvedAuth;
   ctx: CommandInvocationContext;
+  attrs?: Record<string, IntegrationStateAttribute>;
   /**
    * Agent-specific feature flags merged into the integration options (e.g. the
    * SQAA flag, whose name differs per agent). `vortexDisposition` is derived
@@ -60,6 +63,7 @@ export async function finalizeAgentInstall<TOptions extends IntegrateAgentOption
   params: FinalizeAgentInstallParams<TOptions>,
 ): Promise<void> {
   const { options, auth } = params;
+  warnInvalidAgentConfigEnv(params.integrationId, params.ctx.console);
   const vortex = await resolveVortexSetup(auth, params.ctx.console);
   const { installRoot, installScope } = params.installTarget ?? resolveIntegrateInstallTarget();
   const attrs = buildRecordedIntegrationAttrs({
@@ -80,7 +84,7 @@ export async function finalizeAgentInstall<TOptions extends IntegrateAgentOption
     console: params.ctx.console,
     auth,
     nonInteractive: options.nonInteractive,
-    attrs,
+    attrs: { ...attrs, ...params.attrs },
     onSuccess: (facts) => {
       recordIntegrationConfigured(params.ctx, {
         auth,
