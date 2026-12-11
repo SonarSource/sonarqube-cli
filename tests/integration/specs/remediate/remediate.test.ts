@@ -557,10 +557,37 @@ describe('sonar remediate', () => {
     { timeout: 15000 },
   );
 
+  it(
+    'exits with code 1 and says no issue could be processed when the agent drops all of them',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withProject(TEST_PROJECT, (p) => {
+          p.withIssue({ ruleKey: 'java:S2143', message: 'File-level issue', fixableByAgent: true });
+        })
+        .withAgentJobError(422, 'None of the submitted issues could be processed by the agent')
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const session = harness.runInteractive(`remediate --project ${TEST_PROJECT}`);
+      await selectFirstIssue(session);
+      const result = await session.waitFinish();
+
+      expect(result.exitCode).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain('could not process any of the selected issues');
+      expect(output).toContain('issues without a line of code');
+      expect(output).toContain('issues that are already closed');
+      expect(output).not.toContain('is not enabled for your organization');
+    },
+    { timeout: 15000 },
+  );
+
   it.each([
     ['insufficient privileges', 403, 'Insufficient privileges'],
     ['app not installed', 400, 'Agent app is not installed for project'],
-    ['unknown error', 500, 'Internal server error'],
+    ['project not enabled', 403, 'AI Agent is not enabled for project'],
   ])(
     'exits with code 1 and maps "%s" error to the not-enabled message',
     async (_label, statusCode, apiMessage) => {
@@ -582,6 +609,32 @@ describe('sonar remediate', () => {
       const output = result.stdout + result.stderr;
       expect(output).toContain('The Remediation Agent is not enabled for your organization');
       expect(output).toContain('docs.sonarsource.com');
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'exits with code 1 and shows the real failure for an unknown error, not the not-enabled message',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withProject(TEST_PROJECT, (p) => {
+          p.withIssue({ ruleKey: 'java:S100', message: 'Fixable issue', fixableByAgent: true });
+        })
+        .withAgentJobError(500, 'Internal server error')
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const session = harness.runInteractive(`remediate --project ${TEST_PROJECT}`);
+      await selectFirstIssue(session);
+      const result = await session.waitFinish();
+
+      expect(result.exitCode).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain('Internal server error');
+      expect(output).toContain('500');
+      expect(output).not.toContain('is not enabled for your organization');
     },
     { timeout: 15000 },
   );
