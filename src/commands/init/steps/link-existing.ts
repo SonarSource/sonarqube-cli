@@ -41,7 +41,7 @@ import { showAnalysisResults, writeMapping } from './mapping.ts';
  * abandon linking (default no, which reopens the picker) before doing the same. The chosen project
  * is mapped in `.sonar-config.json` and its existing results are shown. `--link`, or a run without a
  * terminal, answers the first question, and `--link <key>` names the project instead. `--bind`
- * fails instead, so no second project is created for a repository that already has one.
+ * also links the found project, with a warning, so no second project is created.
  */
 export async function runLinkExisting(
   { projectRoot, projectKey: foundKey, requested, remoteUnbound }: LinkExistingPath,
@@ -55,18 +55,17 @@ export async function runLinkExisting(
   const situation = remoteUnbound
     ? `A SonarQube project already exists for this directory: '${foundKey}', but it is not bound to the repository.`
     : `A SonarQube project already exists for this repository: '${foundKey}'.`;
-  if (intent?.kind === 'link' || (!intent && !interactive)) {
+  if (intent || !interactive) {
     const linked = await linkInChosenFolder(foundKey, projectRoot, deps, remoteUnbound);
     if (linked === null) {
       throw new FolderSelectionCancelledError();
     }
+    if (intent?.kind === 'bind' && linked.kind === 'linked') {
+      console.warn(
+        `--bind did not create a project: '${linked.projectKey}' already exists, so the directory was linked to it.`,
+      );
+    }
     return linked;
-  }
-  if (intent) {
-    throw new InvalidOptionError(
-      `${situation} --${intent.kind} would create a second project for it.`,
-      "Run 'sonar init' again with --link to link it.",
-    );
   }
   const declined: InitOutcome = { kind: 'declined' };
   const link = requireAnswer(

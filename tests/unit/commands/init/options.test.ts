@@ -191,7 +191,7 @@ describe('validateIntentOptions', () => {
 
   it('rejects --link <key> when several folders are selected', () => {
     expect(() => validateIntentOptions({ link: 'api-key', monorepo: true })).toThrow(
-      '--link <key> does not apply with several folders',
+      '--link <key> names one project, but several folders are given.',
     );
     expect(validateIntentOptions({ monorepo: true })).toBeUndefined();
   });

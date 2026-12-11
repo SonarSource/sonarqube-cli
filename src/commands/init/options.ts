@@ -62,7 +62,7 @@ export function validateProjectName(name: string, label = '--name'): string {
 export type InitIntent =
   /** Link an existing project: the one found for the directory, or `projectKey`. */
   | { kind: 'link'; projectKey?: string }
-  /** Create a project bound to the repository. */
+  /** Link the existing project, or create one bound to the repository. */
   | { kind: 'bind' };
 
 export function validateIntentOptions(rawOptions: {
@@ -98,8 +98,8 @@ export function validateIntentOptions(rawOptions: {
 /** A monorepo run maps many roots, so one project key cannot serve them. */
 function assertMonorepoLinkKey(): never {
   throw new InvalidOptionError(
-    '--link <key> does not apply with several folders: one key cannot serve several roots.',
-    'Use a bare --link, and name each folder with sonar init <folder>=<project key>.',
+    '--link <key> names one project, but several folders are given.',
+    "Name each folder's project: sonar init <folder>=<key> ...",
   );
 }
 
