@@ -232,15 +232,13 @@ and fixes some bugs.
 
 ## Features
 
-* **Secrets pre-commit and pre-push hooks**: automatically scans staged files for secrets before each commit or push
-* **Secrets binary auto-install**: sonar integrate claude now installs the secrets scanner if not already present
-* **MCP Server configuration**: sonar integrate claude configures the SonarQube MCP Server automatically
-* **Auth enforcement**: feature commands now require active authentication
+* **\`sonar integrate git\`**: installs pre-commit and pre-push hooks that scan staged files for secrets before each commit or push
+* **\`sonar integrate claude\`**: installs the secrets scanner when missing and configures the SonarQube MCP Server automatically
+* **Authentication**: feature commands now require active authentication
 
 ## Bug Fixes
 
-* Fixed \`integrate claude\` incorrectly resolving organization from project context instead of auth
-* Fixed Agentic Analysis hook installation for \`sonar integrate claude\` command
+* **\`sonar integrate claude\`**: fixed the organization being resolved from the project context instead of auth, and fixed the Agentic Analysis hook installation
 
 ---
 
@@ -251,14 +249,13 @@ This release introduces several improvements and fixes some bugs.
 ## New Features & Enhancements
 
 * **Platform Support:** Added support for Linux ARM64. Thanks to @mcfedr for the contribution!
-* **Issue Filtering:** Added the ability to filter issues by statuses and by severities simultaneously.
-* **Environment Variables in Auth:** \`sonar auth status\` now properly displays when a connection is being sourced from environment variables.
+* **\`sonar list issues\`:** Added the ability to filter by statuses and by severities simultaneously.
 * **Agentic analysis:** Added a clear warning when no project is configured for SonarQube Agentic Analysis.
 
 ## Security & Authentication
 
-* **Token Validation & Generation:** \`sonar auth status\` now actively checks if the current token is valid.
-* Adjusted the token generation URL to support SonarQube Server 2026.2+.
+* **\`sonar auth status\`:** Now checks whether the current token is valid and shows when the connection is sourced from environment variables.
+* **Token generation:** Adjusted the token generation URL to support SonarQube Server 2026.2+.
 
 ## Bug Fixes
 
@@ -444,7 +441,8 @@ function buildPrompt(
     '- **Hidden commands rule**: if a commit/ticket adds or modifies a CLI command that is not yet exposed to users (e.g., marked hidden, behind a flag, or otherwise opt-in only), summarize it under `## Miscellaneous` as foundational work rather than listing it as a feature.',
     '- **Suggested section names** (these are recommendations, not a fixed list — feel free to add, rename, or split sections when it improves readability): `## Features` for new user-facing functionality and enhancements, `## Bug Fixes` for user-facing fixes, `## Security`, `## Performance`, `## Installation`, `## Documentation`, etc. when they materially apply. Omit any section that would be empty.',
     '- **`## Miscellaneous`** is the catch-all for foundational work, internal improvements, dependency bumps, refactors, or items whose user impact is not visible in this release. Summarize at the level of themes (e.g., "Continued foundational work on SCA dependency analysis") rather than listing each commit/ticket. Omit the section if there is nothing meaningful to mention.',
-    '- Keep entries short and user-facing. Group related commits / tickets when reasonable.',
+    '- **Group by feature scope**: write one bullet per command or feature area, never one per commit or ticket. Merge every change to the same command (e.g., all `sonar init` changes) into a single bullet that names the command in bold and summarizes what changed. Split a command across bullets only when its changes belong in different sections (e.g., a feature and a bug fix).',
+    '- Keep entries short and user-facing.',
     '- Do not include internal ticket prefixes (e.g. `CLI-123`), implementation details, or commit SHAs in the output.',
     '- Output Markdown only — no preamble, no closing remarks, no code fences around the document.',
   ].join('\n');
