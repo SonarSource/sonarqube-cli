@@ -481,11 +481,15 @@ async function main(): Promise<void> {
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
 
   const evidence: ReleaseEvidence = JSON.parse(
-    execFileSync('python3', [`${import.meta.dir}/release_evidence.py`, upper, previousTag ?? ''], {
-      input: JSON.stringify(commits),
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    }),
+    execFileSync(
+      'python3',
+      [`${import.meta.dir}/release_evidence.py`, upper, previousTag ?? '', releasedVersion],
+      {
+        input: JSON.stringify(commits),
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    ),
   );
   const prompt = buildPrompt(releasedVersion, commits, jiraTickets, evidence);
 

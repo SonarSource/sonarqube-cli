@@ -12,12 +12,20 @@ find_draft() {
     if length <= 1 and all(.[]; .draft) then . else error("Already published or ambiguous drafts for " + $version) end'
 }
 
+has_reviewable_notes() {
+  jq -e '.[0].body // "" | test("\\S") and (contains("Release notes pending. Generation failed") | not)' <<< "$1" >/dev/null
+}
+
 case "$1" in
   prepare)
     matches=$(find_draft)
     url=$(jq -r '.[0].html_url // empty' <<< "$matches")
     if [[ -z "$url" ]]; then
       url=$(gh release create "$VERSION" --target "$BRANCH" --title "$VERSION" --notes-file release-notes.md --draft)
+    elif ! has_reviewable_notes "$matches"; then
+      id=$(jq -r '.[0].id' <<< "$matches")
+      gh api -X PATCH "repos/$GH_REPO/releases/$id" -F body=@release-notes.md >/dev/null
+      echo "Updated the empty or placeholder draft with the current candidate."
     else
       echo "Keeping the existing draft. The new candidate is in the release-notes artifact."
     fi
@@ -29,7 +37,7 @@ case "$1" in
       exit 1
     fi
     matches=$(find_draft)
-    if ! jq -e 'length == 1 and (.[0].body // "" | test("\\S") and (contains("Release notes pending. Generation failed") | not))' <<< "$matches" >/dev/null; then
+    if ! has_reviewable_notes "$matches"; then
       echo "::error::Prepare the draft and replace empty or placeholder notes before publishing."
       exit 1
     fi

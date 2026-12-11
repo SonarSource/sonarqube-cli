@@ -107,11 +107,10 @@ def availability(upper, previous):
     return "\n".join(declarations)
 
 
-def collect(commits, upper, previous):
+def collect(commits, upper, previous, release_tag):
     repo = os.environ.get("GITHUB_REPOSITORY") or "SonarSource/sonarqube-cli"
-    end = git("rev-parse", "--verify", f"{upper}^{{commit}}")
     base = f"https://github.com/{repo}"
-    changelog = f"{base}/compare/{previous}...{end}" if previous else f"{base}/commits/{end}"
+    changelog = f"{base}/compare/{previous}...{release_tag}" if previous else f"{base}/commits/{release_tag}"
     notes, warnings = notes_for_commits(commits, repo)
     review = "\n".join([f"[Full changelog]({changelog})", *(f"- {w}" for w in warnings)])
     if review_file := os.environ.get("RELEASE_NOTES_REVIEW_FILE"):
@@ -124,4 +123,5 @@ def collect(commits, upper, previous):
 
 
 if __name__ == "__main__":
-    print(json.dumps(collect(json.load(sys.stdin), sys.argv[1], sys.argv[2])))
+    upper, previous, release_tag = sys.argv[1:]
+    print(json.dumps(collect(json.load(sys.stdin), upper, previous, release_tag)))
