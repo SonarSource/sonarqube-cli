@@ -40,7 +40,7 @@ export async function integrateClaude(
     printAgentNonInteractiveAlternativeHint(console, 'sonar integrate claude --non-interactive');
   }
 
-  await displayAgentIntegratePrelude('Claude Code', auth, console);
+  await displayAgentIntegratePrelude('claude', auth, console);
 
   await finalizeAgentInstall<ClaudeIntegrationOptions>({
     integrationId: CLAUDE_INTEGRATION_ID,

@@ -37,7 +37,7 @@ export async function integrateDevin(
     printAgentNonInteractiveAlternativeHint(console, 'sonar integrate devin --non-interactive');
   }
 
-  await displayAgentIntegratePrelude('Devin', auth, console);
+  await displayAgentIntegratePrelude('devin', auth, console);
 
   await finalizeAgentInstall<DevinIntegrationOptions>({
     integrationId: DEVIN_INTEGRATION_ID,

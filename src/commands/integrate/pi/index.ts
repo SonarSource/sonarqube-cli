@@ -35,7 +35,7 @@ export async function integratePi(
     printAgentNonInteractiveAlternativeHint(console, 'sonar integrate pi --non-interactive');
   }
 
-  await displayAgentIntegratePrelude('Pi', auth, console);
+  await displayAgentIntegratePrelude('pi', auth, console);
 
   await finalizeAgentInstall<IntegrateAgentOptions>({
     integrationId: PI_INTEGRATION_ID,

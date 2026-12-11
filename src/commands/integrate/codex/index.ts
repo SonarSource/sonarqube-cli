@@ -37,7 +37,7 @@ export async function integrateCodex(
     printAgentNonInteractiveAlternativeHint(console, 'sonar integrate codex --non-interactive');
   }
 
-  await displayAgentIntegratePrelude('Codex', auth, console);
+  await displayAgentIntegratePrelude('codex', auth, console);
 
   await finalizeAgentInstall<CodexIntegrationOptions>({
     integrationId: CODEX_INTEGRATION_ID,
