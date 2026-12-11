@@ -30,11 +30,13 @@
  *
  *   bun build-scripts/release-notes/generate-release-notes.ts --out release-notes.md
  *
- * The editorial brief is the system prompt. Commits and Jira supply the release evidence.
+ * Commits, Jira and merged PRs supply the release evidence.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+
+import { type CommitEntry, fetchPullRequestsForCommits } from './pr-evidence.ts';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
@@ -63,20 +65,15 @@ const COMMIT_NOISE_PATTERNS: RegExp[] = [
 ];
 
 // JIRA enrichment. Issue keys look like `CLI-123`, `CODEFIX-456`, etc.
-const JIRA_KEY_REGEX = /\b[A-Z][A-Z0-9]+-\d+\b/g;
+const JIRA_KEY_REGEX = /\b(?!CVE-\d{4}-\d+\b)[A-Z][A-Z0-9]+-\d+\b/g;
 const JIRA_DEFAULT_BASE_URL = 'https://sonarsource.atlassian.net';
-const JIRA_MAX_TICKETS = 40;
+const JIRA_BATCH_SIZE = 10;
 const JIRA_DESCRIPTION_MAX_CHARS = 800;
 
 interface CliArgs {
   out?: string;
   tag?: string;
   dryRun: boolean;
-}
-
-interface CommitEntry {
-  sha: string;
-  subject: string;
 }
 
 interface JiraParent {
@@ -118,7 +115,7 @@ function printUsageAndExit(code: number): never {
       '  RELEASED_VERSION    Released version tag (e.g. 0.12.0.1512). Required without --tag.',
       '  CLAUDE_CODE_API_KEY Anthropic API key. Required unless --dry-run is set.',
       '  ANTHROPIC_MODEL     Override the model (default: ' + DEFAULT_MODEL + ').',
-      '  GH_TOKEN            Forwarded to `gh release list`; usually set by GitHub Actions.',
+      '  GH_TOKEN            Passed to `gh api graphql`; usually set by GitHub Actions.',
       '  JIRA_USER           JIRA account email for fetching ticket context (optional).',
       '  JIRA_TOKEN          JIRA API token paired with JIRA_USER (optional).',
       '  JIRA_BASE_URL       Override the JIRA base URL (default: ' + JIRA_DEFAULT_BASE_URL + ').',
@@ -161,9 +158,12 @@ function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
-function tryRunCmd(cmd: string): string {
+function tryGit(...args: string[]): string {
   try {
-    return execSync(cmd, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
   } catch {
     return '';
   }
@@ -187,7 +187,7 @@ function describeError(err: unknown): string {
 
 /** Return the tag if it exists in git, otherwise HEAD (pre-release / draft-notes mode). */
 function resolveUpperBound(tag: string): string {
-  if (tryRunCmd(`git rev-parse --verify --quiet "${tag}^{commit}"`)) {
+  if (tryGit('rev-parse', '--verify', '--quiet', '--end-of-options', `${tag}^{commit}`)) {
     return tag;
   }
   console.error(
@@ -197,15 +197,25 @@ function resolveUpperBound(tag: string): string {
 }
 
 function resolvePreviousTag(upper: string): string | undefined {
-  const prev = tryRunCmd(
-    `git describe --tags --abbrev=0 --match '${RELEASE_TAG_GLOB}' "${upper}^"`,
+  const prev = tryGit(
+    'describe',
+    '--tags',
+    '--abbrev=0',
+    '--match',
+    RELEASE_TAG_GLOB,
+    '--end-of-options',
+    `${upper}^`,
   );
   return prev || undefined;
 }
 
 function listCommits(previousTag: string | undefined, endRef: string): CommitEntry[] {
   const range = previousTag ? `${previousTag}..${endRef}` : endRef;
-  const output = tryRunCmd(`git log ${range} --no-merges --pretty=format:%h%x09%s`);
+  const output = execFileSync(
+    'git',
+    ['log', '--no-merges', '--pretty=format:%H%x09%s', range, '--'],
+    { encoding: 'utf8' },
+  ).trim();
   if (!output) return [];
   return output
     .split('\n')
@@ -216,6 +226,17 @@ function listCommits(previousTag: string | undefined, endRef: string): CommitEnt
     })
     .filter((c) => c.sha && c.subject)
     .filter((c) => !COMMIT_NOISE_PATTERNS.some((rx) => rx.test(c.subject)));
+}
+
+function buildChangelogUrl(
+  repo: string,
+  previousTag: string | undefined,
+  targetRef: string,
+): string {
+  const base = `https://github.com/${repo}`;
+  return previousTag
+    ? `${base}/compare/${previousTag}...${targetRef}`
+    : `${base}/commits/${targetRef}`;
 }
 
 function extractJiraKeys(commits: CommitEntry[]): string[] {
@@ -234,8 +255,6 @@ async function fetchJiraTicket(
 ): Promise<JiraTicket | null> {
   // Atlassian REST API v2 returns description as plain text (wiki markup),
   // which is much easier to feed into a prompt than the v3 ADF JSON.
-  // `parent` lets us pick up the epic context so the prompt can decide
-  // whether a ticket belongs in user-facing sections or in Miscellaneous.
   const url = `${baseUrl}/rest/api/2/issue/${encodeURIComponent(key)}?fields=summary,description,issuetype,parent`;
   const response = await fetch(url, {
     headers: {
@@ -305,23 +324,26 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
     console.error('JIRA_USER / JIRA_TOKEN not set; skipping JIRA enrichment.');
     return [];
   }
-  const keys = extractJiraKeys(commits).slice(0, JIRA_MAX_TICKETS);
+  const keys = extractJiraKeys(commits);
   if (keys.length === 0) {
     console.error('No JIRA keys found in commit subjects.');
     return [];
   }
   console.error(`Fetching ${keys.length} JIRA ticket(s) from ${baseUrl}…`);
-  const credentials = `${user}:${token}`;
-  const authHeader = `Basic ${Buffer.from(credentials).toString('base64')}`;
-  const results = await Promise.all(
-    keys.map((k) =>
-      fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
-        console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
-        return null;
-      }),
-    ),
-  );
-  return results.filter((t): t is JiraTicket => t !== null);
+  const authHeader = `Basic ${Buffer.from(`${user}:${token}`).toString('base64')}`;
+  const tickets: JiraTicket[] = [];
+  for (let start = 0; start < keys.length; start += JIRA_BATCH_SIZE) {
+    const results = await Promise.all(
+      keys.slice(start, start + JIRA_BATCH_SIZE).map((k) =>
+        fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
+          console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
+          return null;
+        }),
+      ),
+    );
+    tickets.push(...results.filter((t): t is JiraTicket => t !== null));
+  }
+  return tickets;
 }
 
 function renderParentLine(parent: JiraParent | undefined): string {
@@ -339,12 +361,13 @@ function buildPrompt(
   releasedVersion: string,
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
+  evidence: Awaited<ReturnType<typeof fetchPullRequestsForCommits>>,
 ): string {
   const short = shortVersion(releasedVersion);
   const commitsText =
     commits.length === 0
       ? '(No commits found between the previous tag and this one.)'
-      : commits.map((c) => `- ${c.subject} (${c.sha})`).join('\n');
+      : commits.map((c) => `- ${c.subject} (${c.sha.slice(0, 7)})`).join('\n');
   const jiraText =
     jiraTickets.length === 0
       ? '(No JIRA tickets resolved for this release.)'
@@ -361,6 +384,9 @@ function buildPrompt(
   return [
     `Write GitHub release notes starting with # SonarQube CLI v${short}.`,
     `<commits>\n${commitsText}\n</commits>`,
+    `<pull_requests>\n${evidence.pullRequests}\n</pull_requests>`,
+    `<unresolved_evidence>\n${evidence.warnings.join('\n')}\n</unresolved_evidence>`,
+    `<release_owner_context>\n${process.env.RELEASE_OWNER_NOTES || ''}\n</release_owner_context>`,
     `<jira_background>\n${jiraText}\n</jira_background>`,
   ].join('\n\n');
 }
@@ -446,10 +472,24 @@ async function main(): Promise<void> {
   const commits = listCommits(previousTag, upper);
   console.error(`Collected ${commits.length} commit(s).`);
 
-  const jiraTickets = await fetchJiraTickets(commits);
+  const repo = process.env.GITHUB_REPOSITORY || 'SonarSource/sonarqube-cli';
+  const [jiraTickets, evidence] = await Promise.all([
+    fetchJiraTickets(commits),
+    fetchPullRequestsForCommits(commits, repo),
+  ]);
+  const publishedUrl = buildChangelogUrl(repo, previousTag, releasedVersion);
+  const summary = process.env.RELEASE_NOTES_REVIEW_FILE;
+  if (summary) {
+    const reviewRef = upper === 'HEAD' ? tryGit('rev-parse', 'HEAD') : upper;
+    const link = buildChangelogUrl(repo, previousTag, reviewRef);
+    writeFileSync(
+      summary,
+      [`[Full changelog](${link})`, ...evidence.warnings.map((w) => `- ${w}`)].join('\n') + '\n',
+    );
+  }
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
 
-  const prompt = buildPrompt(releasedVersion, commits, jiraTickets);
+  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, evidence);
 
   if (args.dryRun) {
     if (args.out) {
@@ -468,7 +508,8 @@ async function main(): Promise<void> {
   const effectiveModel = model.length > 0 ? model : DEFAULT_MODEL;
 
   console.error(`Calling Anthropic (${effectiveModel})…`);
-  const markdown = await callAnthropic(apiKey, effectiveModel, prompt);
+  const body = await callAnthropic(apiKey, effectiveModel, prompt);
+  const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
 
   process.stdout.write(`${markdown}\n`);
   if (args.out) {
