@@ -24,31 +24,26 @@
  * Driven by the `prepare-release-notes` job in .github/workflows/prepare-release-notes.yml.
  * Can also be run locally for preview:
  *
- *   bun .github/scripts/generate-release-notes.ts --tag 0.12.0.1512 --dry-run
+ *   bun build-scripts/release-notes/generate-release-notes.ts --tag 0.12.0.1512 --dry-run
  *
  * In CI (RELEASED_VERSION + CLAUDE_CODE_API_KEY set):
  *
- *   bun .github/scripts/generate-release-notes.ts --out release-notes.md
+ *   bun build-scripts/release-notes/generate-release-notes.ts --out release-notes.md
  *
- * The script:
- *   1. Resolves the previous release tag with `git describe`.
- *   2. Collects commit subjects between the previous tag and the released one
- *      (or HEAD when the release tag has not been pushed yet).
- *   3. Send two GitHub releases as style examples (hardcoded).
- *   4. Extracts JIRA keys from commit subjects and fetches their title/description
- *      from the Atlassian REST API when JIRA_USER / JIRA_TOKEN are set.
- *   5. Sends a prompt to the Anthropic Messages API and writes the Markdown result.
- *
- * No npm dependency is required — it speaks HTTPS directly.
+ * The editorial brief is the system prompt. Commits and Jira supply the release evidence.
  */
 
 import { execSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
-const DEFAULT_MODEL = 'claude-sonnet-4-6';
-const MAX_TOKENS = 2048;
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const MAX_TOKENS = 16_384;
+const EDITORIAL_BRIEF = readFileSync(
+  new URL('./release-notes-brief.md', import.meta.url),
+  'utf8',
+).trim();
 const ERROR_BODY_PREVIEW_CHARS = 500;
 const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
 
@@ -111,7 +106,7 @@ interface AnthropicMessagesResponse {
 function printUsageAndExit(code: number): never {
   console.error(
     [
-      'Usage: bun .github/scripts/generate-release-notes.ts [options]',
+      'Usage: bun build-scripts/release-notes/generate-release-notes.ts [options]',
       '',
       'Options:',
       '  --tag <tag>     Released version tag (overrides RELEASED_VERSION env).',
@@ -222,57 +217,6 @@ function listCommits(previousTag: string | undefined, endRef: string): CommitEnt
     .filter((c) => c.sha && c.subject)
     .filter((c) => !COMMIT_NOISE_PATTERNS.some((rx) => rx.test(c.subject)));
 }
-
-const RELEASE_NOTES_FORMAT_EXAMPLE = `\
-# SonarQube CLI v0.7.0
-
-This release introduces the \`sonar integrate git\` command for installing secrets \
-pre-commit/pre-push git hook. Also it adds MCP configuration for \`sonar integrate claude\` \
-and fixes some bugs.
-
-## Features
-
-* **Secrets pre-commit and pre-push hooks**: automatically scans staged files for secrets before each commit or push
-* **Secrets binary auto-install**: sonar integrate claude now installs the secrets scanner if not already present
-* **MCP Server configuration**: sonar integrate claude configures the SonarQube MCP Server automatically
-* **Auth enforcement**: feature commands now require active authentication
-
-## Bug Fixes
-
-* Fixed \`integrate claude\` incorrectly resolving organization from project context instead of auth
-* Fixed Agentic Analysis hook installation for \`sonar integrate claude\` command
-
----
-
-# SonarQube CLI v0.10.0
-
-This release introduces several improvements and fixes some bugs.
-
-## New Features & Enhancements
-
-* **Platform Support:** Added support for Linux ARM64. Thanks to @mcfedr for the contribution!
-* **Issue Filtering:** Added the ability to filter issues by statuses and by severities simultaneously.
-* **Environment Variables in Auth:** \`sonar auth status\` now properly displays when a connection is being sourced from environment variables.
-* **Agentic analysis:** Added a clear warning when no project is configured for SonarQube Agentic Analysis.
-
-## Security & Authentication
-
-* **Token Validation & Generation:** \`sonar auth status\` now actively checks if the current token is valid.
-* Adjusted the token generation URL to support SonarQube Server 2026.2+.
-
-## Bug Fixes
-
-* **Hooks:** Fixed an issue to ensure pre-commit hooks are not duplicated.
-* **SonarQube Cloud US Region Support:** Fixed an issue where Cloud API calls were hardcoded to the EU base URL, breaking SQC US environments, and properly added SQC US auth/mentions to the CLI help and README.
-
-## Performance & Installation
-
-* **Windows Installation:** Sped up \`install.ps1\` by silencing the progress bar.
-
-## Miscellaneous
-
-* Continued foundational work on the upcoming SCA dependency analysis command (not yet user-facing).
-* Internal refactors and dependency bumps.`;
 
 function extractJiraKeys(commits: CommitEntry[]): string[] {
   const set = new Set<string>();
@@ -415,39 +359,10 @@ function buildPrompt(
           .join('\n\n');
 
   return [
-    'You are writing the GitHub release notes for the SonarQube CLI (`sonar`).',
-    `The released version is **${short}** (full tag: \`${releasedVersion}\`).`,
-    '',
-    'Below are examples of previous release notes. Match their tone, structure, and level of detail exactly:',
-    '',
-    RELEASE_NOTES_FORMAT_EXAMPLE,
-    '',
-    'Below is the list of commits included in this release (subject and short SHA).',
-    'PR numbers like `(#123)` already inside subjects must be preserved verbatim.',
-    'Ignore release bookkeeping commits and pure-CI changes (e.g., "Prepare next development iteration", project version bumps, GitHub Actions version/SHA bumps in `.github/workflows/`, internal CI tooling updates) — these MUST NOT appear anywhere in the release notes, not even in `## Miscellaneous`.',
-    '',
-    commitsText,
-    '',
-    'Below are the JIRA tickets referenced by those commits, with their type, title, and description.',
-    'Use them to write richer, user-facing entries when the commit subject alone is too terse,',
-    'and to decide whether an item is a bug fix, a feature, or something else.',
-    '',
-    jiraText,
-    '',
-    'Now produce the release notes as Markdown, following these rules:',
-    `- Start with a single H1 heading: \`# SonarQube CLI v${short}\`.`,
-    '- Optionally include a one-paragraph summary right after the heading when there is a clear theme.',
-    '- **User-facing-only sections**: `## Features`, `## Bug Fixes`, `## Security`, `## Performance`, and any other themed `## ...` section MUST contain only items that an end user can observe, use, or benefit from immediately upon installing this release. A hidden command, work-in-progress functionality behind an internal flag, a refactor, a dependency bump, a CI/tooling change, or any foundational scaffolding MUST NOT appear in these sections.',
-    '- **Litmus test for "user-facing"**: before placing an item in any non-Miscellaneous section, answer: "If a user runs the same `sonar` commands they ran on the previous release, will they notice anything different — different output, a new flag/command/option available, a previously-failing flow that now succeeds, a noticeably faster operation, a different installed file/path, or any other directly observable change?" If the honest answer is no, the item is internal and MUST go in `## Miscellaneous` (or be omitted). Restructuring code without changing externally observable behavior — even if it "enables future work", "harmonizes" an area, or "makes things easier to add/maintain" — is not user-facing.',
-    '- **Anti-patterns (these belong in `## Miscellaneous`, not Features)**: any item whose value statement is one of "introduce/refactor X framework", "declarative framework for X", "use X framework for Y", "harmonize/consolidate/unify X", "make X easier to add/maintain/extend", "foundation/groundwork/scaffolding for X", "abstraction/interface/architecture for X", "internal restructuring of X". These describe DEVELOPER ergonomics, not USER value. Treat them as Miscellaneous even when the commit message or ticket summary sounds polished. Pay extra attention to integration/integrate, scanner, hook, and registry refactors — those often masquerade as features.',
-    '- **Epic-status hint**: when a ticket lists a parent epic whose status category is not `done`, treat the ticket as foundational/in-progress and place it in `## Miscellaneous` (or omit it). Only items belonging to a `done` epic — or items with no parent epic that are clearly user-facing on their own — qualify for the user-facing sections.',
-    '- **Hidden commands rule**: if a commit/ticket adds or modifies a CLI command that is not yet exposed to users (e.g., marked hidden, behind a flag, or otherwise opt-in only), summarize it under `## Miscellaneous` as foundational work rather than listing it as a feature.',
-    '- **Suggested section names** (these are recommendations, not a fixed list — feel free to add, rename, or split sections when it improves readability): `## Features` for new user-facing functionality and enhancements, `## Bug Fixes` for user-facing fixes, `## Security`, `## Performance`, `## Installation`, `## Documentation`, etc. when they materially apply. Omit any section that would be empty.',
-    '- **`## Miscellaneous`** is the catch-all for foundational work, internal improvements, dependency bumps, refactors, or items whose user impact is not visible in this release. Summarize at the level of themes (e.g., "Continued foundational work on SCA dependency analysis") rather than listing each commit/ticket. Omit the section if there is nothing meaningful to mention.',
-    '- Keep entries short and user-facing. Group related commits / tickets when reasonable.',
-    '- Do not include internal ticket prefixes (e.g. `CLI-123`), implementation details, or commit SHAs in the output.',
-    '- Output Markdown only — no preamble, no closing remarks, no code fences around the document.',
-  ].join('\n');
+    `Write GitHub release notes starting with # SonarQube CLI v${short}.`,
+    `<commits>\n${commitsText}\n</commits>`,
+    `<jira_background>\n${jiraText}\n</jira_background>`,
+  ].join('\n\n');
 }
 
 async function callAnthropic(apiKey: string, model: string, prompt: string): Promise<string> {
@@ -461,6 +376,7 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
     body: JSON.stringify({
       model,
       max_tokens: MAX_TOKENS,
+      system: EDITORIAL_BRIEF,
       messages: [{ role: 'user', content: prompt }],
     }),
   });
@@ -490,7 +406,7 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
   if (parsed.stop_reason === 'max_tokens') {
     throw new Error(
       `Anthropic response was truncated (stop_reason=max_tokens, MAX_TOKENS=${MAX_TOKENS}). ` +
-        'Increase MAX_TOKENS or reduce JIRA_DESCRIPTION_MAX_CHARS.',
+        'Review the output budget before regenerating.',
     );
   }
 
@@ -539,7 +455,7 @@ async function main(): Promise<void> {
     if (args.out) {
       console.error('Note: --out is ignored in --dry-run mode (prompt is written to stdout).');
     }
-    process.stdout.write(`${prompt}\n`);
+    process.stdout.write(`${EDITORIAL_BRIEF}\n\n${prompt}\n`);
     return;
   }
 

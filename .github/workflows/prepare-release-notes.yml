@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JIRA_USER: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_USER }}
           JIRA_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_TOKEN }}
-        run: bun .github/scripts/generate-release-notes.ts --out release-notes.md
+        run: bun build-scripts/release-notes/generate-release-notes.ts --out release-notes.md
 
       - name: Fallback notes on generation failure
         if: steps.generate.outcome != 'success'
