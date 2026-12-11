@@ -38,6 +38,10 @@ import {
 } from '@/core/host/environment/agent-config-dir.ts';
 import type { IntegrationStateAttribute } from '@/core/state/state.ts';
 
+import {
+  reRootGlobalHookContext,
+  resolveRecordedConfigPath,
+} from '../_common/agent-config-path.ts';
 import { isCagHookOrgAllowed } from '../_common/context-augmentation.ts';
 import { contextAugmentationBinaryDependency } from '../_common/context-augmentation-dependency.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
@@ -47,7 +51,10 @@ import {
   SESSION_START_SCRIPT_REL,
   VORTEX_HOOK_MARKER,
 } from '../_common/features/context-augmentation-feature.ts';
-import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
+import {
+  createMcpServerFeature,
+  MCP_CONFIG_RESOURCE_ID,
+} from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
 import { createSonarSecretsHooksResources } from '../_common/features/sonar-secrets-hooks-feature.ts';
 import {
@@ -76,21 +83,23 @@ const CLAUDE_CONFIG_DIR = '.claude';
 
 export function claudeConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, '.claude');
-  const recorded = context.executionMode === 'update' ? context.attrs?.claudeConfigDir : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const settings = context.recordedResources?.find(
-      (resource) => resource.path && basename(resource.path) === SETTINGS_FILE,
-    )?.path;
-    if (settings) return dirname(settings);
-  }
-  return resolveClaudeConfigDir(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'claudeConfigDir',
+    (resources) => {
+      const direct = resources.find(
+        (resource) =>
+          resource.path &&
+          (basename(resource.path) === SETTINGS_FILE || basename(resource.path) === CLAUDE_MD_FILE),
+      )?.path;
+      return direct ? dirname(direct) : undefined;
+    },
+    resolveClaudeConfigDir,
+  );
 }
 
 export function claudeHookContext(context: IntegrationContext): IntegrationContext {
-  if (context.scope !== 'global') return context;
-  const configDir = claudeConfigDir(context);
-  return { ...context, hookConfigRoot: configDir };
+  return reRootGlobalHookContext(context, claudeConfigDir);
 }
 
 const SETTINGS_FILE = 'settings.json';
@@ -303,15 +312,14 @@ function resolveClaudeMdPath(context: IntegrationContext): string {
 
 function resolveClaudeMcpConfigPath(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, '.mcp.json');
-  const recorded = context.executionMode === 'update' ? context.attrs?.claudeMcpFile : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const mcp = context.recordedResources?.find(
-      (resource) => resource.path && basename(resource.path) === '.claude.json',
-    )?.path;
-    if (mcp) return mcp;
-  }
-  return resolveClaudeMcpFile(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'claudeMcpFile',
+    (resources) =>
+      resources.find((resource) => resource.path && resource.id.endsWith(MCP_CONFIG_RESOURCE_ID))
+        ?.path,
+    resolveClaudeMcpFile,
+  );
 }
 
 function resolveClaudeSkillPath(context: IntegrationContext): string {

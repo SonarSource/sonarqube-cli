@@ -29,6 +29,10 @@ import type {
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
 import { resolveCodexConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
+import {
+  reRootGlobalHookContext,
+  resolveRecordedConfigPath,
+} from '../_common/agent-config-path.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createCompletionAnalysisHookSubfeature } from '../_common/features/completion-analysis-hook-feature.ts';
 import {
@@ -67,22 +71,25 @@ const SESSION_START_CONTEXT_LIMIT = 5_000;
 
 export function codexConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, CODEX_CONFIG_DIR);
-  const recorded = context.executionMode === 'update' ? context.attrs?.codexConfigDir : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const configPath = context.recordedResources?.find(
-      (resource) =>
-        resource.path &&
-        (basename(resource.path) === HOOKS_FILE || basename(resource.path) === CONFIG_TOML_FILE),
-    )?.path;
-    if (configPath) return dirname(configPath);
-  }
-  return resolveCodexConfigDir(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'codexConfigDir',
+    (resources) => {
+      const configPath = resources.find(
+        (resource) =>
+          resource.path &&
+          (basename(resource.path) === HOOKS_FILE ||
+            basename(resource.path) === CONFIG_TOML_FILE ||
+            basename(resource.path) === AGENTS_MD_FILE),
+      )?.path;
+      return configPath ? dirname(configPath) : undefined;
+    },
+    resolveCodexConfigDir,
+  );
 }
 
 export function codexHookContext(context: IntegrationContext): IntegrationContext {
-  if (context.scope !== 'global') return context;
-  return { ...context, hookConfigRoot: codexConfigDir(context) };
+  return reRootGlobalHookContext(context, codexConfigDir);
 }
 
 export const CODEX_INTEGRATION_ID = 'codex';

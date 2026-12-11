@@ -20,7 +20,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import { parse as parseToml } from 'smol-toml';
 
@@ -93,7 +93,6 @@ import {
   renderVortexSection,
 } from './status-vortex.ts';
 
-const OPENCODE_CONFIG_FILE = 'opencode.json';
 const SCA_SCANNER_CACHE_DIR = join(CLI_DIR, 'sca-scanner-cache');
 
 const PROXY_SOURCE_LABELS: Record<ConfigSource, string> = {
@@ -223,7 +222,7 @@ function checkOpenCodeMcpEntry(parsed: Record<string, unknown>): IntegrationConf
 
 function checkMcpConfigFile(
   configPath: string | undefined,
-  integrationId?: string,
+  integrationId: string,
 ): IntegrationConfigStatus {
   if (!configPath || !existsSync(configPath)) return 'not_configured';
   try {
@@ -241,10 +240,7 @@ function checkMcpConfigFile(
       return 'configured';
     }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (
-      integrationId === OPENCODE_INTEGRATION_ID ||
-      basename(configPath) === OPENCODE_CONFIG_FILE
-    ) {
+    if (integrationId === OPENCODE_INTEGRATION_ID) {
       return checkOpenCodeMcpEntry(parsed);
     }
     const mcpServers = parsed.mcpServers as Record<string, unknown> | undefined;

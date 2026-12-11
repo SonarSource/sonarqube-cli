@@ -29,6 +29,7 @@ import type {
 import { wholeFile } from '@/core/framework/features';
 import { resolvePiConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
+import { resolveRecordedConfigPath } from '../_common/agent-config-path.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationExtensionSubfeature } from '../_common/features/context-augmentation-feature.ts';
 import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
@@ -46,19 +47,21 @@ import { PI_SQAA_EXTENSION_CONTENT } from './sqaa-extension-content.ts';
 const PI_PROJECT_CONFIG_DIR = '.pi';
 export function piConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, PI_PROJECT_CONFIG_DIR);
-  const recorded = context.executionMode === 'update' ? context.attrs?.piConfigDir : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const mcp = context.recordedResources?.find(
-      (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
-    )?.path;
-    if (mcp) return dirname(mcp);
-    const extension = context.recordedResources?.find(
-      (resource) => resource.path && basename(dirname(resource.path)) === EXTENSIONS_DIR,
-    )?.path;
-    if (extension) return dirname(dirname(extension));
-  }
-  return resolvePiConfigDir(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'piConfigDir',
+    (resources) => {
+      const mcp = resources.find(
+        (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
+      )?.path;
+      if (mcp) return dirname(mcp);
+      const extension = resources.find(
+        (resource) => resource.path && basename(dirname(resource.path)) === EXTENSIONS_DIR,
+      )?.path;
+      return extension ? dirname(dirname(extension)) : undefined;
+    },
+    resolvePiConfigDir,
+  );
 }
 const EXTENSIONS_DIR = 'extensions';
 const SECRETS_EXTENSION_FILE = 'sonar-secrets.ts';

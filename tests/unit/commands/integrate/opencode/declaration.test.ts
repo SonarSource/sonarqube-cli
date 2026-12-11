@@ -36,6 +36,7 @@ import type { IntegrationContext } from '@/core/framework/features';
 import { isFeatureContainer } from '@/core/framework/features/types.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
+import { restoreEnv } from '../../../../_common/isolated-cli-env.ts';
 
 function fakeContext(scope: IntegrationContext['scope'], targetRoot: string): IntegrationContext {
   return {
@@ -118,7 +119,9 @@ describe('resolveOpenCodeMcpConfigPath', () => {
       join('/project/root', 'opencode.json'),
     );
   });
+});
 
+describe('relocated OpenCode configuration', () => {
   it('honours OPENCODE_CONFIG_DIR and OPENCODE_CONFIG for global scope while keeping project scope unchanged', () => {
     const prevDir = process.env.OPENCODE_CONFIG_DIR;
     const prevFile = process.env.OPENCODE_CONFIG;
@@ -146,10 +149,8 @@ describe('resolveOpenCodeMcpConfigPath', () => {
         join('/project/root', 'opencode.json'),
       );
     } finally {
-      if (prevDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
-      else process.env.OPENCODE_CONFIG_DIR = prevDir;
-      if (prevFile === undefined) delete process.env.OPENCODE_CONFIG;
-      else process.env.OPENCODE_CONFIG = prevFile;
+      restoreEnv('OPENCODE_CONFIG_DIR', prevDir);
+      restoreEnv('OPENCODE_CONFIG', prevFile);
     }
   });
 
@@ -158,7 +159,7 @@ describe('resolveOpenCodeMcpConfigPath', () => {
     const recordedDir = resolve('/recorded/oc');
     const fromPlugin = resolve('/from-plugin');
     const fromSkill = resolve('/from-skill');
-    const fromConfig = resolve('/from-config');
+    const fromAgentsMd = resolve('/from-agents');
     const recordedMcp = resolve('/recorded/custom.json');
     const fromMcp = resolve('/from-mcp/my-config.json');
     const recordedMeta = {
@@ -190,7 +191,7 @@ describe('resolveOpenCodeMcpConfigPath', () => {
         ...updateBase,
         recordedResources: [
           {
-            id: 'cag-skill',
+            id: 'context-augmentation-skill',
             resourceType: 'whole-file',
             path: join(fromSkill, 'skills', 'sonar-context-augmentation', 'SKILL.md'),
             ...recordedMeta,
@@ -203,14 +204,14 @@ describe('resolveOpenCodeMcpConfigPath', () => {
         ...updateBase,
         recordedResources: [
           {
-            id: 'mcp-config',
-            resourceType: 'json-patch',
-            path: join(fromConfig, 'opencode.json'),
+            id: 'sqaa-instructions-file',
+            resourceType: 'text-snippet',
+            path: join(fromAgentsMd, 'AGENTS.md'),
             ...recordedMeta,
           },
         ],
       }),
-    ).toBe(fromConfig);
+    ).toBe(fromAgentsMd);
     expect(openCodeConfigDir(updateBase)).toBe(join(home, '.config', 'opencode'));
 
     expect(

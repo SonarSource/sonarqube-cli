@@ -32,6 +32,7 @@ import {
   resolveOpenCodeMcpFile,
 } from '@/core/host/environment/agent-config-dir.ts';
 
+import { resolveRecordedConfigPath } from '../_common/agent-config-path.ts';
 import {
   createAgentPluginFeature,
   isAgentPluginRecorded,
@@ -73,27 +74,28 @@ export interface OpenCodeIntegrationOptions extends IntegrateAgentOptions {
 
 export function openCodeConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, OPENCODE_PROJECT_CONFIG_DIR);
-  const recorded =
-    context.executionMode === 'update' ? context.attrs?.openCodeConfigDir : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const plugin = context.recordedResources?.find(
-      (resource) => resource.path && basename(dirname(resource.path)) === PLUGINS_DIR,
-    )?.path;
-    if (plugin) return dirname(dirname(plugin));
-    const skill = context.recordedResources?.find(
-      (resource) =>
-        resource.path &&
-        basename(resource.path) === 'SKILL.md' &&
-        basename(dirname(dirname(resource.path))) === SKILLS_DIR,
-    )?.path;
-    if (skill) return dirname(dirname(dirname(skill)));
-    const config = context.recordedResources?.find(
-      (resource) => resource.path && basename(resource.path) === CONFIG_FILE,
-    )?.path;
-    if (config) return dirname(config);
-  }
-  return resolveOpenCodeConfigDir(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'openCodeConfigDir',
+    (resources) => {
+      const plugin = resources.find(
+        (resource) => resource.path && basename(dirname(resource.path)) === PLUGINS_DIR,
+      )?.path;
+      if (plugin) return dirname(dirname(plugin));
+      const skill = resources.find(
+        (resource) =>
+          resource.path &&
+          basename(resource.path) === 'SKILL.md' &&
+          basename(dirname(dirname(resource.path))) === SKILLS_DIR,
+      )?.path;
+      if (skill) return dirname(dirname(dirname(skill)));
+      const agentsMd = resources.find(
+        (resource) => resource.path && basename(resource.path) === AGENTS_MD_FILE,
+      )?.path;
+      return agentsMd ? dirname(agentsMd) : undefined;
+    },
+    resolveOpenCodeConfigDir,
+  );
 }
 
 function resolvePluginFilePath(context: IntegrationContext, fileName: string): string {
@@ -137,17 +139,14 @@ function createSqaaPluginSubfeature(): SubfeatureDeclaration<OpenCodeIntegration
 
 export function resolveOpenCodeMcpConfigPath(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, CONFIG_FILE);
-  const recorded = context.executionMode === 'update' ? context.attrs?.openCodeMcpFile : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const mcp = context.recordedResources?.find(
-      (resource) =>
-        resource.path &&
-        (resource.id.endsWith(MCP_CONFIG_RESOURCE_ID) || basename(resource.path) === CONFIG_FILE),
-    )?.path;
-    if (mcp) return mcp;
-  }
-  return resolveOpenCodeMcpFile(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'openCodeMcpFile',
+    (resources) =>
+      resources.find((resource) => resource.path && resource.id.endsWith(MCP_CONFIG_RESOURCE_ID))
+        ?.path,
+    resolveOpenCodeMcpFile,
+  );
 }
 
 function createOpenCodeVortexFeature() {

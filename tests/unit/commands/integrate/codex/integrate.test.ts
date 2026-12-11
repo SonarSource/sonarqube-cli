@@ -19,7 +19,7 @@
  */
 
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
@@ -36,6 +36,7 @@ import { getDefaultState } from '@/core/state/state.ts';
 import { VortexEntitlementClient } from '@/core/vortex/entitlement.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
+import { restoreEnv } from '../../../../_common/isolated-cli-env.ts';
 
 const SERVER_AUTH = new ResolvedAuth({
   token: 'test-token',
@@ -145,8 +146,40 @@ describe('integrateCodex', () => {
       expect(codexConfigDir(context)).toBe(join('/tmp/project', '.codex'));
       expect(codexHookContext(context)).toBe(context);
     } finally {
-      if (previous === undefined) delete process.env.CODEX_HOME;
-      else process.env.CODEX_HOME = previous;
+      restoreEnv('CODEX_HOME', previous);
     }
+  });
+
+  it('preserves recorded codex paths on update from attrs or recorded resources', () => {
+    const home = resolve('/Users/me');
+    const recordedDir = resolve('/recorded/codex');
+    const fromAgentsMd = resolve('/from-agents');
+    const meta = { updatedByCliVersion: '1.15.0', updatedAt: '2026-01-01T00:00:00.000Z' };
+    const base: IntegrationContext = {
+      state: getDefaultState('test'),
+      targetRoot: home,
+      scope: 'global',
+      executionMode: 'update',
+      console: fake,
+      resolvedDependencies: new Map(),
+    };
+    expect(codexConfigDir({ ...base, attrs: { codexConfigDir: recordedDir } })).toBe(recordedDir);
+    expect(
+      codexConfigDir({
+        ...base,
+        recordedResources: [
+          {
+            id: 'codex-secrets-instructions',
+            resourceType: 'text-snippet',
+            path: join(fromAgentsMd, 'AGENTS.md'),
+            ...meta,
+          },
+        ],
+      }),
+    ).toBe(fromAgentsMd);
+    expect(codexConfigDir(base)).toBe(join(home, '.codex'));
+    expect(codexHookContext({ ...base, attrs: { codexConfigDir: recordedDir } })).toMatchObject({
+      hookConfigRoot: recordedDir,
+    });
   });
 });
