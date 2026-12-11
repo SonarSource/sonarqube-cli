@@ -1820,7 +1820,32 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(2);
         expect(result.stderr).toContain('--link found no SonarQube project for this directory');
-        expect(result.stderr).toContain('--link <key>');
+        expect(result.stderr).toContain('Name its project: sonar init <folder>=<project key>.');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'lets the user pick a project with the sonar link picker when --link finds none',
+      async () => {
+        await signInToCloud((server) =>
+          server.withProject('other_project', (p) => p.withProjectStatus('OK')),
+        );
+        withRemote(GITHUB_REMOTE);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+
+        const session = harness.runInteractive('init --link');
+        await session.waitText('Choose a project');
+        session.write('other');
+        await session.waitText('1 match');
+        session.keyEnter();
+        await chooseRepositoryRoot(session);
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("Linked this directory to project 'other_project'");
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('other_project');
       },
       TIMEOUT,
     );

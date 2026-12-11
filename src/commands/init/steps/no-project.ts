@@ -25,7 +25,7 @@ import { missingDecision } from '../decision.ts';
 import type { InitOutcome, NoProjectPath } from '../init-outcome.ts';
 import { generateProjectProposal } from '../key-proposal.ts';
 import type { DetectDeps } from './detect.ts';
-import { runLinkExisting } from './link-existing.ts';
+import { runLinkExisting, runPickExistingProject } from './link-existing.ts';
 
 const NO_PROJECT = 'No SonarQube project exists for this directory yet.';
 
@@ -62,6 +62,10 @@ export async function runNoProject(
     );
     return { outcome, offeredLink: true };
   }
+  // `--link` asked for an existing project, so a terminal lets the user search for one.
+  if (deps.intent?.kind === 'link' && deps.interactive) {
+    return { outcome: await runPickExistingProject(projectRoot, deps), offeredLink: true };
+  }
   return { outcome: reportNoProject(deps), offeredLink: false };
 }
 
@@ -81,7 +85,7 @@ function reportNoProject({ console, interactive, intent }: DetectDeps): InitOutc
     throw new NoProjectAvailableError(
       new InvalidOptionError(
         '--link found no SonarQube project for this directory.',
-        'Name the project with --link <key>.',
+        'Name its project: sonar init <folder>=<project key>.',
       ),
     );
   }
