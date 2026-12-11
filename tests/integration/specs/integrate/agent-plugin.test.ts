@@ -1069,8 +1069,8 @@ describe('agent plugin installation', () => {
     expect(invocations()).toHaveLength(1);
   }, 30000);
 
-  it('prints Cursor installation instructions', async () => {
-    const result = await harness.run('integrate cursor --non-interactive');
+  it('prints Grok Build installation instructions', async () => {
+    const result = await harness.run('integrate grok-build --non-interactive');
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('/add-plugin sonarqube');
   }, 30000);

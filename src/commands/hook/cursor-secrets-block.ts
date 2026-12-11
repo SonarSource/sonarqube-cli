@@ -89,7 +89,7 @@ export async function denyCursor(message: string): Promise<never> {
       },
     );
   });
-  throw new CommandFailedError('Cursor blocked file access.', {
+  throw new CommandFailedError('Grok Build blocked file access.', {
     exitCode: CURSOR_BLOCK_EXIT_CODE,
   });
 }

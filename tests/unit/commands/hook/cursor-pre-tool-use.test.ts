@@ -67,7 +67,7 @@ async function expectCursorDeny(result: Promise<unknown>): Promise<void> {
   } catch (caught) {
     error = caught;
   }
-  expect(error).toMatchObject({ exitCode: 2 });
+  expect(error).toMatchObject({ exitCode: 2, message: 'Grok Build blocked file access.' });
 }
 
 describe('cursorPreToolUse', () => {

@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// Integration tests for `sonar integrate cursor`.
+// Integration tests for `sonar integrate grok-build`.
 // PR 1 (CLI-619): covers MCP server setup, scope semantics, idempotency, and
 // state recording. Hook and CAG tests are added in subsequent PRs.
 
@@ -33,6 +33,7 @@ import {
   expectAgentPromptHint,
   expectNoAgentPromptHint,
 } from '../../../_common/agent-hint-assertions.js';
+import { readCommandEvents, readIntegrationEvents } from '../../../_common/telemetry-helpers.ts';
 import {
   type CliResult,
   hookScriptName,
@@ -63,7 +64,7 @@ interface CursorHooksFile {
   };
 }
 
-describe('integrate cursor', () => {
+describe('integrate grok-build', () => {
   let harness: TestHarness;
 
   beforeEach(async () => {
@@ -79,8 +80,29 @@ describe('integrate cursor', () => {
 
   it('is listed in sonar integrate --help', async () => {
     const result = await harness.run('integrate --help');
-    expect(result.stdout).toContain('cursor');
+    expect(result.stdout).toContain('grok-build');
+    expect(result.stdout).not.toMatch(/\bcursor\b/);
   });
+
+  it('keeps cursor as a deprecated alias with one warning and its telemetry identity', async () => {
+    harness.state().withTelemetryEnabled();
+
+    const result = await harness.run('integrate cursor --non-interactive');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.match(/deprecated/gi)).toHaveLength(1);
+    expect(result.stderr).toContain('sonar integrate grok-build');
+    expect(harness.userHome.exists(...MCP_JSON_DIRS)).toBe(true);
+    expect(readCommandEvents(harness.sonarUserHome.path)).toHaveLength(1);
+    expect(readCommandEvents(harness.sonarUserHome.path)[0].event_payload).toMatchObject({
+      command: 'integrate',
+      subcommand: 'cursor',
+    });
+    expect(readIntegrationEvents(harness.sonarUserHome.path).length).toBeGreaterThan(0);
+    for (const event of readIntegrationEvents(harness.sonarUserHome.path)) {
+      expect(event.event_payload).toMatchObject({ integration_id: 'cursor' });
+    }
+  }, 30000);
 
   describe('install (global by default)', () => {
     it(
@@ -97,7 +119,7 @@ describe('integrate cursor', () => {
           [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=my-project'].join('\n'),
         );
 
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(harness.cwd.exists(...MCP_JSON_DIRS)).toBe(false);
@@ -126,7 +148,7 @@ describe('integrate cursor', () => {
           [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=my-project'].join('\n'),
         );
 
-        const first = await harness.run('integrate cursor --non-interactive');
+        const first = await harness.run('integrate grok-build --non-interactive');
         expect(first.exitCode).toBe(0);
         expect(
           (harness.userHome.file(...MCP_JSON_DIRS).asJson() as CursorMcpFile).mcpServers?.sonarqube,
@@ -136,7 +158,7 @@ describe('integrate cursor', () => {
         // writes state there, and the child with a custom home must still find auth.
         const customHome = join(harness.userHome.path, 'custom-sonar');
         cpSync(harness.cliHome.path, join(customHome, 'sonarqube-cli'), { recursive: true });
-        const result = await harness.run('integrate cursor --non-interactive', {
+        const result = await harness.run('integrate grok-build --non-interactive', {
           extraEnv: { [ENV_SONAR_USER_HOME]: customHome },
         });
 
@@ -161,7 +183,7 @@ describe('integrate cursor', () => {
           [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=my-project'].join('\n'),
         );
 
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
 
@@ -201,7 +223,7 @@ describe('integrate cursor', () => {
           [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=my-project'].join('\n'),
         );
 
-        await harness.run('integrate cursor --non-interactive');
+        await harness.run('integrate grok-build --non-interactive');
 
         const mcp: CursorMcpFile = harness.userHome.file(...MCP_JSON_DIRS).asJson();
         expect(mcp.mcpServers?.sonarqube?.args).toEqual(['run', 'mcp']);
@@ -213,10 +235,10 @@ describe('integrate cursor', () => {
     it(
       're-running is idempotent — does not duplicate mcpServers entries',
       async () => {
-        await harness.run('integrate cursor --non-interactive');
+        await harness.run('integrate grok-build --non-interactive');
         const firstBody = harness.userHome.file(...MCP_JSON_DIRS).asText();
 
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(harness.userHome.file(...MCP_JSON_DIRS).asText()).toBe(firstBody);
@@ -232,7 +254,7 @@ describe('integrate cursor', () => {
       async () => {
         harness.userHome.writeFile('.cursor/mcp.json', '{ invalid json');
 
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(1);
         const output = result.stdout + result.stderr;
@@ -244,7 +266,7 @@ describe('integrate cursor', () => {
     it(
       'emits a warning that cloud agents only pick up project-level hooks',
       async () => {
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toContain('cloud');
@@ -257,7 +279,7 @@ describe('integrate cursor', () => {
     it(
       'writes an executable beforeSubmitPrompt script and a hooks.json entry under ~/.cursor/',
       async () => {
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
 
@@ -281,7 +303,7 @@ describe('integrate cursor', () => {
     it(
       'writes executable beforeReadFile and preToolUse scripts with correct matchers',
       async () => {
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
 
@@ -302,7 +324,7 @@ describe('integrate cursor', () => {
 
         // A wrong matcher (e.g. "*") is invalid regex and silently disables the hook.
         // beforeReadFile uses Read|TabRead (TabRead covers Tab completion reads).
-        // preToolUse uses Read only — TabRead is not a valid preToolUse tool type per Cursor docs.
+        // preToolUse uses Read only — TabRead is not a valid preToolUse tool type per Grok Build docs.
         const hooks: CursorHooksFile = harness.userHome.file(...HOOKS_JSON_DIRS).asJson();
         const beforeReadFile = hooks.hooks?.beforeReadFile?.[0];
         const preToolUse = hooks.hooks?.preToolUse?.[0];
@@ -317,7 +339,7 @@ describe('integrate cursor', () => {
     it(
       'uses an absolute command path anchored under the home directory',
       async () => {
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         expect(
@@ -335,7 +357,7 @@ describe('integrate cursor', () => {
     it(
       'records the secrets-detection feature and the sonar-secrets dependency in state',
       async () => {
-        await harness.run('integrate cursor --non-interactive');
+        await harness.run('integrate grok-build --non-interactive');
 
         const feature = findInstalledFeature(harness, 'cursor', 'secrets-detection', 'global');
         expect(feature).toBeDefined();
@@ -347,8 +369,8 @@ describe('integrate cursor', () => {
     it(
       're-running does not duplicate the beforeSubmitPrompt entry',
       async () => {
-        await harness.run('integrate cursor --non-interactive');
-        const result = await harness.run('integrate cursor --non-interactive');
+        await harness.run('integrate grok-build --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         const hooks: CursorHooksFile = harness.userHome.file(...HOOKS_JSON_DIRS).asJson();
@@ -370,7 +392,7 @@ describe('integrate cursor', () => {
           }),
         );
 
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         const hooks: CursorHooksFile = harness.userHome.file(...HOOKS_JSON_DIRS).asJson();
@@ -396,7 +418,7 @@ describe('integrate cursor', () => {
 
         // The malformed entries must not crash the install (the guard skips them); the sonar
         // hook is still appended alongside the preserved (untouched) entries.
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         const hooks: CursorHooksFile = harness.userHome.file(...HOOKS_JSON_DIRS).asJson();
@@ -424,7 +446,7 @@ describe('integrate cursor', () => {
 
         // A non-array event value must not crash the install; it is treated as empty and the
         // sonar hook is appended as a well-formed array.
-        const result = await harness.run('integrate cursor --non-interactive');
+        const result = await harness.run('integrate grok-build --non-interactive');
 
         expect(result.exitCode).toBe(0);
         const hooks: CursorHooksFile = harness.userHome.file(...HOOKS_JSON_DIRS).asJson();
@@ -475,7 +497,7 @@ describe('integrate cursor', () => {
         harness.cwd.writeFile('sonar-project.properties', `sonar.projectKey=${TEST_PROJECT}\n`);
 
         harness.userHome.writeFile(SQAA_RULE_DIRS.join('/'), 'Old DEEP rule');
-        const result = await harness.run('integrate cursor --non-interactive', { extraEnv });
+        const result = await harness.run('integrate grok-build --non-interactive', { extraEnv });
 
         expect(result.exitCode).toBe(0);
         expect(harness.userHome.exists(...SQAA_RULE_DIRS)).toBe(false);
@@ -519,7 +541,7 @@ describe('integrate cursor', () => {
         };
         let result: CliResult;
         if (isInteractive) {
-          const session = harness.runInteractive('integrate cursor', {
+          const session = harness.runInteractive('integrate grok-build', {
             extraEnv: runEnv,
           });
           await chooseCustomize(session);
@@ -528,12 +550,14 @@ describe('integrate cursor', () => {
           await session.accept('Install MCP server?');
           result = await session.waitFinish();
         } else {
-          result = await harness.run('integrate cursor --non-interactive', { extraEnv: runEnv });
+          result = await harness.run('integrate grok-build --non-interactive', {
+            extraEnv: runEnv,
+          });
         }
 
         expect(result.exitCode).toBe(0);
         if (expectedShownPrompt) {
-          expectAgentPromptHint(result.stdout, 'sonar integrate cursor --non-interactive');
+          expectAgentPromptHint(result.stdout, 'sonar integrate grok-build --non-interactive');
         } else {
           expectNoAgentPromptHint(result.stdout);
         }
@@ -550,7 +574,7 @@ describe('integrate cursor', () => {
         });
         harness.cwd.writeFile('sonar-project.properties', `sonar.projectKey=${TEST_PROJECT}\n`);
 
-        const result = await harness.run('integrate cursor --non-interactive', { extraEnv });
+        const result = await harness.run('integrate grok-build --non-interactive', { extraEnv });
 
         expect(result.exitCode).toBe(0);
         expect(`${result.stdout}\n${result.stderr}`).toContain(VORTEX_PROMOTION_MESSAGE);
@@ -566,10 +590,10 @@ describe('integrate cursor', () => {
         const { extraEnv } = await setupCloudWithEntitlement();
         harness.cwd.writeFile('sonar-project.properties', `sonar.projectKey=${TEST_PROJECT}\n`);
 
-        await harness.run('integrate cursor --non-interactive', { extraEnv });
+        await harness.run('integrate grok-build --non-interactive', { extraEnv });
         const firstBody = harness.userHome.file(...HOOKS_JSON_DIRS).asText();
 
-        const result = await harness.run('integrate cursor --non-interactive', { extraEnv });
+        const result = await harness.run('integrate grok-build --non-interactive', { extraEnv });
 
         expect(result.exitCode).toBe(0);
         expect(harness.userHome.file(...HOOKS_JSON_DIRS).asText()).toBe(firstBody);
@@ -584,7 +608,7 @@ describe('integrate cursor', () => {
         const { extraEnv } = await setupCloudWithEntitlement();
         harness.cwd.writeFile('sonar-project.properties', `sonar.projectKey=${TEST_PROJECT}\n`);
 
-        const integrateResult = await harness.run('integrate cursor --non-interactive', {
+        const integrateResult = await harness.run('integrate grok-build --non-interactive', {
           extraEnv,
         });
         expect(integrateResult.exitCode).toBe(0);
@@ -614,7 +638,7 @@ describe('integrate cursor', () => {
 
   describe('-g/--global (deprecated no-op)', () => {
     it('documents --global as deprecated in --help', async () => {
-      const result = await harness.run('integrate cursor --help');
+      const result = await harness.run('integrate grok-build --help');
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).not.toContain('--project');
@@ -623,10 +647,10 @@ describe('integrate cursor', () => {
     });
 
     it('warns that --global is deprecated but still completes the (already global) install', async () => {
-      const result = await harness.run('integrate cursor --non-interactive --global');
+      const result = await harness.run('integrate grok-build --non-interactive --global');
 
       expect(result.stderr).toContain(
-        "'--global' is deprecated since 1.9.0 and will be removed in a future version. Use 'sonar integrate cursor' instead.",
+        "'--global' is deprecated since 1.9.0 and will be removed in a future version. Use 'sonar integrate grok-build' instead.",
       );
       expect(result.exitCode).toBe(0);
     });
