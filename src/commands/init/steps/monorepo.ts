@@ -194,14 +194,20 @@ async function inspectRoot(
 }
 
 async function mapExistingRoot(
-  { mapping, path }: MonorepoRoot,
-  { auth, console, dryRun }: DetectDeps,
+  { mapping, path, generated }: MonorepoRoot,
+  { auth, console, dryRun, intent }: DetectDeps,
 ): Promise<MonorepoRootResult> {
   if (dryRun) {
     return { path, kind: 'would-link', projectKey: mapping.projectKey };
   }
   await writeMapping(auth, mapping.projectKey, mapping.projectRoot, console, 'found', true);
   console.success(`Mapped ${path} to project '${mapping.projectKey}'.`);
+  // Same notice as for one directory: a guessed key under `--bind` was meant to create a project.
+  if (generated && intent?.kind === 'bind') {
+    console.warn(
+      `--bind did not create a project for ${path}: '${mapping.projectKey}' already exists, so the folder was linked to it.`,
+    );
+  }
   return { path, kind: 'linked', projectKey: mapping.projectKey };
 }
 
@@ -212,7 +218,7 @@ function canBind({ remote }: MonorepoRoot): boolean {
 
 /**
  * The key generated for a root names an existing project: it is offered for linking, as for one
- * directory, unless an explicit intent already authorizes linking it.
+ * directory. With `--link` or `--bind`, the caller maps the key directly instead of calling this.
  */
 async function offerGeneratedProject(
   { mapping, path, remote }: MonorepoRoot,

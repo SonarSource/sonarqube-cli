@@ -153,12 +153,32 @@ describe('init folder arguments', () => {
       const result = await harness.run(`init api=api-key web=missing ${option} --non-interactive`);
       expect(result.exitCode).toBe(0);
       expect(result.stdout + result.stderr).toContain('web: Project missing not found.');
+      expect(result.stdout + result.stderr).toContain(
+        'Check the key, or name the folder without a key to create a project.',
+      );
       expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
       expect(harness.cwd.file('.sonar-config.json').asJson()).toMatchObject({
         project: { path: 'api', projectKey: 'api-key' },
       });
     },
   );
+  it('changes nothing with --bind when several folders cannot be bound', async () => {
+    const keyFor = (path: string) =>
+      generateProjectProposal(join(harness.cwd.path, path), undefined, 'my-org').projectKey;
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([{ key: 'my-org', name: 'My org' }])
+      .withProject(keyFor('api'))
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    const result = await harness.run('init api web --bind --non-interactive');
+    expect(result.stdout + result.stderr).toContain('--bind is unavailable');
+    expect(result.stdout + result.stderr).toContain('Nothing was created.');
+    expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
+    expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+  });
   it.each(['0', '1'])(
     'links existing generated projects and binds missing ones without asking with --bind (TTY=%s)',
     async (tty) => {
@@ -197,6 +217,12 @@ describe('init folder arguments', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).not.toContain('Link this directory to it?');
       expect(result.stdout).not.toContain('Bind the 1 new');
+      expect(result.stdout + result.stderr).toContain(
+        `--bind did not create a project for api: '${keyFor('api')}' already exists`,
+      );
+      expect(result.stdout + result.stderr).not.toContain(
+        '--bind did not create a project for web',
+      );
       expect(harness.cwd.file('.sonar-config.json').asJson()).toMatchObject({
         projects: [
           { path: 'web', projectKey: keyFor('web') },
