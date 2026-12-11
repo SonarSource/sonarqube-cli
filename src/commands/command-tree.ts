@@ -690,38 +690,27 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       integrateAntigravity(options, ctx),
     );
 
-  integrateCommand
-    .command('grok-build')
-    .description(
-      "Setup SonarQube integration for Grok Build. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",
-    )
-    .option('--non-interactive', 'Non-interactive mode (no prompts)')
-    .addOption(
-      new SonarOption(
-        '-g, --global',
-        'Backwards compatibility; integrations are installed globally by default',
-      ).stage(
-        Stage.Deprecated({ sinceVersion: '1.9.0', replacement: 'sonar integrate grok-build' }),
-      ),
-    )
-    .authenticatedAction((ctx, options: IntegrateAgentOptions) => integrateCursor(options, ctx));
+  const registerGrokBuildIntegrate = (name: string, opts?: { hidden?: boolean }) =>
+    integrateCommand
+      .command(name, opts)
+      .description(
+        "Setup SonarQube integration for Grok Build. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",
+      )
+      .option('--non-interactive', 'Non-interactive mode (no prompts)')
+      .addOption(
+        new SonarOption(
+          '-g, --global',
+          'Backwards compatibility; integrations are installed globally by default',
+        ).stage(
+          Stage.Deprecated({ sinceVersion: '1.9.0', replacement: 'sonar integrate grok-build' }),
+        ),
+      )
+      .authenticatedAction((ctx, options: IntegrateAgentOptions) => integrateCursor(options, ctx));
 
-  integrateCommand
-    .command('cursor', { hidden: true })
-    .stage(Stage.Deprecated({ sinceVersion: '1.15.0', replacement: 'sonar integrate grok-build' }))
-    .description(
-      "Setup SonarQube integration for Grok Build. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",
-    )
-    .option('--non-interactive', 'Non-interactive mode (no prompts)')
-    .addOption(
-      new SonarOption(
-        '-g, --global',
-        'Backwards compatibility; integrations are installed globally by default',
-      ).stage(
-        Stage.Deprecated({ sinceVersion: '1.9.0', replacement: 'sonar integrate grok-build' }),
-      ),
-    )
-    .authenticatedAction((ctx, options: IntegrateAgentOptions) => integrateCursor(options, ctx));
+  registerGrokBuildIntegrate('grok-build');
+  registerGrokBuildIntegrate('cursor', { hidden: true }).stage(
+    Stage.Deprecated({ sinceVersion: '1.15.0', replacement: 'sonar integrate grok-build' }),
+  );
 
   integrateCommand
     .command('opencode')
