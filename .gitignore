@@ -26,4 +26,3 @@ tests/integration/resources/recording-stub.exe
 tests/unit/.integrate-git-repos/
 tests/unit/.git-precommit-run-tmp/
 .eslintcache
-.github/scripts/__pycache__/
