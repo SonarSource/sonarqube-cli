@@ -3414,19 +3414,25 @@ describe('sonar init', () => {
         TIMEOUT,
       );
 
-      it(
-        'warns that --bind has no effect with a folder named with its key',
-        async () => {
+      it.each([false, true])(
+        'warns that --bind has no effect with a folder named with its key (dry run: %s)',
+        async (dryRun) => {
           await startServer((s) => s.withProject('api-key'));
           makeRepository('api');
 
-          const result = await harness.run('init --non-interactive --bind api=api-key');
+          const result = await harness.run(
+            `init --non-interactive --bind api=api-key ${dryRun ? '--dry-run' : ''}`,
+          );
 
           expect(result.exitCode).toBe(0);
           expect(result.stdout + result.stderr).toContain(
-            "--bind did not create a project: 'api-key' was linked instead, because api=api-key names an existing project.",
+            '--bind will not create a project: api=api-key names an existing project to link.',
           );
-          expect(linkedRoots()).toMatchObject([{ path: 'api', projectKey: 'api-key' }]);
+          if (dryRun) {
+            expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+          } else {
+            expect(linkedRoots()).toMatchObject([{ path: 'api', projectKey: 'api-key' }]);
+          }
         },
         TIMEOUT,
       );

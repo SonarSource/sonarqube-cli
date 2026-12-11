@@ -110,7 +110,7 @@ export async function init(options: InitOptions, ctx: CommandInvocationContext):
     warnLinkKeyNamesFolder(options, ctx.console);
     if (single?.projectKey && options.bind) {
       ctx.console.warn(
-        `--bind did not create a project: '${single.projectKey}' was linked instead, because ${single.path}=${single.projectKey} names an existing project.`,
+        `--bind will not create a project: ${single.path}=${single.projectKey} names an existing project to link.`,
       );
     }
     projectRoot = single ? resolve(parsed.projectRoot, single.path) : parsed.projectRoot;
