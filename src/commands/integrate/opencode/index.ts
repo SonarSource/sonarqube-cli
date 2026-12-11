@@ -43,7 +43,7 @@ export async function integrateOpenCode(
     printAgentNonInteractiveAlternativeHint(console, 'sonar integrate opencode --non-interactive');
   }
 
-  await displayAgentIntegratePrelude('OpenCode', auth, console);
+  await displayAgentIntegratePrelude('opencode', auth, console);
   const version = await detectOpenCodeVersion();
   // An undetermined version is unknown, so a failed check keeps an already installed plugin.
   const pluginInstallerAvailable =

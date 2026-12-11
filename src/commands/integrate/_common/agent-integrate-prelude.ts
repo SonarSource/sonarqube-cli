@@ -25,6 +25,11 @@ import { homedir } from 'node:os';
 import { isSonarQubeCloud, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { checkTokenStatus } from '@/core/auth/token.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
+import {
+  agentDisplayName,
+  type DetectedAgentId,
+  detectInstalledAgents,
+} from '@/core/host/environment/installed-agent-detector.ts';
 import { mcpLoopbackAdvice, readMcpContainerSettings } from '@/core/host/mcp/mcp-network.ts';
 import type { IntegrationScope } from '@/core/state/state.ts';
 import type { Console } from '@/core/ui/console.ts';
@@ -35,11 +40,18 @@ import type { Console } from '@/core/ui/console.ts';
  * discovered.
  */
 export async function displayAgentIntegratePrelude(
-  agentDisplayName: string,
+  agentId: DetectedAgentId,
   auth: ResolvedAuth,
   console: Console,
 ): Promise<void> {
-  console.intro(`SonarQube Integration Setup for ${agentDisplayName}`);
+  const displayName = agentDisplayName(agentId);
+  console.intro(`SonarQube Integration Setup for ${displayName}`);
+
+  if (!detectInstalledAgents().includes(agentId)) {
+    console.warn(
+      `${displayName} was not detected on this machine. The integration will still be installed.`,
+    );
+  }
 
   if (isSonarQubeCloud(auth.serverUrl) && !auth.orgKey) {
     throw new CommandFailedError('SonarQube Cloud requires an organization.', {

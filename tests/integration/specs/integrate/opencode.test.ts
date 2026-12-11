@@ -646,3 +646,46 @@ describe.skipIf(IS_WINDOWS)('integrate opencode — OpenCode version notices', (
     { timeout: 30000 },
   );
 });
+
+describe('integrate opencode — agent detection warning', () => {
+  let harness: TestHarness;
+
+  beforeEach(async () => {
+    harness = await TestHarness.create();
+    harness.state().withSecretsBinaryInstalled();
+    harness.withExtraEnv({ PATH: pathWithoutOpenCode() });
+    const server = await harness.newFakeServer().withAuthToken('tok').withProject('proj').start();
+    harness.withAuth(server.baseUrl(), 'tok');
+  });
+
+  afterEach(async () => {
+    await harness.dispose();
+  });
+
+  it(
+    'warns that OpenCode was not detected and still installs the integration',
+    async () => {
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).toContain(
+        'OpenCode was not detected on this machine. The integration will still be installed.',
+      );
+      expect(harness.userHome.exists('.config', 'opencode', 'opencode.json')).toBe(true);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'prints no detection warning when OpenCode is present on the machine',
+    async () => {
+      harness.userHome.writeFile('.config/opencode/opencode.json', '{}');
+
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain('was not detected on this machine');
+    },
+    { timeout: 30000 },
+  );
+});
