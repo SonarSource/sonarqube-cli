@@ -25,6 +25,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   resolveClaudeConfigDir,
   resolveClaudeMcpFile,
+  resolveCodexConfigDir,
   resolvePiConfigDir,
 } from '@/core/host/environment/agent-config-dir.ts';
 
@@ -35,10 +36,15 @@ describe('agent configuration directories', () => {
     const absolute = platform === 'win32' ? String.raw`D:\custom config` : '/custom config';
     for (const value of [undefined, '', '  ']) {
       it(`uses defaults on ${platform} for ${JSON.stringify(value)}`, () => {
-        const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
+        const env = {
+          CLAUDE_CONFIG_DIR: value,
+          PI_CODING_AGENT_DIR: value,
+          CODEX_HOME: value,
+        };
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.join(home, '.claude'));
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(home, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(path.join(home, '.pi', 'agent'));
+        expect(resolveCodexConfigDir(home, env, platform)).toBe(path.join(home, '.codex'));
       });
     }
     for (const value of [
@@ -48,11 +54,16 @@ describe('agent configuration directories', () => {
       ' config with edge spaces ',
     ]) {
       it(`resolves ${JSON.stringify(value)} on ${platform}`, () => {
-        const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
+        const env = {
+          CLAUDE_CONFIG_DIR: value,
+          PI_CODING_AGENT_DIR: value,
+          CODEX_HOME: value,
+        };
         const expected = path.resolve(value.trim());
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(expected);
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(expected, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveCodexConfigDir(home, env, platform)).toBe(expected);
       });
     }
   }

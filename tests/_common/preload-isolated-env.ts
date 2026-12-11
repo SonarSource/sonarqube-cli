@@ -31,3 +31,4 @@ for (const [key, value] of Object.entries(ISOLATED_CLI_SPAWN_ENV)) {
 // Agent integration tests must not use the developer's configuration directories.
 delete process.env.CLAUDE_CONFIG_DIR;
 delete process.env.PI_CODING_AGENT_DIR;
+delete process.env.CODEX_HOME;

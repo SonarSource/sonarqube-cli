@@ -18,15 +18,21 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
 import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateCodex } from '@/commands/integrate/codex';
+import { codexConfigDir, codexHookContext } from '@/commands/integrate/codex/declaration.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import * as token from '@/core/auth/token.ts';
 import { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import type { IntegrationContext } from '@/core/framework/features';
 import * as registry from '@/core/framework/features';
+import { getDefaultState } from '@/core/state/state.ts';
 import { VortexEntitlementClient } from '@/core/vortex/entitlement.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
@@ -109,5 +115,38 @@ describe('integrateCodex', () => {
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
     expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
+  });
+
+  it('records resolved codexConfigDir in integration attrs', async () => {
+    await integrateCodex({}, SERVER_CTX);
+
+    expect(installIntegrationSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        integrationId: 'codex',
+        attrs: expect.objectContaining({
+          codexConfigDir: join(homedir(), '.codex'),
+        }),
+      }),
+    );
+  });
+
+  it('keeps project-scope codex config under targetRoot even when CODEX_HOME is set', () => {
+    const previous = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = '/custom/codex';
+    try {
+      const context: IntegrationContext = {
+        state: getDefaultState('test'),
+        targetRoot: '/tmp/project',
+        scope: 'project',
+        executionMode: 'install',
+        console: fake,
+        resolvedDependencies: new Map(),
+      };
+      expect(codexConfigDir(context)).toBe(join('/tmp/project', '.codex'));
+      expect(codexHookContext(context)).toBe(context);
+    } finally {
+      if (previous === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = previous;
+    }
   });
 });

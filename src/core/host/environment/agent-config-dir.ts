@@ -56,3 +56,13 @@ export function resolvePiConfigDir(
   const override = configOverride(env.PI_CODING_AGENT_DIR);
   return override ? path.resolve(override) : path.join(home, '.pi', 'agent');
 }
+
+export function resolveCodexConfigDir(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const override = configOverride(env.CODEX_HOME);
+  return override ? path.resolve(override) : path.join(home, '.codex');
+}

@@ -24,6 +24,7 @@ import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { InspectInstalledContext } from '@/core/framework/features/types.ts';
 import {
   resolveClaudeConfigDir,
+  resolveCodexConfigDir,
   resolvePiConfigDir,
 } from '@/core/host/environment/agent-config-dir.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
@@ -72,6 +73,9 @@ function pluginProcessEnv(): NodeJS.ProcessEnv {
   }
   if (process.env.PI_CODING_AGENT_DIR?.trim()) {
     env.PI_CODING_AGENT_DIR = resolvePiConfigDir();
+  }
+  if (process.env.CODEX_HOME?.trim()) {
+    env.CODEX_HOME = resolveCodexConfigDir();
   }
   return env;
 }
