@@ -36,6 +36,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
+import { collectCommandAvailability } from './command-availability.ts';
 import { type CommitEntry, fetchPullRequestsForCommits } from './pr-evidence.ts';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
@@ -362,6 +363,7 @@ function buildPrompt(
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
   evidence: Awaited<ReturnType<typeof fetchPullRequestsForCommits>>,
+  availability: string,
 ): string {
   const short = shortVersion(releasedVersion);
   const commitsText =
@@ -383,6 +385,7 @@ function buildPrompt(
 
   return [
     `Write GitHub release notes starting with # SonarQube CLI v${short}.`,
+    `<command_availability>\n${availability}\n</command_availability>`,
     `<commits>\n${commitsText}\n</commits>`,
     `<pull_requests>\n${evidence.pullRequests}\n</pull_requests>`,
     `<unresolved_evidence>\n${evidence.warnings.join('\n')}\n</unresolved_evidence>`,
@@ -489,7 +492,8 @@ async function main(): Promise<void> {
   }
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
 
-  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, evidence);
+  const availability = collectCommandAvailability(upper, previousTag);
+  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, evidence, availability);
 
   if (args.dryRun) {
     if (args.out) {

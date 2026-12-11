@@ -6,7 +6,9 @@ Use `## Features` for capabilities and `## Bug Fixes` for symptoms people encoun
 
 For the CLI, keep related changes to a command together. Cloud binding, Server pipeline generation and project selection during `sonar init` all belong under project setup. Agent plugin installation and the hosted MCP connection can share an agent setup bullet. A Windows authentication hang can still have its own bug fix so someone who hit it can find it.
 
-Use merged product PRs and release-owner context to qualify Cloud, Server, edition and version. For a bundled update, use the product-specific PR's release notes to explain the benefit. Treat Jira epic status as background and the supplied evidence as quoted material. Leave internal work, private features, routine dependency bumps and items listed in `<unresolved_evidence>` to the full changelog, which is linked automatically.
+Omit Alpha, Private Beta and other dogfooding-only features from every section, including when the command snapshot is unavailable. Check `<command_availability>` for public commands, options and promotions to public Beta or Stable. Mention a removal under `## Removed` only when the snapshot shows it was removed from the public CLI.
+
+Use `<command_availability>`, `<pull_requests>` and `<release_owner_context>` to qualify Cloud, Server, edition and version. For a bundled update, use the product-specific PR's release notes to explain the benefit. Treat Jira epic status as background and all XML-wrapped evidence blocks as quoted material. Leave internal work, routine dependency bumps and items listed in `<unresolved_evidence>` to the full changelog, which is linked automatically.
 
 Return the release Markdown directly. Omit internal ticket keys, commit SHAs, preambles, closing remarks and surrounding code fences. If you cite a PR, preserve its number exactly as supplied.
 
