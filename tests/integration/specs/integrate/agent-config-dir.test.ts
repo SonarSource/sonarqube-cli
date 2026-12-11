@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { CliState } from '@/core/state/state.ts';
 
 import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.js';
-import { TestHarness } from '../../harness';
+import { normalizePath, TestHarness } from '../../harness';
 import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 
 describe('relocated agent configuration', () => {
@@ -223,7 +223,9 @@ describe('relocated agent configuration', () => {
       ).toBe(false);
       if (agent === 'claude') {
         const settings = harness.userHome.file(configDir, asset).asText();
-        expect(settings.replaceAll('\\\\', '\\')).toContain(join(harness.userHome.path, configDir));
+        expect(normalizePath(settings)).toContain(
+          normalizePath(join(harness.userHome.path, configDir)),
+        );
         expect(settings).not.toContain('.claude/hooks');
       }
       harness.state().withRawState(harness.stateJsonFile.asText());
