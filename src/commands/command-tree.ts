@@ -976,7 +976,10 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
 
   COMMAND_TREE.command('init')
     .usage('[folder...] [options]')
-    .argument('[folder...]', 'Folders to onboard, optionally followed by =<project key>')
+    .argument(
+      '[folder...]',
+      'Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)',
+    )
     .description(
       'Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository',
     )
@@ -986,30 +989,26 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       summary: 'Set up SonarQube for this project',
       label: 'init',
     })
+    .addOption(
+      new SonarOption(
+        '--link [key]',
+        'Use an existing project: the one found for this repo, or <key>',
+      ).helpGroup('Project (choose one; without it, init asks):'),
+    )
+    .addOption(
+      new SonarOption(
+        '--bind',
+        'Bind this repo: link its project if it exists, otherwise create one (default with --non-interactive)',
+      ).helpGroup('Project (choose one; without it, init asks):'),
+    )
+    .addOption(
+      new SonarOption('--dry-run', 'Preview the changes without making them. Sign in first'),
+    )
+    .option('--non-interactive', 'Never prompt. Stops with a hint when it needs an answer')
+    .option('--dop-setting <key>', 'SonarQube Server: the DevOps platform setting to bind through')
     .addOption(new SonarOption('--path [directory]').hideHelp())
     .addOption(new SonarOption('--root [folder]').hideHelp())
-    .option(
-      '--non-interactive',
-      'Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible',
-    )
     .addOption(new SonarOption('--monorepo').hideHelp())
-    .option(
-      '--link [key]',
-      'Link a directory to an existing project: the one found for the repository, or the one named by key. Put a bare --link after folder arguments: sonar init services/api --link. With several folders, never creates projects (name each folder with <folder>=<key>)',
-    )
-    .option(
-      '--bind',
-      'Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With several folders, a root whose project already exists is offered for linking, and fails when declined or without a terminal',
-    )
-    .option(
-      '--dop-setting <key>',
-      'SonarQube Server only: key of the DevOps platform setting to bind through',
-    )
-    .option(
-      '--dry-run',
-      'Preview what init would do without changing anything. Requires being signed in already',
-      false,
-    )
     .showUpdateNotification((opts) => !opts.nonInteractive)
     .anonymousAction((ctx, folders: string[], options: InitOptions) =>
       init({ ...options, folders }, ctx),
