@@ -49,7 +49,7 @@ describe('init authentication preflight', () => {
   });
 
   for (const source of ['saved', 'environment']) {
-    it.each(['init --non-interactive', 'init --monorepo'])(
+    it.each(['init --non-interactive', 'init'])(
       `rejects invalid ${source} Cloud credentials before %s proceeds`,
       async (command) => {
         const server = await harness.newFakeServer().asSonarCloud().withAuthToken(TOKEN).start();
@@ -68,7 +68,7 @@ describe('init authentication preflight', () => {
         expect(result.stderr).toContain(source === 'saved' ? 'sonar auth login' : ENV_TOKEN);
         expect(result.stdout + result.stderr).not.toContain(INVALID_TOKEN);
         for (const prompt of [
-          'Bind this repository',
+          'How do you want to set up this repo',
           'Choose the project folders',
           'Set up your coding agents',
         ]) {
@@ -157,8 +157,8 @@ describe('init authentication preflight', () => {
   it.each([
     'init --bind --non-interactive',
     'init --bind --dry-run --non-interactive',
-    'init --monorepo --bind --non-interactive web',
-    'init --monorepo --bind --dry-run --non-interactive web',
+    'init --bind --non-interactive web',
+    'init --bind --dry-run --non-interactive web',
   ])(
     'fails early when explicitly requested Cloud binding is denied: %s',
     async (command) => {
@@ -180,7 +180,7 @@ describe('init authentication preflight', () => {
       expect(result.stderr).toContain(`You must be an administrator of organization '${ORG}'`);
       expect(result.stderr).toContain('Ask an administrator');
       for (const prompt of [
-        'Bind this repository',
+        'How do you want to set up this repo',
         'Bind the 1 new project',
         'Authorize it in the browser',
         'Set up your coding agents',
@@ -224,11 +224,13 @@ describe('init authentication preflight', () => {
         harness.cwd.path,
       );
       const session = harness.runInteractive('init');
-      await session.waitText('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
       expect(server.getRecordedRequests().some((r) => r.path === '/api/organizations/search')).toBe(
         true,
       );
-      session.write('n');
+      session.keyDown();
+      session.keyDown();
+      session.keyEnter();
       await session.decline('Set up your coding agents');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
@@ -280,7 +282,7 @@ describe('init authentication preflight', () => {
       const result = await harness.run('init');
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain('Failed to look up organization');
-      expect(result.stdout).not.toContain('Bind this repository');
+      expect(result.stdout).not.toContain('How do you want to set up this repo');
       expect(server.getRecordedRequests().some((r) => r.method === 'POST')).toBe(false);
       const events = readInitExecutedEvents(harness.sonarUserHome.path);
       expect(events[0].event_payload).toMatchObject({ failure_reason: 'network' });
@@ -288,7 +290,7 @@ describe('init authentication preflight', () => {
     TIMEOUT,
   );
   for (const source of ['saved', 'environment']) {
-    it.each(['init --non-interactive', 'init --monorepo'])(
+    it.each(['init --non-interactive', 'init'])(
       `rejects invalid ${source} Server credentials before %s proceeds`,
       async (command) => {
         const server = await harness.newFakeServer().withAuthToken(TOKEN).start();
@@ -395,7 +397,7 @@ describe('init authentication preflight', () => {
       if (!dryRun) await session.decline('Set up your coding agents');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).not.toContain('Bind this repository');
+      expect(result.stdout).not.toContain('How do you want to set up this repo');
       expect(result.stderr).not.toContain('Continuing with existing projects only.');
       expect(harness.cwd.exists('.sonar-config.json')).toBe(!dryRun);
       if (!dryRun) {
@@ -432,7 +434,7 @@ describe('init authentication preflight', () => {
       git(['remote', 'add', 'origin', remote], harness.cwd.path);
       harness.cwd.writeFile('api/.keep', '');
       harness.cwd.writeFile('web/.keep', '');
-      const command = `init --monorepo api=existing-key web${dryRun ? ' --dry-run' : ''}`;
+      const command = `init api=existing-key web${dryRun ? ' --dry-run' : ''}`;
       let result;
       if (dryRun) result = await harness.run(command);
       else {
@@ -488,7 +490,7 @@ describe('init authentication preflight', () => {
       await session.decline('Set up your coding agents');
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).not.toContain('Bind this repository');
+      expect(result.stdout).not.toContain('How do you want to set up this repo');
       expect(result.stderr).toContain('Continuing with existing projects only.');
       expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       expect(server.getRecordedRequests().some((r) => r.method === 'POST')).toBe(false);

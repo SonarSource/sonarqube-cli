@@ -95,7 +95,7 @@ async function linkInChosenFolder(
   deps: DetectDeps,
   unbound = false,
 ): Promise<InitOutcome | null> {
-  const target = await chooseLinkFolder(projectRoot, deps);
+  const target = await chooseLinkFolder(projectKey, projectRoot, deps);
   return 'cancelled' in target ? null : linkProject(projectKey, target.projectRoot, deps, unbound);
 }
 

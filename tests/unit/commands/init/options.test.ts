@@ -161,7 +161,7 @@ describe('parseFolders', () => {
         expect(error).toBeInstanceOf(InvalidOptionError);
         expect((error as InvalidOptionError).exitCode).toBe(2);
         expect((error as InvalidOptionError).remediationHint).toBe(
-          'Name the folders instead: sonar init services/api services/web.',
+          'Name the folders instead: sonar init services/api services/web',
         );
       }
     },
@@ -189,14 +189,14 @@ describe('validateIntentOptions', () => {
     );
   });
 
-  it('rejects --link <key> with --monorepo, whose roots are named with --root', () => {
+  it('rejects --link <key> when several folders are selected', () => {
     expect(() => validateIntentOptions({ link: 'api-key', monorepo: true })).toThrow(
-      '--link <key> does not apply with --monorepo',
+      '--link <key> does not apply with several folders',
     );
     expect(validateIntentOptions({ monorepo: true })).toBeUndefined();
   });
 
-  it('accepts a bare --link or --bind with --monorepo', () => {
+  it('accepts a bare --link or --bind for several folders', () => {
     expect(validateIntentOptions({ bind: true, monorepo: true })).toEqual({ kind: 'bind' });
     expect(validateIntentOptions({ link: true, monorepo: true })).toEqual({ kind: 'link' });
   });

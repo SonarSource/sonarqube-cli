@@ -29,6 +29,7 @@ import type { InitFailureReason } from './telemetry/init-telemetry.ts';
  * `remote` is the git origin URL without embedded credentials.
  */
 export type InitPath =
+  | { path: 'choose-folders'; projectRoot: string }
   /**
    * Nothing to do: `.sonar-config.json` already links this directory to the active connection.
    * `projects` is a list because `.sonar-config.json` can map several projects, for a monorepo.

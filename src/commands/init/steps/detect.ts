@@ -54,12 +54,16 @@ export interface DetectDeps {
   /** The path the caller consented to with `--link` or `--bind`. */
   intent?: InitIntent;
   /**
-   * `--monorepo --link`: picks the existing project for a root named without a key, as
+   * `sonar init <folder> <folder> --link`: picks the existing project for a root named without a key, as
    * `sonar link --monorepo` does. Resolves to `null` when the root keeps its link.
    */
   chooseProject?: (projectRoot: string, items: readonly ConfigItem[]) => Promise<string | null>;
   /** Set only while the user may still be asked which single folder to link. */
   pickLinkFolder?: boolean;
+  /** The user already chose project creation before selecting a folder. */
+  newProjectChoice?: boolean;
+  /** No folder argument fixed the directory, so the bind prompt may offer several projects. */
+  offerSeveralProjects?: boolean;
   telemetry?: InitTelemetryRecorder;
 }
 
@@ -283,7 +287,7 @@ async function chooseNewProjectPath(
   remoteUnbound: boolean,
   deps: DetectDeps,
 ): Promise<InitPath> {
-  const { auth, console, interactive, intent, telemetry } = deps;
+  const { interactive, intent, telemetry } = deps;
   const noProject: NoProjectPath = { path: 'no-project', projectRoot, remote, remoteUnbound };
   // The import needs the repository slug, so a remote without one is never offered for binding.
   const repositorySlug = remoteRepositorySlug(remote);
@@ -296,7 +300,8 @@ async function chooseNewProjectPath(
     return noProject;
   }
   // Without a terminal, binding is the default: nobody is there to decline it.
-  const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
+  const bindWithoutPrompt =
+    intent?.kind === 'bind' || (!intent && !interactive) || deps.newProjectChoice;
   if (intent && !bindWithoutPrompt) {
     return { ...noProject, repositorySlug };
   }
@@ -306,23 +311,59 @@ async function chooseNewProjectPath(
     return { path: 'link-existing', projectRoot, remote, projectKey: existingKey, remoteUnbound };
   }
 
+  const { organization, choice } = await decideBinding(deps, bindWithoutPrompt === true);
+  // Choosing several projects leaves the project to the folders, which each record their own.
+  if (choice === 'several') {
+    return { path: 'choose-folders', projectRoot };
+  }
   const project = telemetry?.detected('bound_new');
-  project?.begin('project_bind');
-  const organization =
-    auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
-  if (auth.connectionType === 'cloud' && !organization) {
+  if (choice === 'skipped') {
     project?.record('project_bind', 'skipped');
     return noProject;
   }
-  if (bindWithoutPrompt) {
-    project?.record('project_bind', 'success');
-    return { path: 'bound-new', projectRoot, remote, repositorySlug, organization };
-  }
-  const bind = requireAnswer(
-    await console.confirmPrompt('Bind this repository to a new SonarQube project?', true),
-  );
+  const bind = choice === 'bind';
   project?.record('project_bind', bind ? 'success' : 'declined');
   return bind
     ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }
     : noProject;
+}
+
+type BindChoice = 'bind' | 'decline' | 'several';
+
+/** Resolves the organization, then asks unless binding needs no prompt; `skipped` when it cannot bind. */
+async function decideBinding(
+  deps: DetectDeps,
+  bindWithoutPrompt: boolean,
+): Promise<{
+  organization: Awaited<ReturnType<typeof resolveBindingOrganization>>;
+  choice: BindChoice | 'skipped';
+}> {
+  const { auth, console, telemetry } = deps;
+  try {
+    const organization =
+      auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
+    if (auth.connectionType === 'cloud' && !organization) {
+      return { organization, choice: 'skipped' };
+    }
+    if (bindWithoutPrompt) {
+      return { organization, choice: 'bind' };
+    }
+    return { organization, choice: await askBindChoice(console, deps.offerSeveralProjects) };
+  } catch (error) {
+    // A failure before the decision is the binding's, so the bound project is recorded for it.
+    telemetry?.detected('bound_new').begin('project_bind');
+    throw error;
+  }
+}
+
+async function askBindChoice(console: Console, offerSeveral = false): Promise<BindChoice> {
+  return requireAnswer(
+    await console.selectPrompt<BindChoice>('How do you want to set up this repo?', [
+      { value: 'bind', label: 'Create a SonarQube project bound to this repo (default)' },
+      ...(offerSeveral
+        ? [{ value: 'several' as const, label: 'Set up several projects in this repo' }]
+        : []),
+      { value: 'decline', label: "Don't create a project" },
+    ]),
+  );
 }

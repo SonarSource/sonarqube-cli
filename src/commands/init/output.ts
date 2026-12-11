@@ -33,10 +33,10 @@ import { dashboardUrlOn, projectDashboardUrl } from './steps/mapping.ts';
 
 const NO_MONOREPO_ROOTS = [
   'No project root is mapped in .sonar-config.json, so nothing was changed.',
-  "Name the folders with 'sonar init <folder>[=<project key>] ...'.",
+  'Name the folders: sonar init <folder> <folder>..., optionally with <folder>=<project key>.',
 ];
 const MONOREPO_RESUME =
-  "To resume, run 'sonar init' again with the same folder arguments: folders that are already configured are left as they are.";
+  "To resume, run 'sonar init' again with the same folders: folders that are already set up are left as they are.";
 
 /** In display order; a root belongs to the section of its outcome, so a line does not repeat it. */
 const MONOREPO_SECTIONS: { title: string; kinds: MonorepoRootResult['kind'][] }[] = [
@@ -218,4 +218,10 @@ export function renderProjectDashboards(
     const label = keys.length === 1 ? 'Project dashboard' : `Project dashboard (${key})`;
     console.print(`${label}: ${projectDashboardUrl(auth, key)}`);
   }
+}
+
+export function showWorkspaceHint(console: Console): void {
+  console.info(
+    'This repo may have several projects. Name the folders: sonar init services/api services/web',
+  );
 }

@@ -172,7 +172,8 @@ describe('sonar init: Server binding', () => {
     async () => {
       const server = await start((s) => s.withDopSettingsError(403));
       const session = harness.runInteractive('init', { extraEnv: ENV });
-      await session.accept('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
+      session.keyEnter();
       const result = await session.waitFinish();
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain('Create Projects');
@@ -237,7 +238,8 @@ describe('sonar init: Server binding', () => {
     async () => {
       const server = await start((s) => s.withDopSettings([OTHER, AZURE]));
       const session = harness.runInteractive('init', { extraEnv: ENV });
-      await session.accept('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
+      session.keyEnter();
       await session.waitText('Which DevOps platform');
       session.keyDown();
       session.keyEnter();
@@ -273,7 +275,8 @@ describe('sonar init: Server binding', () => {
       async () => {
         const server = await start(configure);
         const session = harness.runInteractive('init', { extraEnv: ENV });
-        await session.accept('Bind this repository');
+        await session.waitText('How do you want to set up this repo');
+        session.keyEnter();
         await session.decline('Set up your coding agents');
         const result = await session.waitFinish();
         expect(result.exitCode).toBe(0);
@@ -390,7 +393,10 @@ describe('sonar init: Server binding', () => {
         const session = harness.runInteractive(explicit ? 'init --bind' : 'init', {
           extraEnv: ENV,
         });
-        if (!explicit) await session.accept('Bind this repository');
+        if (!explicit) {
+          await session.waitText('How do you want to set up this repo');
+          session.keyEnter();
+        }
         await session.decline('Connect your DevOps platform personal access token');
         await session.decline('Set up your coding agents');
         const result = await session.waitFinish();
@@ -489,6 +495,38 @@ describe('sonar init: Server binding', () => {
           { path: 'web', projectKey: projectKey('web') },
         ]);
         expectNoCloudOrganizationRequests(server);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'offers several projects on Server and starts with an empty picker',
+      async () => {
+        harness.state().withTelemetryEnabled();
+        const server = await start();
+        const session = harness.runInteractive('init', { extraEnv: ENV });
+        await session.waitText('Set up several projects in this repo');
+        session.keyDown();
+        session.keyEnter();
+        await session.waitText('Choose the project folders');
+        expect(session.output()).not.toContain('1 selected');
+        for (const [index, name] of ['api', 'web'].entries()) {
+          session.write(name);
+          await session.waitText('1 match');
+          session.keyTab();
+          await session.waitText(`${index + 1} selected`);
+          session.write('\x7f'.repeat(name.length));
+        }
+        session.keyEnter();
+        await session.accept('Bind the 2 new projects');
+        await session.decline('Set up your coding agents');
+        const result = await session.waitFinish();
+        expect(result.exitCode).toBe(0);
+        expect(creations(server)).toHaveLength(2);
+        expect(JSON.parse(harness.cwd.file('.sonar-config.json').asText()).projects).toMatchObject([
+          { path: 'api', projectKey: projectKey('api') },
+          { path: 'web', projectKey: projectKey('web') },
+        ]);
       },
       TIMEOUT,
     );
