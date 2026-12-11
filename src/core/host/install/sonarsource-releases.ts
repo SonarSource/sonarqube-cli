@@ -38,6 +38,7 @@ import {
 } from './install-types.ts';
 
 const DOWNLOAD_TIMEOUT_MS = 60000;
+const DOWNLOAD_NETWORK_HINT = 'Check network access and proxy settings, then try again.';
 
 /** CDN filename extension for a dependency binary's pinned version on a given platform. */
 export type DependencyExtension = 'bin' | 'exe' | 'tar.gz';
@@ -106,13 +107,23 @@ export function buildCagDownloadUrl(version: string, platform: PlatformInfo): st
 export async function downloadBinary(url: string, destinationPath: string): Promise<void> {
   logger.debug(`Downloading binary from: ${url}`);
 
-  const response = await fetchAnonymous(url, {
-    headers: { 'User-Agent': `sonarqube-cli/${VERSION}` },
-    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetchAnonymous(url, {
+      headers: { 'User-Agent': `sonarqube-cli/${VERSION}` },
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
+  } catch (e) {
+    throw new CommandFailedError(`Download failed: ${(e as Error).message}`, {
+      cause: e,
+      remediationHint: DOWNLOAD_NETWORK_HINT,
+    });
+  }
 
   if (!response.ok) {
-    throw new Error(`Download failed: ${response.status} ${response.statusText}`);
+    throw new CommandFailedError(`Download failed: ${response.status} ${response.statusText}`, {
+      remediationHint: DOWNLOAD_NETWORK_HINT,
+    });
   }
 
   const buffer = await response.arrayBuffer();
@@ -145,7 +156,9 @@ export async function verifyPgpSignature(
   try {
     await sig.verified;
   } catch (e) {
-    throw new Error(`Binary signature verification failed: ${(e as Error).message}`);
+    throw new CommandFailedError(`Binary signature verification failed: ${(e as Error).message}`, {
+      cause: e,
+    });
   }
 }
 
