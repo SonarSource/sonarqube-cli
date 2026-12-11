@@ -102,7 +102,7 @@ export function hookScriptExtension(): string {
   return process.platform === 'win32' ? '.ps1' : '.sh';
 }
 
-/** Absolute path to the platform-specific hook script under `<targetRoot>/<configDir>/hooks/`. */
+/** Absolute path to the platform-specific hook script under `hookConfigRoot` or `<targetRoot>/<configDir>/hooks/`. */
 export function resolveAgentHookScriptPath(
   context: IntegrationContext,
   configDir: string,

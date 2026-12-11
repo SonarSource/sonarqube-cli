@@ -103,12 +103,33 @@ describe('relocated agent configuration', () => {
       expect(
         harness.userHome.exists('claude vortex/skills/sonar-context-augmentation/SKILL.md'),
       ).toBe(false);
+      harness.userHome.writeFile(
+        'claude vortex/skills/sonar-context-augmentation/SKILL.md',
+        'legacy managed skill',
+      );
+      harness.userHome.writeFile(
+        'other claude/skills/sonar-context-augmentation/SKILL.md',
+        'keep other profile skill',
+      );
+      harness.userHome.writeFile(
+        'other claude/CLAUDE.md',
+        'Other user\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nother managed instructions\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
+      harness.withExtraEnv({
+        CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'other claude'),
+      });
       const reset = await harness.run('system reset --force');
       expect(reset.exitCode).toBe(0);
       expect(
         harness.userHome.exists('claude vortex/skills/sonar-context-augmentation/SKILL.md'),
       ).toBe(false);
       expect(harness.userHome.exists('claude vortex/settings.json')).toBe(false);
+      expect(
+        harness.userHome.exists('other claude/skills/sonar-context-augmentation/SKILL.md'),
+      ).toBe(true);
+      expect(harness.userHome.file('other claude', 'CLAUDE.md').asText()).toContain(
+        'other managed instructions',
+      );
     },
     { timeout: 60000 },
   );
@@ -223,8 +244,9 @@ describe('relocated agent configuration', () => {
       ).toBe(false);
       if (agent === 'claude') {
         const settings = harness.userHome.file(configDir, asset).asText();
+        const quotedPrefix = process.platform === 'win32' ? '"' : "'";
         expect(normalizePath(settings)).toContain(
-          normalizePath(join(harness.userHome.path, configDir)),
+          `${quotedPrefix}${normalizePath(join(harness.userHome.path, configDir))}/hooks/`,
         );
         expect(settings).not.toContain('.claude/hooks');
       }

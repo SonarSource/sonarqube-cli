@@ -22,7 +22,8 @@ import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 
 function configOverride(value: string | undefined): string | undefined {
-  return value?.trim() ? value : undefined;
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 export function resolveClaudeConfigDir(

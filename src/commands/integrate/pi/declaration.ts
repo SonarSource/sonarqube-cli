@@ -47,7 +47,7 @@ const PI_PROJECT_CONFIG_DIR = '.pi';
 export function piConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, PI_PROJECT_CONFIG_DIR);
   const recorded = context.executionMode === 'update' ? context.attrs?.piConfigDir : undefined;
-  if (typeof recorded === 'string') return recorded;
+  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
   if (context.executionMode === 'update') {
     const mcp = context.recordedResources?.find(
       (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,

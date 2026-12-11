@@ -25,11 +25,12 @@ import type {
   CliState,
   InstalledIntegration,
   InstalledIntegrationFeature,
+  InstalledIntegrationResource,
   IntegrationStateAttribute,
 } from '@/core/state/state.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-import { findInstalledIntegration } from './installation-recorder.ts';
+import { findInstalledIntegration, recordedFeatureResources } from './installation-recorder.ts';
 import { integrationInstaller } from './installer.ts';
 import type { IntegrationRegistry } from './registry.ts';
 import type {
@@ -183,6 +184,7 @@ function migrateReplacedFeatures(
         scope,
         mergeFeatureAttrs(predecessors),
         false,
+        predecessors.flatMap(recordedFeatureResources),
       );
       if (application) {
         applications.push(application);
@@ -271,6 +273,7 @@ function createFeatureApplication(
   scope: InstalledIntegrationFeature['scope'],
   attrs: InstalledIntegrationFeature['attrs'],
   installed: boolean,
+  recordedResources?: readonly InstalledIntegrationResource[],
 ): FeatureApplication | undefined {
   const feature = featuresById.get(featureId);
   if (!feature) {
@@ -289,6 +292,7 @@ function createFeatureApplication(
     targetRoot,
     scope,
     attrs,
+    recordedResources,
     installed,
     available: undefined,
     subfeatureApplications: isFeatureContainer(feature)

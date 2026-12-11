@@ -44,7 +44,7 @@ export interface IntegrationContext {
   attrs?: Record<string, IntegrationStateAttribute>;
   /** Absolute hook directory root for a relocated global agent configuration. */
   hookConfigRoot?: string;
-  /** Assets recorded for this feature before an update. */
+  /** Assets recorded for this feature before an update or removal. */
   recordedResources?: readonly InstalledIntegrationResource[];
   /** Recorded resource path supplied only during removal. */
   resourcePath?: string;
@@ -122,6 +122,7 @@ export interface FeatureApplication<TOptions = Record<string, unknown>> {
   auth?: ResolvedAuth;
   force?: boolean;
   attrs?: Record<string, IntegrationStateAttribute>;
+  recordedResources?: readonly InstalledIntegrationResource[];
   installed: boolean;
   removeExternal?: () => Promise<void>;
   available: boolean | undefined;

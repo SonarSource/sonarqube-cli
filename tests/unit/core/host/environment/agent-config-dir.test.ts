@@ -41,14 +41,18 @@ describe('agent configuration directories', () => {
         expect(resolvePiConfigDir(home, env, platform)).toBe(path.join(home, '.pi', 'agent'));
       });
     }
-    for (const value of [absolute, 'relative config', ' config with edge spaces ']) {
+    for (const value of [
+      absolute,
+      ` ${absolute} `,
+      'relative config',
+      ' config with edge spaces ',
+    ]) {
       it(`resolves ${JSON.stringify(value)} on ${platform}`, () => {
         const env = { CLAUDE_CONFIG_DIR: value, PI_CODING_AGENT_DIR: value };
-        expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.resolve(value));
-        expect(resolveClaudeMcpFile(home, env, platform)).toBe(
-          path.join(path.resolve(value), '.claude.json'),
-        );
-        expect(resolvePiConfigDir(home, env, platform)).toBe(path.resolve(value));
+        const expected = path.resolve(value.trim());
+        expect(resolveClaudeConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(expected, '.claude.json'));
+        expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
       });
     }
   }

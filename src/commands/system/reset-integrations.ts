@@ -115,10 +115,8 @@ async function tryRemoveInstalledFeature(
     };
   }
 
-  // There is no dedicated "remove" execution mode: removeFeature only invokes
-  // resource.remove / operation.undo, none of which branch on executionMode.
-  // 'install' is passed to satisfy makeContext; revisit if any undo path ever
-  // needs to distinguish a reset from an install.
+  // removeFeature overlays recorded attrs, resources, and update executionMode
+  // from installedFeature so relocated installs are torn down at their original paths.
   const context = makeContext(
     state,
     installedFeature.targetRoot,

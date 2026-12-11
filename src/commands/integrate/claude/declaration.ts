@@ -77,7 +77,7 @@ const CLAUDE_CONFIG_DIR = '.claude';
 export function claudeConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, '.claude');
   const recorded = context.executionMode === 'update' ? context.attrs?.claudeConfigDir : undefined;
-  if (typeof recorded === 'string') return recorded;
+  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
   if (context.executionMode === 'update') {
     const settings = context.recordedResources?.find(
       (resource) => resource.path && basename(resource.path) === SETTINGS_FILE,
@@ -88,9 +88,9 @@ export function claudeConfigDir(context: IntegrationContext): string {
 }
 
 export function claudeHookContext(context: IntegrationContext): IntegrationContext {
-  return context.scope === 'global'
-    ? { ...context, targetRoot: claudeConfigDir(context), hookConfigRoot: claudeConfigDir(context) }
-    : context;
+  if (context.scope !== 'global') return context;
+  const configDir = claudeConfigDir(context);
+  return { ...context, hookConfigRoot: configDir };
 }
 
 const SETTINGS_FILE = 'settings.json';
@@ -304,7 +304,7 @@ function resolveClaudeMdPath(context: IntegrationContext): string {
 function resolveClaudeMcpConfigPath(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, '.mcp.json');
   const recorded = context.executionMode === 'update' ? context.attrs?.claudeMcpFile : undefined;
-  if (typeof recorded === 'string') return recorded;
+  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
   if (context.executionMode === 'update') {
     const mcp = context.recordedResources?.find(
       (resource) => resource.path && basename(resource.path) === '.claude.json',

@@ -247,22 +247,30 @@ export class IntegrationInstaller {
     callbacks: RemoveFeatureCallbacks<TOptions> = {},
     installedFeature?: InstalledIntegrationFeature,
   ): Promise<void> {
+    const removalContext: IntegrationContext = installedFeature
+      ? {
+          ...context,
+          executionMode: 'update',
+          attrs: installedFeature.attrs ?? context.attrs,
+          recordedResources: recordedFeatureResources(installedFeature),
+        }
+      : context;
     const subfeatures = declaredSubfeatures(feature);
     for (const resource of resolveAllResources(feature, subfeatures)) {
       const recorded = installedFeature
         ? recordedFeatureResources(installedFeature).find((entry) => entry.id === resource.id)
         : undefined;
-      await resource.remove({ ...context, resourcePath: recorded?.path }); // NOSONAR: resources can patch the same file and must be removed in order.
+      await resource.remove({ ...removalContext, resourcePath: recorded?.path }); // NOSONAR: resources can patch the same file and must be removed in order.
       callbacks.onResourceRemoved?.(resource);
     }
 
     for (const cleanup of feature.legacyCleanups ?? []) {
-      await cleanup.remove(context);
+      await cleanup.remove(removalContext);
     }
 
     for (const operation of [...resolveAllOperations(feature, subfeatures)].reverse()) {
       if (operation.undo) {
-        await operation.undo(context);
+        await operation.undo(removalContext);
         callbacks.onOperationUndone?.(operation);
       }
     }
@@ -505,7 +513,7 @@ export class IntegrationInstaller {
       );
       context.recordedResources = installedFeature
         ? recordedFeatureResources(installedFeature)
-        : undefined;
+        : application.recordedResources;
       return { application, context, installedFeature };
     });
   }
