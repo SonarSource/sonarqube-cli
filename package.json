@@ -151,7 +151,7 @@
   },
   "devDependencies": {
     "@ninoseki/eslint-plugin-neverthrow": "0.4.0",
-    "@sentry/cli": "3.8.2",
+    "@sentry/cli": "3.8.3",
     "@sonar/scan": "5.1.0",
     "@types/istanbul-lib-coverage": "2.0.6",
     "@types/istanbul-lib-instrument": "1.7.8",
