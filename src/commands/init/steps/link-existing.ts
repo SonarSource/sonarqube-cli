@@ -62,7 +62,7 @@ export async function runLinkExisting(
     }
     if (intent?.kind === 'bind' && linked.kind === 'linked') {
       console.warn(
-        `--bind did not create a project: '${linked.projectKey}' already exists for this repository, so the directory was linked to it.`,
+        `--bind did not create a project: '${linked.projectKey}' already exists, so the directory was linked to it.`,
       );
     }
     return linked;

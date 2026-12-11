@@ -1219,11 +1219,15 @@ describe('sonar init', () => {
       it(
         'links the existing generated project with --bind',
         async () => {
-          const { server } = await startWithUnboundProject();
+          const { projectKey, server } = await startWithUnboundProject();
 
           const result = await harness.run('init --non-interactive --bind');
 
           expect(result.exitCode).toBe(0);
+          expect(result.stdout + result.stderr).toContain(
+            `--bind did not create a project: '${projectKey}' already exists, so the directory was linked to it.`,
+          );
+          expect(result.stdout + result.stderr).not.toContain('already exists for this repository');
           expect(provisioned(server)).toHaveLength(0);
           expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
         },
@@ -1768,7 +1772,7 @@ describe('sonar init', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("Linked this directory to project 'bound_project'");
         expect(result.stdout + result.stderr).toContain(
-          "--bind did not create a project: 'bound_project' already exists for this repository",
+          "--bind did not create a project: 'bound_project' already exists, so the directory was linked to it.",
         );
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('bound_project');
       },
