@@ -160,7 +160,7 @@ describe('init folder arguments', () => {
     },
   );
   it.each(['0', '1'])(
-    'does not claim an existing generated project but binds missing ones with --bind (TTY=%s)',
+    'links existing generated projects and binds missing ones without asking with --bind (TTY=%s)',
     async (tty) => {
       harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: tty });
       const keyFor = (path: string) =>
@@ -191,17 +191,18 @@ describe('init folder arguments', () => {
           ? await harness.run('init api web --bind --non-interactive')
           : await (async () => {
               const session = harness.runInteractive('init api web --bind');
-              await session.decline('Link this directory to it?');
-              await session.decline('another existing project');
               await session.decline('Set up your coding agents');
               return session.waitFinish();
             })();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).not.toContain('Link this directory to it?');
       expect(result.stdout).not.toContain('Bind the 1 new');
-      expect(result.stdout + result.stderr).toContain('api:');
       expect(harness.cwd.file('.sonar-config.json').asJson()).toMatchObject({
-        project: { path: 'web', projectKey: keyFor('web') },
+        projects: [
+          { path: 'web', projectKey: keyFor('web') },
+          { path: 'api', projectKey: keyFor('api') },
+        ],
       });
-      expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain(keyFor('api'));
     },
   );
   it('rejects a folder given as the --link key with a hint', async () => {
