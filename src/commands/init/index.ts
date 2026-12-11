@@ -200,7 +200,7 @@ async function onboard(
   renderInitOutcome(outcome, auth, console, dryRun);
   if (auth) {
     const http = new SonarHttpClient(auth.serverUrl, auth.token);
-    await generateCiPipeline(outcome, auth, http, console, dryRun);
+    telemetry.recordCiPipeline(await generateCiPipeline(outcome, auth, http, console, dryRun));
   }
   if (dryRun) {
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');

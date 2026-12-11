@@ -73,6 +73,7 @@ type CiPlan =
   | { kind: 'write'; root: string; platform: 'gitlab'; path: string; existing: string | null };
 
 type WritePlan = Extract<CiPlan, { kind: 'write' }>;
+export type CiPipelinePlatform = WritePlan['platform'];
 
 function skip(reason: string): CiPlan {
   return { kind: 'skip', reason };
@@ -108,32 +109,34 @@ export async function generateCiPipeline(
   http: SonarHttpClient,
   console: Console,
   dryRun: boolean,
-): Promise<void> {
+): Promise<CiPipelinePlatform | null> {
   // SonarQube Cloud may analyze the project with Autoscan instead, which is not decided here yet.
   if (auth.connectionType === 'cloud') {
-    return;
+    return null;
   }
   const target = ciTarget(outcome);
   if (!target) {
-    return;
+    return null;
   }
   try {
     const plan = await planPipeline(target, http);
     if (plan.kind === 'skip') {
       console.info(`No CI pipeline was generated: ${plan.reason}.`);
-      return;
+      return null;
     }
     const change = describeChange(plan);
     if (dryRun || target.projectKey === undefined) {
       console.info(`Would ${change.toDo}.`);
-      return;
+      return null;
     }
     writePipeline(plan, target.projectKey, auth.serverUrl);
     console.success(`${change.done}.`);
     console.info(nextSteps(plan));
+    return plan.platform;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`No CI pipeline was generated: ${reason}`);
+    return null;
   }
 }
 
@@ -162,7 +165,7 @@ async function planPipeline(target: CiTarget, http: SonarHttpClient): Promise<Ci
 async function detectPlatform(
   gitRoot: string,
   files: RepoFiles,
-): Promise<'github' | 'gitlab' | undefined> {
+): Promise<CiPipelinePlatform | undefined> {
   const remote = await getGitRemote(gitRoot);
   const host = classifyRemoteHost(remote ? stripGitRemoteUrlUserinfo(remote) : undefined);
   if (host === 'github' || host === 'gitlab') {
