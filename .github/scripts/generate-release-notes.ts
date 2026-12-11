@@ -35,20 +35,25 @@
  *   2. Collects commit subjects between the previous tag and the released one
  *      (or HEAD when the release tag has not been pushed yet).
  *   3. Send two GitHub releases as style examples (hardcoded).
- *   4. Extracts JIRA keys from commit subjects and fetches their title/description
+ *   4. Lists Alpha commands and options from the command tree so their changes are excluded.
+ *   5. Extracts JIRA keys from commit subjects and fetches their title/description
  *      from the Atlassian REST API when JIRA_USER / JIRA_TOKEN are set.
- *   5. Sends a prompt to the Anthropic Messages API and writes the Markdown result.
+ *   6. Sends a prompt to the Anthropic Messages API and writes the Markdown result.
  *
- * No npm dependency is required — it speaks HTTPS directly.
+ * It speaks HTTPS directly and reuses only the CLI command tree from `src/`.
  */
 
 import { execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
+import { createCommandTree } from '@/commands/command-tree.ts';
+import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
+import { TerminalConsole } from '@/core/ui/terminal-console.ts';
+
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
-const DEFAULT_MODEL = 'claude-sonnet-4-6';
-const MAX_TOKENS = 2048;
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const MAX_TOKENS = 8192;
 const ERROR_BODY_PREVIEW_CHARS = 500;
 const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
 
@@ -70,7 +75,8 @@ const COMMIT_NOISE_PATTERNS: RegExp[] = [
 // JIRA enrichment. Issue keys look like `CLI-123`, `CODEFIX-456`, etc.
 const JIRA_KEY_REGEX = /\b[A-Z][A-Z0-9]+-\d+\b/g;
 const JIRA_DEFAULT_BASE_URL = 'https://sonarsource.atlassian.net';
-const JIRA_MAX_TICKETS = 40;
+// Bounded so a large release does not trip Jira rate limits.
+const JIRA_FETCH_CONCURRENCY = 8;
 const JIRA_DESCRIPTION_MAX_CHARS = 800;
 
 interface CliArgs {
@@ -227,38 +233,35 @@ const RELEASE_NOTES_FORMAT_EXAMPLE = `\
 # SonarQube CLI v0.7.0
 
 This release introduces the \`sonar integrate git\` command for installing secrets \
-pre-commit/pre-push git hook. Also it adds MCP configuration for \`sonar integrate claude\` \
-and fixes some bugs.
+pre-commit/pre-push git hook. Also it adds MCP configuration for \`sonar integrate claude\`.
 
 ## Features
 
-* **Secrets pre-commit and pre-push hooks**: automatically scans staged files for secrets before each commit or push
-* **Secrets binary auto-install**: sonar integrate claude now installs the secrets scanner if not already present
-* **MCP Server configuration**: sonar integrate claude configures the SonarQube MCP Server automatically
-* **Auth enforcement**: feature commands now require active authentication
+* **\`sonar integrate git\`**: installs pre-commit and pre-push hooks that scan staged files for secrets before each commit or push
+* **\`sonar integrate claude\`**: installs the secrets scanner when missing and configures the SonarQube MCP Server automatically
+* **Authentication**: feature commands now require active authentication
 
 ## Bug Fixes
 
-* Fixed \`integrate claude\` incorrectly resolving organization from project context instead of auth
-* Fixed Agentic Analysis hook installation for \`sonar integrate claude\` command
+* **\`sonar integrate claude\`**: fixed the organization being resolved from the project context instead of auth, and fixed the Agentic Analysis hook installation
 
 ---
 
 # SonarQube CLI v0.10.0
 
-This release introduces several improvements and fixes some bugs.
+This release adds Linux ARM64 support and token validation in \`sonar auth status\`, \
+and fixes SonarQube Cloud US region support.
 
 ## New Features & Enhancements
 
 * **Platform Support:** Added support for Linux ARM64. Thanks to @mcfedr for the contribution!
-* **Issue Filtering:** Added the ability to filter issues by statuses and by severities simultaneously.
-* **Environment Variables in Auth:** \`sonar auth status\` now properly displays when a connection is being sourced from environment variables.
+* **\`sonar list issues\`:** Added the ability to filter by statuses and by severities simultaneously.
 * **Agentic analysis:** Added a clear warning when no project is configured for SonarQube Agentic Analysis.
 
 ## Security & Authentication
 
-* **Token Validation & Generation:** \`sonar auth status\` now actively checks if the current token is valid.
-* Adjusted the token generation URL to support SonarQube Server 2026.2+.
+* **\`sonar auth status\`:** Now checks whether the current token is valid and shows when the connection is sourced from environment variables.
+* **Token generation:** Adjusted the token generation URL to support SonarQube Server 2026.2+.
 
 ## Bug Fixes
 
@@ -267,12 +270,7 @@ This release introduces several improvements and fixes some bugs.
 
 ## Performance & Installation
 
-* **Windows Installation:** Sped up \`install.ps1\` by silencing the progress bar.
-
-## Miscellaneous
-
-* Continued foundational work on the upcoming SCA dependency analysis command (not yet user-facing).
-* Internal refactors and dependency bumps.`;
+* **Windows Installation:** Sped up \`install.ps1\` by silencing the progress bar.`;
 
 function extractJiraKeys(commits: CommitEntry[]): string[] {
   const set = new Set<string>();
@@ -291,7 +289,7 @@ async function fetchJiraTicket(
   // Atlassian REST API v2 returns description as plain text (wiki markup),
   // which is much easier to feed into a prompt than the v3 ADF JSON.
   // `parent` lets us pick up the epic context so the prompt can decide
-  // whether a ticket belongs in user-facing sections or in Miscellaneous.
+  // whether a ticket is user-facing or still foundational work.
   const url = `${baseUrl}/rest/api/2/issue/${encodeURIComponent(key)}?fields=summary,description,issuetype,parent`;
   const response = await fetch(url, {
     headers: {
@@ -353,6 +351,23 @@ async function fetchJiraTicket(
   };
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
   const baseUrl = process.env.JIRA_BASE_URL?.trim() || JIRA_DEFAULT_BASE_URL;
   const user = process.env.JIRA_USER?.trim() ?? '';
@@ -361,7 +376,7 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
     console.error('JIRA_USER / JIRA_TOKEN not set; skipping JIRA enrichment.');
     return [];
   }
-  const keys = extractJiraKeys(commits).slice(0, JIRA_MAX_TICKETS);
+  const keys = extractJiraKeys(commits);
   if (keys.length === 0) {
     console.error('No JIRA keys found in commit subjects.');
     return [];
@@ -369,15 +384,35 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
   console.error(`Fetching ${keys.length} JIRA ticket(s) from ${baseUrl}…`);
   const credentials = `${user}:${token}`;
   const authHeader = `Basic ${Buffer.from(credentials).toString('base64')}`;
-  const results = await Promise.all(
-    keys.map((k) =>
-      fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
-        console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
-        return null;
-      }),
-    ),
+  const results = await mapWithConcurrency(keys, JIRA_FETCH_CONCURRENCY, (k) =>
+    fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
+      console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
+      return null;
+    }),
   );
   return results.filter((t): t is JiraTicket => t !== null);
+}
+
+function listAlphaSurface(): string[] {
+  const tree = createCommandTree({ isAlphaEnabled: true, console: new TerminalConsole() });
+  const entries: string[] = [];
+  const visit = (command: SonarCommand, path: string): void => {
+    for (const option of command.options) {
+      if (option instanceof SonarOption && option.lifecycle.stage === 'alpha') {
+        entries.push(`${path} ${option.long ?? option.flags}`);
+      }
+    }
+    for (const child of command.commands as SonarCommand[]) {
+      const childPath = `${path} ${child.name()}`;
+      if (child.lifecycle.stage === 'alpha') {
+        entries.push(childPath);
+      } else {
+        visit(child, childPath);
+      }
+    }
+  };
+  visit(tree, 'sonar');
+  return entries;
 }
 
 function renderParentLine(parent: JiraParent | undefined): string {
@@ -395,6 +430,7 @@ function buildPrompt(
   releasedVersion: string,
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
+  alphaSurface: string[],
 ): string {
   const short = shortVersion(releasedVersion);
   const commitsText =
@@ -413,6 +449,10 @@ function buildPrompt(
             return `${header}${parentLine}${body}`;
           })
           .join('\n\n');
+  const alphaText =
+    alphaSurface.length === 0
+      ? '(None.)'
+      : alphaSurface.map((entry) => `- \`${entry}\``).join('\n');
 
   return [
     'You are writing the GitHub release notes for the SonarQube CLI (`sonar`).',
@@ -424,7 +464,7 @@ function buildPrompt(
     '',
     'Below is the list of commits included in this release (subject and short SHA).',
     'PR numbers like `(#123)` already inside subjects must be preserved verbatim.',
-    'Ignore release bookkeeping commits and pure-CI changes (e.g., "Prepare next development iteration", project version bumps, GitHub Actions version/SHA bumps in `.github/workflows/`, internal CI tooling updates) — these MUST NOT appear anywhere in the release notes, not even in `## Miscellaneous`.',
+    'Ignore release bookkeeping commits and pure-CI changes (e.g., "Prepare next development iteration", project version bumps, GitHub Actions version/SHA bumps in `.github/workflows/`, internal CI tooling updates) — these MUST NOT appear anywhere in the release notes.',
     '',
     commitsText,
     '',
@@ -434,17 +474,23 @@ function buildPrompt(
     '',
     jiraText,
     '',
+    'Below are the commands and options still in Alpha. They are hidden from users, so changes to them — including everything under an Alpha command — MUST NOT appear anywhere in the release notes:',
+    '',
+    alphaText,
+    '',
     'Now produce the release notes as Markdown, following these rules:',
     `- Start with a single H1 heading: \`# SonarQube CLI v${short}\`.`,
     '- Optionally include a one-paragraph summary right after the heading when there is a clear theme.',
-    '- **User-facing-only sections**: `## Features`, `## Bug Fixes`, `## Security`, `## Performance`, and any other themed `## ...` section MUST contain only items that an end user can observe, use, or benefit from immediately upon installing this release. A hidden command, work-in-progress functionality behind an internal flag, a refactor, a dependency bump, a CI/tooling change, or any foundational scaffolding MUST NOT appear in these sections.',
-    '- **Litmus test for "user-facing"**: before placing an item in any non-Miscellaneous section, answer: "If a user runs the same `sonar` commands they ran on the previous release, will they notice anything different — different output, a new flag/command/option available, a previously-failing flow that now succeeds, a noticeably faster operation, a different installed file/path, or any other directly observable change?" If the honest answer is no, the item is internal and MUST go in `## Miscellaneous` (or be omitted). Restructuring code without changing externally observable behavior — even if it "enables future work", "harmonizes" an area, or "makes things easier to add/maintain" — is not user-facing.',
-    '- **Anti-patterns (these belong in `## Miscellaneous`, not Features)**: any item whose value statement is one of "introduce/refactor X framework", "declarative framework for X", "use X framework for Y", "harmonize/consolidate/unify X", "make X easier to add/maintain/extend", "foundation/groundwork/scaffolding for X", "abstraction/interface/architecture for X", "internal restructuring of X". These describe DEVELOPER ergonomics, not USER value. Treat them as Miscellaneous even when the commit message or ticket summary sounds polished. Pay extra attention to integration/integrate, scanner, hook, and registry refactors — those often masquerade as features.',
-    '- **Epic-status hint**: when a ticket lists a parent epic whose status category is not `done`, treat the ticket as foundational/in-progress and place it in `## Miscellaneous` (or omit it). Only items belonging to a `done` epic — or items with no parent epic that are clearly user-facing on their own — qualify for the user-facing sections.',
-    '- **Hidden commands rule**: if a commit/ticket adds or modifies a CLI command that is not yet exposed to users (e.g., marked hidden, behind a flag, or otherwise opt-in only), summarize it under `## Miscellaneous` as foundational work rather than listing it as a feature.',
+    '- **User-facing-only sections**: `## Features`, `## Bug Fixes`, `## Security`, `## Performance`, and any other themed `## ...` section MUST contain only items that an end user can observe, use, or benefit from immediately upon installing this release. A hidden or Alpha command, work-in-progress functionality behind an internal flag, a refactor, a dependency bump, a CI/tooling change, or any foundational scaffolding MUST NOT appear in the release notes.',
+    '- **Litmus test for "user-facing"**: before including an item, answer: "If a user runs the same `sonar` commands they ran on the previous release, will they notice anything different — different output, a new flag/command/option available, a previously-failing flow that now succeeds, a noticeably faster operation, a different installed file/path, or any other directly observable change?" If the honest answer is no, the item is internal and MUST be omitted. Restructuring code without changing externally observable behavior — even if it "enables future work", "harmonizes" an area, or "makes things easier to add/maintain" — is not user-facing.',
+    '- **Anti-patterns (omit these)**: any item whose value statement is one of "introduce/refactor X framework", "declarative framework for X", "use X framework for Y", "harmonize/consolidate/unify X", "make X easier to add/maintain/extend", "foundation/groundwork/scaffolding for X", "abstraction/interface/architecture for X", "internal restructuring of X". These describe DEVELOPER ergonomics, not USER value. Omit them even when the commit message or ticket summary sounds polished. Pay extra attention to integration/integrate, scanner, hook, and registry refactors — those often masquerade as features.',
+    '- **Epic-status hint**: when a ticket lists a parent epic whose status category is not `done`, treat the ticket as foundational/in-progress and omit it. Only items belonging to a `done` epic — or items with no parent epic that are clearly user-facing on their own — qualify for the user-facing sections.',
+    '- **Hidden commands rule**: if a commit/ticket adds or modifies a CLI command that is not yet exposed to users (e.g., marked hidden, behind a flag, or otherwise opt-in only), omit it. This includes every command and option in the Alpha list above.',
     '- **Suggested section names** (these are recommendations, not a fixed list — feel free to add, rename, or split sections when it improves readability): `## Features` for new user-facing functionality and enhancements, `## Bug Fixes` for user-facing fixes, `## Security`, `## Performance`, `## Installation`, `## Documentation`, etc. when they materially apply. Omit any section that would be empty.',
-    '- **`## Miscellaneous`** is the catch-all for foundational work, internal improvements, dependency bumps, refactors, or items whose user impact is not visible in this release. Summarize at the level of themes (e.g., "Continued foundational work on SCA dependency analysis") rather than listing each commit/ticket. Omit the section if there is nothing meaningful to mention.',
-    '- Keep entries short and user-facing. Group related commits / tickets when reasonable.',
+    '- **Product changes only**: omit foundational work, refactors, tests, dependency bumps, CI/build tooling, and anything else without a user-observable effect in this release. Never add a `## Miscellaneous` section or any other catch-all for internal work.',
+    '- **Group by feature scope**: write one bullet per command or feature area, never one per commit or ticket. Merge every change to the same command (e.g., all `sonar init` changes) into a single bullet that names the command in bold and summarizes what changed. Split a command across bullets only when its changes belong in different sections (e.g., a feature and a bug fix).',
+    '- **No generic claims**: every bullet and the summary paragraph must name the concrete command, flag, behavior, or platform they affect. Never write statements that could fit any release, such as "UI improvements", "various bug fixes", "performance improvements", "stability improvements", "dependency updates", or "internal refactors". If a change cannot be described concretely, omit it.',
+    '- Keep entries short and user-facing.',
     '- Do not include internal ticket prefixes (e.g. `CLI-123`), implementation details, or commit SHAs in the output.',
     '- Output Markdown only — no preamble, no closing remarks, no code fences around the document.',
   ].join('\n');
@@ -533,7 +579,10 @@ async function main(): Promise<void> {
   const jiraTickets = await fetchJiraTickets(commits);
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
 
-  const prompt = buildPrompt(releasedVersion, commits, jiraTickets);
+  const alphaSurface = listAlphaSurface();
+  console.error(`Found ${alphaSurface.length} Alpha command(s)/option(s) to exclude.`);
+
+  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, alphaSurface);
 
   if (args.dryRun) {
     if (args.out) {
