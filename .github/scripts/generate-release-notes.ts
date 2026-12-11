@@ -47,7 +47,7 @@ import { writeFileSync } from 'node:fs';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
-const DEFAULT_MODEL = 'claude-sonnet-4-6';
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const MAX_TOKENS = 2048;
 const ERROR_BODY_PREVIEW_CHARS = 500;
 const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
