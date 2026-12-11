@@ -108,6 +108,11 @@ export async function init(options: InitOptions, ctx: CommandInvocationContext):
     }
     validateIntentOptions({ ...options, monorepo: parsed.folders.length > 1 });
     warnLinkKeyNamesFolder(options, ctx.console);
+    if (single?.projectKey && options.bind) {
+      ctx.console.warn(
+        `--bind did not create a project: '${single.projectKey}' was linked instead, because ${single.path}=${single.projectKey} names an existing project.`,
+      );
+    }
     projectRoot = single ? resolve(parsed.projectRoot, single.path) : parsed.projectRoot;
     options = {
       ...options,

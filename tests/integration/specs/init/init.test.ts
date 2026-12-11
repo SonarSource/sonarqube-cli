@@ -3399,6 +3399,39 @@ describe('sonar init', () => {
       });
 
       it(
+        'with --bind and no remote stops before linking anything when a folder needs a new project',
+        async () => {
+          const server = await startServer((s) => s.withProject(generatedKey('web')));
+          makeRepository('web', 'docs');
+
+          const result = await harness.run('init --non-interactive --bind web docs');
+
+          const output = result.stdout + result.stderr;
+          expect(output.match(/--bind is unavailable:/g)).toHaveLength(2);
+          expect(createdKeys(server)).toEqual([]);
+          expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'warns that --bind has no effect with a folder named with its key',
+        async () => {
+          await startServer((s) => s.withProject('api-key'));
+          makeRepository('api');
+
+          const result = await harness.run('init --non-interactive --bind api=api-key');
+
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout + result.stderr).toContain(
+            "--bind did not create a project: 'api-key' was linked instead, because api=api-key names an existing project.",
+          );
+          expect(linkedRoots()).toMatchObject([{ path: 'api', projectKey: 'api-key' }]);
+        },
+        TIMEOUT,
+      );
+
+      it(
         'rejects a path that is not a directory of the repository before touching anything',
         async () => {
           const server = await startServer(() => {});

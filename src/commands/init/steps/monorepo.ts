@@ -56,7 +56,13 @@ import {
   reportLinkedProjectIssues,
 } from './linked-projects.ts';
 import { linkCommand, writeMapping } from './mapping.ts';
-import { type BindableRoot, bindNewRoots, noProjectForRoot } from './monorepo-bind.ts';
+import {
+  type BindableRoot,
+  bindNewRoots,
+  canBindNewRoots,
+  failBindUnavailable,
+  noProjectForRoot,
+} from './monorepo-bind.ts';
 
 /** Where a mapped root stands against the active connection, before anything runs for it. */
 type RootStatus =
@@ -399,6 +405,14 @@ async function bindNewRootsTogether(
   const { gitRoot, isGit } = findGitRoot(repositoryRoot);
   const rawRemote = isGit ? await getGitRemote(gitRoot) : '';
   const remote = rawRemote ? stripGitRemoteUrlUserinfo(rawRemote) : undefined;
+  if (deps.intent?.kind === 'bind' && !canBindNewRoots(remote)) {
+    // A root that needs a new project cannot get one, so no root is left partly applied.
+    const changing = roots.filter(
+      ({ status, userKeyed }) =>
+        status.kind === 'existing' || (status.kind === 'new' && !userKeyed),
+    );
+    return new Map(failBindUnavailable(changing, deps).map((result) => [result.path, result]));
+  }
   const bindable = newRoots.map(({ path, mapping }): BindableRoot => ({
     path,
     projectRoot: mapping.projectRoot,
