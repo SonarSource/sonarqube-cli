@@ -98,7 +98,7 @@ function resolveCursorCagSkillPath(context: IntegrationContext): string {
 function createSessionStartHookConfigResource(): ResourceDeclaration {
   return jsonPatch({
     id: CURSOR_HOOKS_CONFIG_RESOURCE_ID,
-    displayName: 'Cursor session start hook configuration',
+    displayName: 'Grok Build session start hook configuration',
     targetPath: resolveCursorHooksJsonPath,
     defaultValue: { version: 1, hooks: {} },
     patch: (document, context) =>
@@ -117,7 +117,7 @@ function resolveCursorHooksJsonPath(context: IntegrationContext): string {
 
 export const cursorIntegration: IntegrationDeclaration<CursorIntegrationOptions> = {
   id: CURSOR_INTEGRATION_ID,
-  displayName: 'Cursor',
+  displayName: 'Grok Build',
   features: [
     createSecretsDetectionFeature<CursorIntegrationOptions>({
       resources: createCursorSecretsDetectionResources(),
@@ -163,7 +163,7 @@ function createCursorVortexFeature() {
 function createCompletionHookConfigResource(): ResourceDeclaration {
   return jsonPatch({
     id: 'completion-analysis-hook-config',
-    displayName: 'Cursor completion analysis hook configuration',
+    displayName: 'Grok Build completion analysis hook configuration',
     targetPath: resolveCursorHooksJsonPath,
     defaultValue: { version: 1, hooks: {} },
     patch: (document, context) =>
@@ -183,7 +183,7 @@ function createCursorSecretsDetectionResources(): ResourceDeclaration[] {
     scripts: [
       {
         id: 'preread-secrets-script',
-        displayName: 'Cursor beforeReadFile hook script',
+        displayName: 'Grok Build beforeReadFile hook script',
         scriptPath: PREREAD_SCRIPT_REL,
         content: {
           unix: buildUnixHookScript('cursor-pre-file-read'),
@@ -192,7 +192,7 @@ function createCursorSecretsDetectionResources(): ResourceDeclaration[] {
       },
       {
         id: 'pretool-secrets-script',
-        displayName: 'Cursor preToolUse hook script',
+        displayName: 'Grok Build preToolUse hook script',
         scriptPath: PRETOOL_SCRIPT_REL,
         content: {
           unix: buildUnixHookScript('cursor-pre-tool-use'),
@@ -201,7 +201,7 @@ function createCursorSecretsDetectionResources(): ResourceDeclaration[] {
       },
       {
         id: 'prompt-secrets-script',
-        displayName: 'Cursor beforeSubmitPrompt hook script',
+        displayName: 'Grok Build beforeSubmitPrompt hook script',
         scriptPath: PROMPT_SCRIPT_REL,
         content: {
           unix: buildUnixHookScript('cursor-prompt-submit'),

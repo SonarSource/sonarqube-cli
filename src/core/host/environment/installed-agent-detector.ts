@@ -36,7 +36,7 @@ import { resolveDevinConfigDir } from './devin-config-dir.ts';
 export type DetectedAgentId = CallerAgent;
 
 const AGENT_LABELS: Record<CallerAgent, string> = {
-  cursor: 'Cursor',
+  cursor: 'Grok Build',
   claude: 'Claude Code',
   codex: 'Codex',
   copilot: 'Copilot',

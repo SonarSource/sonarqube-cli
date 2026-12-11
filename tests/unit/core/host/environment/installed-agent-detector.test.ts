@@ -65,7 +65,7 @@ describe('detectInstalledAgents', () => {
   });
 
   it('does not infer Antigravity from the shared .agents directory', () => {
-    // `.agents` is the cross-tool skills directory that Codex and Cursor also
+    // `.agents` is the cross-tool skills directory that Codex and Grok Build also
     // read, so it identifies no single agent.
     mkdirSync(join(home, '.agents'));
 
@@ -114,7 +114,7 @@ describe('agentDisplayName', () => {
   });
 
   it('returns the expected label for each agent', () => {
-    expect(agentDisplayName('cursor')).toBe('Cursor');
+    expect(agentDisplayName('cursor')).toBe('Grok Build');
     expect(agentDisplayName('claude')).toBe('Claude Code');
     expect(agentDisplayName('codex')).toBe('Codex');
     expect(agentDisplayName('copilot')).toBe('Copilot');
