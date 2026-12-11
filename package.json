@@ -27,7 +27,7 @@
   },
   "externalBinaries": {
     "sonar-secrets": {
-      "version": "2.55.0.13968",
+      "version": "2.56.0.14025",
       "binaryPath": "CommercialDistribution/sonar-secrets",
       "platforms": [
         {
@@ -79,7 +79,7 @@
       ]
     },
     "sonar-container-scanner": {
-      "version": "1.0.0.10227",
+      "version": "1.2.0.10275",
       "binaryPath": "CommercialDistribution/sonar-container-scanner",
       "platformNaming": "x64",
       "platforms": [
