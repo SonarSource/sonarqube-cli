@@ -53,7 +53,7 @@ import { TerminalConsole } from '@/core/ui/terminal-console.ts';
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const MAX_TOKENS = 2048;
+const MAX_TOKENS = 8192;
 const ERROR_BODY_PREVIEW_CHARS = 500;
 const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
 
@@ -75,7 +75,8 @@ const COMMIT_NOISE_PATTERNS: RegExp[] = [
 // JIRA enrichment. Issue keys look like `CLI-123`, `CODEFIX-456`, etc.
 const JIRA_KEY_REGEX = /\b[A-Z][A-Z0-9]+-\d+\b/g;
 const JIRA_DEFAULT_BASE_URL = 'https://sonarsource.atlassian.net';
-const JIRA_MAX_TICKETS = 40;
+// Bounded so a large release does not trip Jira rate limits.
+const JIRA_FETCH_CONCURRENCY = 8;
 const JIRA_DESCRIPTION_MAX_CHARS = 800;
 
 interface CliArgs {
@@ -350,6 +351,23 @@ async function fetchJiraTicket(
   };
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
   const baseUrl = process.env.JIRA_BASE_URL?.trim() || JIRA_DEFAULT_BASE_URL;
   const user = process.env.JIRA_USER?.trim() ?? '';
@@ -358,7 +376,7 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
     console.error('JIRA_USER / JIRA_TOKEN not set; skipping JIRA enrichment.');
     return [];
   }
-  const keys = extractJiraKeys(commits).slice(0, JIRA_MAX_TICKETS);
+  const keys = extractJiraKeys(commits);
   if (keys.length === 0) {
     console.error('No JIRA keys found in commit subjects.');
     return [];
@@ -366,13 +384,11 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
   console.error(`Fetching ${keys.length} JIRA ticket(s) from ${baseUrl}…`);
   const credentials = `${user}:${token}`;
   const authHeader = `Basic ${Buffer.from(credentials).toString('base64')}`;
-  const results = await Promise.all(
-    keys.map((k) =>
-      fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
-        console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
-        return null;
-      }),
-    ),
+  const results = await mapWithConcurrency(keys, JIRA_FETCH_CONCURRENCY, (k) =>
+    fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
+      console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
+      return null;
+    }),
   );
   return results.filter((t): t is JiraTicket => t !== null);
 }
