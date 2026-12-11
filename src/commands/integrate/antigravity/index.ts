@@ -39,7 +39,7 @@ export async function integrateAntigravity(
     );
   }
 
-  await displayAgentIntegratePrelude('Antigravity', auth, console);
+  await displayAgentIntegratePrelude('antigravity', auth, console);
 
   await finalizeAgentInstall<AntigravityIntegrationOptions>({
     integrationId: ANTIGRAVITY_INTEGRATION_ID,
