@@ -66,3 +66,13 @@ export function resolveCodexConfigDir(
   const override = configOverride(env.CODEX_HOME);
   return override ? path.resolve(override) : path.join(home, '.codex');
 }
+
+export function resolveCopilotConfigDir(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const override = configOverride(env.COPILOT_HOME);
+  return override ? path.resolve(override) : path.join(home, '.copilot');
+}

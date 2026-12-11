@@ -76,6 +76,24 @@ describe('detectInstalledAgents', () => {
     expect(detectInstalledAgents(home, { ...hermeticEnv(), CODEX_HOME: '   ' })).toEqual(['codex']);
   });
 
+  it('detects relocated Copilot via COPILOT_HOME without checking ~/.copilot', () => {
+    const env = {
+      ...hermeticEnv(),
+      COPILOT_HOME: join(home, 'custom copilot'),
+    };
+    mkdirSync(join(home, '.copilot'));
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.COPILOT_HOME);
+    expect(detectInstalledAgents(home, env)).toEqual(['copilot']);
+  });
+
+  it('falls back to ~/.copilot when COPILOT_HOME is empty or whitespace', () => {
+    mkdirSync(join(home, '.copilot'));
+    expect(detectInstalledAgents(home, { ...hermeticEnv(), COPILOT_HOME: '   ' })).toEqual([
+      'copilot',
+    ]);
+  });
+
   it('detects nothing in an empty home directory', () => {
     expect(detectInstalledAgents(home, hermeticEnv())).toEqual([]);
   });

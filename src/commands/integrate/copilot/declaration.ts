@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type {
   IntegrationContext,
@@ -26,6 +26,7 @@ import type {
   ResourceDeclaration,
 } from '@/core/framework/features';
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
+import { resolveCopilotConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import {
@@ -67,9 +68,33 @@ import {
 export const COPILOT_INTEGRATION_ID = 'copilot-cli';
 export const COPILOT_HOOKS_CONFIG_RESOURCE_ID = 'copilot-hooks-config';
 const COPILOT_DISPLAY_NAME = 'Copilot';
+const COPILOT_CONFIG_DIR = '.copilot';
+const MCP_CONFIG_FILE = 'mcp-config.json';
 const PROMPT_SECRETS_MARKER = 'sonar-prompt-secrets';
 const INSTRUCTIONS_FILENAME = 'sonarqube.instructions.md';
 const PROJECT_INSTRUCTIONS_REL_DIR = join('.github', 'instructions');
+
+export function copilotConfigDir(context: IntegrationContext): string {
+  if (context.scope !== 'global') return join(context.targetRoot, COPILOT_CONFIG_DIR);
+  const recorded = context.executionMode === 'update' ? context.attrs?.copilotConfigDir : undefined;
+  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
+  if (context.executionMode === 'update') {
+    const mcp = context.recordedResources?.find(
+      (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
+    )?.path;
+    if (mcp) return dirname(mcp);
+    const hooksJson = context.recordedResources?.find(
+      (resource) => resource.path && basename(resource.path) === HOOKS_JSON,
+    )?.path;
+    if (hooksJson) return dirname(dirname(hooksJson));
+  }
+  return resolveCopilotConfigDir(context.targetRoot);
+}
+
+export function copilotHookContext(context: IntegrationContext): IntegrationContext {
+  if (context.scope !== 'global') return context;
+  return { ...context, hookConfigRoot: copilotConfigDir(context) };
+}
 
 export type CopilotIntegrationOptions = IntegrateAgentOptions;
 
@@ -102,7 +127,8 @@ function createCopilotVortexFeature() {
     [
       createCompletionAnalysisHookSubfeature<CopilotIntegrationOptions>({
         agent: 'copilot',
-        configDir: '.copilot',
+        configDir: COPILOT_CONFIG_DIR,
+        resolveContext: copilotHookContext,
         settingsPath: resolveHooksJsonPath,
         hookConfigResource: createCompletionHookConfigResource(),
       }),
@@ -135,7 +161,11 @@ function createCompletionHookConfigResource(): ResourceDeclaration {
         agentStop: buildCopilotHookEntry(
           resolveCopilotHookCommandPath(
             context,
-            resolveAgentHookScriptPath(context, '.copilot', STOP_SCRIPT_REL),
+            resolveAgentHookScriptPath(
+              copilotHookContext(context),
+              COPILOT_CONFIG_DIR,
+              STOP_SCRIPT_REL,
+            ),
           ),
         ),
       }),
@@ -185,7 +215,7 @@ function resolveHooksJsonPath(context: IntegrationContext): string {
 
 function resolveCopilotMcpConfigPath(context: IntegrationContext): string {
   return context.scope === 'global'
-    ? join(context.targetRoot, '.copilot', 'mcp-config.json')
+    ? join(copilotConfigDir(context), MCP_CONFIG_FILE)
     : join(context.targetRoot, '.mcp.json');
 }
 
@@ -195,13 +225,13 @@ function resolveCopilotSkillPath(context: IntegrationContext): string {
 
 function resolveInstructionsPath(context: IntegrationContext): string {
   return context.scope === 'global'
-    ? join(context.targetRoot, '.copilot', 'instructions', INSTRUCTIONS_FILENAME)
+    ? join(copilotConfigDir(context), 'instructions', INSTRUCTIONS_FILENAME)
     : join(context.targetRoot, PROJECT_INSTRUCTIONS_REL_DIR, INSTRUCTIONS_FILENAME);
 }
 
 function resolveHooksDir(context: IntegrationContext): string {
   return context.scope === 'global'
-    ? join(context.targetRoot, '.copilot', 'hooks')
+    ? join(copilotConfigDir(context), 'hooks')
     : join(context.targetRoot, PROJECT_HOOKS_REL_DIR);
 }
 

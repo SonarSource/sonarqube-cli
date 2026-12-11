@@ -279,6 +279,119 @@ describe('relocated agent configuration', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'relocates Copilot hooks, mcp-config.json, instructions cleanup, status, update, and reset via COPILOT_HOME',
+    async () => {
+      const org = 'denis-troller-sonar';
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken('cloud-token')
+        .withOrganizations([{ key: org, name: 'Test org' }])
+        .withVortexEntitlement(org, 'test-uuid')
+        .withProject('proj')
+        .start();
+      harness.withAuth(server.baseUrl(), 'cloud-token', org);
+      harness.state().withContextAugmentationBinaryInstalled();
+      const customDir = join(harness.userHome.path, 'custom copilot');
+      harness.withExtraEnv({
+        COPILOT_HOME: customDir,
+        SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
+        SONARQUBE_CLI_SONARCLOUD_API_URL: server.baseUrl(),
+      });
+      harness.userHome.writeFile(
+        'custom copilot/instructions/sonarqube.instructions.md',
+        'User instructions\n<!-- sonar:begin:copilot-prompt-secrets -->\nlegacy prompt\n<!-- sonar:end:copilot-prompt-secrets -->\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nlegacy sqaa\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
+      harness.userHome.writeFile(
+        '.copilot/instructions/sonarqube.instructions.md',
+        'Default instructions\n<!-- sonar:begin:copilot-prompt-secrets -->\nkeep untouched\n<!-- sonar:end:copilot-prompt-secrets -->\n',
+      );
+      harness.userHome.writeFile(
+        '.github/skills/sonar-context-augmentation/SKILL.md',
+        'legacy github skill',
+      );
+
+      const install = await harness.run('integrate copilot --non-interactive');
+      expect(install.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom copilot/hooks/hooks.json')).toBe(true);
+      expect(harness.userHome.exists('custom copilot/mcp-config.json')).toBe(true);
+      expect(harness.userHome.exists('.copilot/hooks/hooks.json')).toBe(false);
+      expect(harness.userHome.exists('.copilot/mcp-config.json')).toBe(false);
+      expect(
+        harness.userHome
+          .file('custom copilot', 'instructions', 'sonarqube.instructions.md')
+          .asText()
+          .trim(),
+      ).toBe('User instructions');
+      expect(
+        harness.userHome.file('.copilot', 'instructions', 'sonarqube.instructions.md').asText(),
+      ).toContain('keep untouched');
+      expect(harness.userHome.exists('.github/skills/sonar-context-augmentation/SKILL.md')).toBe(
+        false,
+      );
+
+      const hooksJson = harness.userHome.file('custom copilot', 'hooks', 'hooks.json').asText();
+      expect(normalizePath(hooksJson)).toContain(`'${normalizePath(customDir)}/hooks/`);
+      expect(hooksJson).not.toContain('.copilot/hooks');
+      for (const event of ['agentStop', 'sessionStart', 'preToolUse', 'userPromptTransformed']) {
+        expect(hooksJson).toContain(event);
+      }
+
+      harness.state().withRawState(harness.stateJsonFile.asText());
+      const status = await harness.run('system status --format json');
+      expect(status.exitCode).toBe(0);
+      const statusJson = JSON.parse(status.stdout) as {
+        integrations: Array<{ id: string; path?: string; mcp?: { valid: boolean } }>;
+      };
+      const copilotEntry = statusJson.integrations.find((entry) => entry.id === 'copilot-cli');
+      expect(copilotEntry?.path).toContain('custom copilot');
+      expect(copilotEntry?.mcp?.valid).toBe(true);
+
+      // Post-update reconcile while COPILOT_HOME points elsewhere keeps the installed path
+      const state = harness.stateJsonFile.asJson() as CliState;
+      state.config.cliVersion = '1.14.0';
+      harness.state().withRawState(JSON.stringify(state));
+      harness.userHome.writeFile('custom copilot/hooks/hooks.json', '{"version":1,"hooks":{}}');
+      harness.userHome.writeFile('other copilot/hooks/hooks.json', '{"version":1,"hooks":{}}');
+      harness.withExtraEnv({
+        COPILOT_HOME: join(harness.userHome.path, 'other copilot'),
+      });
+      const update = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+      expect(update.exitCode).toBe(0);
+      expect(harness.userHome.file('custom copilot', 'hooks', 'hooks.json').asText()).toBe(
+        hooksJson,
+      );
+      expect(harness.userHome.file('other copilot', 'hooks', 'hooks.json').asText()).toBe(
+        '{"version":1,"hooks":{}}',
+      );
+
+      // Reset removes the originally installed profile and leaves the active COPILOT_HOME untouched
+      const reset = await harness.run('system reset --force');
+      expect(reset.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom copilot/hooks/hooks.json')).toBe(false);
+      expect(harness.userHome.exists('custom copilot/mcp-config.json')).toBe(false);
+      expect(harness.userHome.file('other copilot', 'hooks', 'hooks.json').asText()).toBe(
+        '{"version":1,"hooks":{}}',
+      );
+    },
+    { timeout: 60000 },
+  );
+
+  it(
+    'detects copilot through its relocated COPILOT_HOME directory',
+    async () => {
+      const configPath = join(harness.userHome.path, 'custom copilot');
+      mkdirSync(configPath, { recursive: true });
+      harness.withExtraEnv({ COPILOT_HOME: configPath });
+      const session = harness.runInteractive('integrate');
+      await session.waitText('Detected agents on your machine: Copilot');
+      session.keyCtrlC();
+      const result = await session.waitFinish();
+      expect(result.stdout).toContain('Detected agents on your machine:');
+    },
+    { timeout: 30000 },
+  );
+
   for (const agent of ['claude', 'pi'] as const) {
     const variable = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'PI_CODING_AGENT_DIR';
     const configDir = `custom ${agent}`;

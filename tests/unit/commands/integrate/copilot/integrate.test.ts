@@ -18,15 +18,21 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
 import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateCopilot } from '@/commands/integrate/copilot';
+import { copilotConfigDir, copilotHookContext } from '@/commands/integrate/copilot/declaration.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import * as token from '@/core/auth/token.ts';
 import { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import type { IntegrationContext } from '@/core/framework/features';
 import * as registry from '@/core/framework/features';
+import { getDefaultState } from '@/core/state/state.ts';
 import { VortexEntitlementClient } from '@/core/vortex/entitlement.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
@@ -109,5 +115,38 @@ describe('integrateCopilot', () => {
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
     expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
+  });
+
+  it('records resolved copilotConfigDir in integration attrs', async () => {
+    await integrateCopilot({}, SERVER_CTX);
+
+    expect(installIntegrationSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        integrationId: 'copilot-cli',
+        attrs: expect.objectContaining({
+          copilotConfigDir: join(homedir(), '.copilot'),
+        }),
+      }),
+    );
+  });
+
+  it('keeps project-scope copilot paths unchanged even when COPILOT_HOME is set', () => {
+    const previous = process.env.COPILOT_HOME;
+    process.env.COPILOT_HOME = '/custom/copilot';
+    try {
+      const context: IntegrationContext = {
+        state: getDefaultState('test'),
+        targetRoot: '/tmp/project',
+        scope: 'project',
+        executionMode: 'install',
+        console: fake,
+        resolvedDependencies: new Map(),
+      };
+      expect(copilotConfigDir(context)).toBe(join('/tmp/project', '.copilot'));
+      expect(copilotHookContext(context)).toBe(context);
+    } finally {
+      if (previous === undefined) delete process.env.COPILOT_HOME;
+      else process.env.COPILOT_HOME = previous;
+    }
   });
 });

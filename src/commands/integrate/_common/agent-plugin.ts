@@ -25,6 +25,7 @@ import type { InspectInstalledContext } from '@/core/framework/features/types.ts
 import {
   resolveClaudeConfigDir,
   resolveCodexConfigDir,
+  resolveCopilotConfigDir,
   resolvePiConfigDir,
 } from '@/core/host/environment/agent-config-dir.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
@@ -76,6 +77,9 @@ function pluginProcessEnv(): NodeJS.ProcessEnv {
   }
   if (process.env.CODEX_HOME?.trim()) {
     env.CODEX_HOME = resolveCodexConfigDir();
+  }
+  if (process.env.COPILOT_HOME?.trim()) {
+    env.COPILOT_HOME = resolveCopilotConfigDir();
   }
   return env;
 }
