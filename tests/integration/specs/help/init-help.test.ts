@@ -58,5 +58,21 @@ describe('init help', () => {
     }
     expect(options).not.toContain('--link');
     expect(options).not.toContain('--bind');
+    expect(options).not.toContain('(default: false)');
+    for (const flag of ['--path', '--root', '--monorepo']) {
+      expect(out).not.toContain(flag);
+    }
+
+    const descriptions = out.replace(/\s+/g, ' ');
+    for (const description of [
+      'Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)',
+      'Use an existing project: the one found for this repo, or <key>',
+      'Bind this repo: link its project if it exists, otherwise create one (default with --non-interactive)',
+      'Preview the changes without making them. Sign in first',
+      'Never prompt. Stops with a hint when it needs an answer',
+      'SonarQube Server: the DevOps platform setting to bind through',
+    ]) {
+      expect(descriptions).toContain(description);
+    }
   });
 });
