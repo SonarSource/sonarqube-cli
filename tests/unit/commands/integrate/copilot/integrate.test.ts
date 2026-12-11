@@ -19,7 +19,7 @@
  */
 
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
@@ -148,5 +148,55 @@ describe('integrateCopilot', () => {
       if (previous === undefined) delete process.env.COPILOT_HOME;
       else process.env.COPILOT_HOME = previous;
     }
+  });
+
+  it('preserves recorded copilot paths on update from attrs or recorded resources', () => {
+    const home = resolve('/Users/me');
+    const recordedDir = resolve('/recorded/copilot');
+    const fromMcp = resolve('/from-mcp');
+    const fromHooks = resolve('/from-hooks');
+    const base: IntegrationContext = {
+      state: getDefaultState('test'),
+      targetRoot: home,
+      scope: 'global',
+      executionMode: 'update',
+      console: fake,
+      resolvedDependencies: new Map(),
+    };
+    expect(copilotConfigDir({ ...base, attrs: { copilotConfigDir: recordedDir } })).toBe(
+      recordedDir,
+    );
+    expect(
+      copilotConfigDir({
+        ...base,
+        recordedResources: [
+          {
+            id: 'mcp-config',
+            resourceType: 'json-patch',
+            path: join(fromMcp, 'mcp-config.json'),
+            updatedByCliVersion: '1.15.0',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    ).toBe(fromMcp);
+    expect(
+      copilotConfigDir({
+        ...base,
+        recordedResources: [
+          {
+            id: 'copilot-hooks-config',
+            resourceType: 'json-patch',
+            path: join(fromHooks, 'hooks', 'hooks.json'),
+            updatedByCliVersion: '1.15.0',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    ).toBe(fromHooks);
+    expect(copilotConfigDir(base)).toBe(join(home, '.copilot'));
+    expect(copilotHookContext({ ...base, attrs: { copilotConfigDir: recordedDir } })).toMatchObject(
+      { hookConfigRoot: recordedDir },
+    );
   });
 });
