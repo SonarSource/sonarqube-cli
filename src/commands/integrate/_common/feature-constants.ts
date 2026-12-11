@@ -24,7 +24,7 @@
  */
 
 export const VORTEX_FEATURE_PREVIEW =
-  'Analyzes the code your agent writes, and enriches its prompts with SonarQube context: issues, hotspots, and rules for the file at hand.';
+  'Analyzes the code your agent writes, and enriches its prompts with SonarQube context: issues and rules for the file at hand.';
 
 export const MCP_SERVER_FEATURE_PREVIEW =
   'Gives the agent direct access to your SonarQube project: issues, quality profiles, and rules.';
