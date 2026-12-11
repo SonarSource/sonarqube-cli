@@ -26,6 +26,8 @@ import {
   resolveClaudeConfigDir,
   resolveCodexConfigDir,
   resolveCopilotConfigDir,
+  resolveOpenCodeConfigDir,
+  resolveOpenCodeMcpFile,
   resolvePiConfigDir,
 } from '@/core/host/environment/agent-config-dir.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
@@ -80,6 +82,12 @@ function pluginProcessEnv(): NodeJS.ProcessEnv {
   }
   if (process.env.COPILOT_HOME?.trim()) {
     env.COPILOT_HOME = resolveCopilotConfigDir();
+  }
+  if (process.env.OPENCODE_CONFIG_DIR?.trim()) {
+    env.OPENCODE_CONFIG_DIR = resolveOpenCodeConfigDir();
+  }
+  if (process.env.OPENCODE_CONFIG?.trim()) {
+    env.OPENCODE_CONFIG = resolveOpenCodeMcpFile();
   }
   return env;
 }

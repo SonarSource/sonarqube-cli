@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type {
   IntegrationContext,
@@ -27,13 +27,20 @@ import type {
   SubfeatureDeclaration,
 } from '@/core/framework/features';
 import { wholeFile } from '@/core/framework/features';
+import {
+  resolveOpenCodeConfigDir,
+  resolveOpenCodeMcpFile,
+} from '@/core/host/environment/agent-config-dir.ts';
 
 import {
   createAgentPluginFeature,
   isAgentPluginRecorded,
 } from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationSkillSubfeature } from '../_common/features/context-augmentation-feature.ts';
-import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
+import {
+  createMcpServerFeature,
+  MCP_CONFIG_RESOURCE_ID,
+} from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
 import {
   createSqaaInstructionsRemover,
@@ -49,7 +56,6 @@ import {
 import { OPENCODE_SQAA_PLUGIN_CONTENT } from './sqaa-plugin-content.ts';
 
 const OPENCODE_PROJECT_CONFIG_DIR = '.opencode';
-const OPENCODE_GLOBAL_CONFIG_DIR = join('.config', 'opencode');
 const PLUGINS_DIR = 'plugins';
 const SKILLS_DIR = 'skills';
 const CAG_SKILL_NAME = 'sonar-context-augmentation';
@@ -65,10 +71,33 @@ export interface OpenCodeIntegrationOptions extends IntegrateAgentOptions {
   pluginInstallerAvailable?: boolean;
 }
 
+export function openCodeConfigDir(context: IntegrationContext): string {
+  if (context.scope !== 'global') return join(context.targetRoot, OPENCODE_PROJECT_CONFIG_DIR);
+  const recorded =
+    context.executionMode === 'update' ? context.attrs?.openCodeConfigDir : undefined;
+  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
+  if (context.executionMode === 'update') {
+    const plugin = context.recordedResources?.find(
+      (resource) => resource.path && basename(dirname(resource.path)) === PLUGINS_DIR,
+    )?.path;
+    if (plugin) return dirname(dirname(plugin));
+    const skill = context.recordedResources?.find(
+      (resource) =>
+        resource.path &&
+        basename(resource.path) === 'SKILL.md' &&
+        basename(dirname(dirname(resource.path))) === SKILLS_DIR,
+    )?.path;
+    if (skill) return dirname(dirname(dirname(skill)));
+    const config = context.recordedResources?.find(
+      (resource) => resource.path && basename(resource.path) === CONFIG_FILE,
+    )?.path;
+    if (config) return dirname(config);
+  }
+  return resolveOpenCodeConfigDir(context.targetRoot);
+}
+
 function resolvePluginFilePath(context: IntegrationContext, fileName: string): string {
-  return context.scope === 'global'
-    ? join(context.targetRoot, OPENCODE_GLOBAL_CONFIG_DIR, PLUGINS_DIR, fileName)
-    : join(context.targetRoot, OPENCODE_PROJECT_CONFIG_DIR, PLUGINS_DIR, fileName);
+  return join(openCodeConfigDir(context), PLUGINS_DIR, fileName);
 }
 
 export function resolveOpenCodeSecretsPluginPath(context: IntegrationContext): string {
@@ -80,14 +109,12 @@ export function resolveOpenCodeSqaaPluginPath(context: IntegrationContext): stri
 }
 
 export function resolveOpenCodeCagSkillPath(context: IntegrationContext): string {
-  const configDir =
-    context.scope === 'global' ? OPENCODE_GLOBAL_CONFIG_DIR : OPENCODE_PROJECT_CONFIG_DIR;
-  return join(context.targetRoot, configDir, SKILLS_DIR, CAG_SKILL_NAME, 'SKILL.md');
+  return join(openCodeConfigDir(context), SKILLS_DIR, CAG_SKILL_NAME, 'SKILL.md');
 }
 
 export function resolveOpenCodeAgentsMdPath(context: IntegrationContext): string {
   return context.scope === 'global'
-    ? join(context.targetRoot, OPENCODE_GLOBAL_CONFIG_DIR, AGENTS_MD_FILE)
+    ? join(openCodeConfigDir(context), AGENTS_MD_FILE)
     : join(context.targetRoot, AGENTS_MD_FILE);
 }
 
@@ -109,9 +136,18 @@ function createSqaaPluginSubfeature(): SubfeatureDeclaration<OpenCodeIntegration
 }
 
 export function resolveOpenCodeMcpConfigPath(context: IntegrationContext): string {
-  return context.scope === 'global'
-    ? join(context.targetRoot, OPENCODE_GLOBAL_CONFIG_DIR, CONFIG_FILE)
-    : join(context.targetRoot, CONFIG_FILE);
+  if (context.scope !== 'global') return join(context.targetRoot, CONFIG_FILE);
+  const recorded = context.executionMode === 'update' ? context.attrs?.openCodeMcpFile : undefined;
+  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
+  if (context.executionMode === 'update') {
+    const mcp = context.recordedResources?.find(
+      (resource) =>
+        resource.path &&
+        (resource.id.endsWith(MCP_CONFIG_RESOURCE_ID) || basename(resource.path) === CONFIG_FILE),
+    )?.path;
+    if (mcp) return mcp;
+  }
+  return resolveOpenCodeMcpFile(context.targetRoot);
 }
 
 function createOpenCodeVortexFeature() {

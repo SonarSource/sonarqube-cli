@@ -19,6 +19,7 @@
  */
 
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
@@ -116,6 +117,10 @@ describe('integrateOpenCode', () => {
         auth: SERVER_AUTH,
         scope: 'global',
         targetRoot: homedir(),
+        attrs: expect.objectContaining({
+          openCodeConfigDir: join(homedir(), '.config', 'opencode'),
+          openCodeMcpFile: join(homedir(), '.config', 'opencode', 'opencode.json'),
+        }),
       }),
     );
   });

@@ -76,3 +76,25 @@ export function resolveCopilotConfigDir(
   const override = configOverride(env.COPILOT_HOME);
   return override ? path.resolve(override) : path.join(home, '.copilot');
 }
+
+export function resolveOpenCodeConfigDir(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const override = configOverride(env.OPENCODE_CONFIG_DIR);
+  return override ? path.resolve(override) : path.join(home, '.config', 'opencode');
+}
+
+export function resolveOpenCodeMcpFile(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const override = configOverride(env.OPENCODE_CONFIG);
+  return override
+    ? path.resolve(override)
+    : path.join(resolveOpenCodeConfigDir(home, env, platform), 'opencode.json');
+}

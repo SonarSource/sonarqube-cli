@@ -27,6 +27,8 @@ import {
   resolveClaudeMcpFile,
   resolveCodexConfigDir,
   resolveCopilotConfigDir,
+  resolveOpenCodeConfigDir,
+  resolveOpenCodeMcpFile,
   resolvePiConfigDir,
 } from '@/core/host/environment/agent-config-dir.ts';
 
@@ -35,6 +37,8 @@ describe('agent configuration directories', () => {
     const path = platform === 'win32' ? win32 : posix;
     const home = platform === 'win32' ? String.raw`C:\Users\me` : '/Users/me';
     const absolute = platform === 'win32' ? String.raw`D:\custom config` : '/custom config';
+    const customFile =
+      platform === 'win32' ? String.raw`D:\custom file\my-oc.json` : '/custom file/my-oc.json';
     for (const value of [undefined, '', '  ']) {
       it(`uses defaults on ${platform} for ${JSON.stringify(value)}`, () => {
         const env = {
@@ -42,12 +46,20 @@ describe('agent configuration directories', () => {
           PI_CODING_AGENT_DIR: value,
           CODEX_HOME: value,
           COPILOT_HOME: value,
+          OPENCODE_CONFIG_DIR: value,
+          OPENCODE_CONFIG: value,
         };
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.join(home, '.claude'));
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(home, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(path.join(home, '.pi', 'agent'));
         expect(resolveCodexConfigDir(home, env, platform)).toBe(path.join(home, '.codex'));
         expect(resolveCopilotConfigDir(home, env, platform)).toBe(path.join(home, '.copilot'));
+        expect(resolveOpenCodeConfigDir(home, env, platform)).toBe(
+          path.join(home, '.config', 'opencode'),
+        );
+        expect(resolveOpenCodeMcpFile(home, env, platform)).toBe(
+          path.join(home, '.config', 'opencode', 'opencode.json'),
+        );
       });
     }
     for (const value of [
@@ -62,6 +74,7 @@ describe('agent configuration directories', () => {
           PI_CODING_AGENT_DIR: value,
           CODEX_HOME: value,
           COPILOT_HOME: value,
+          OPENCODE_CONFIG_DIR: value,
         };
         const expected = path.resolve(value.trim());
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(expected);
@@ -69,7 +82,19 @@ describe('agent configuration directories', () => {
         expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
         expect(resolveCodexConfigDir(home, env, platform)).toBe(expected);
         expect(resolveCopilotConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveOpenCodeConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveOpenCodeMcpFile(home, env, platform)).toBe(
+          path.join(expected, 'opencode.json'),
+        );
       });
     }
+    it(`gives OPENCODE_CONFIG precedence over OPENCODE_CONFIG_DIR on ${platform}`, () => {
+      const env = {
+        OPENCODE_CONFIG_DIR: absolute,
+        OPENCODE_CONFIG: ` ${customFile} `,
+      };
+      expect(resolveOpenCodeConfigDir(home, env, platform)).toBe(path.resolve(absolute));
+      expect(resolveOpenCodeMcpFile(home, env, platform)).toBe(path.resolve(customFile));
+    });
   }
 });

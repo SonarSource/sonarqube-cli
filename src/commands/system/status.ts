@@ -84,6 +84,7 @@ import {
 import { isVortexFeature } from '../integrate/_common/vortex.ts';
 import { checkAntigravitySecretsHookFile } from '../integrate/antigravity/health.ts';
 import { resolveAntigravityHooksJsonPathForScope } from '../integrate/antigravity/hooks.ts';
+import { OPENCODE_INTEGRATION_ID } from '../integrate/opencode/declaration.ts';
 import { checkForUpdate, type UpdateCheckResult } from '../update/update-check.ts';
 import { renderCodexInstallation } from './status-codex.ts';
 import {
@@ -220,7 +221,10 @@ function checkOpenCodeMcpEntry(parsed: Record<string, unknown>): IntegrationConf
   return 'configured';
 }
 
-function checkMcpConfigFile(configPath: string | undefined): IntegrationConfigStatus {
+function checkMcpConfigFile(
+  configPath: string | undefined,
+  integrationId?: string,
+): IntegrationConfigStatus {
   if (!configPath || !existsSync(configPath)) return 'not_configured';
   try {
     const raw = readFileSync(configPath, 'utf-8');
@@ -237,7 +241,10 @@ function checkMcpConfigFile(configPath: string | undefined): IntegrationConfigSt
       return 'configured';
     }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (basename(configPath) === OPENCODE_CONFIG_FILE) {
+    if (
+      integrationId === OPENCODE_INTEGRATION_ID ||
+      basename(configPath) === OPENCODE_CONFIG_FILE
+    ) {
       return checkOpenCodeMcpEntry(parsed);
     }
     const mcpServers = parsed.mcpServers as Record<string, unknown> | undefined;
@@ -266,7 +273,7 @@ function getMcpStatusForIntegration(
 
   let hasInvalid = false;
   for (const feature of mcpFeatures) {
-    const configStatus = checkMcpConfigFile(feature.configPath);
+    const configStatus = checkMcpConfigFile(feature.configPath, feature.integrationId);
     if (configStatus === 'configured') {
       return { config: 'configured' };
     }

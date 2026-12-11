@@ -117,6 +117,38 @@ describe('resolveOpenCodeMcpConfigPath', () => {
       join('/project/root', 'opencode.json'),
     );
   });
+
+  it('honours OPENCODE_CONFIG_DIR and OPENCODE_CONFIG for global scope while keeping project scope unchanged', () => {
+    const prevDir = process.env.OPENCODE_CONFIG_DIR;
+    const prevFile = process.env.OPENCODE_CONFIG;
+    process.env.OPENCODE_CONFIG_DIR = '/custom/opencode dir';
+    process.env.OPENCODE_CONFIG = '/custom/my-oc.json';
+    try {
+      expect(resolveOpenCodeSecretsPluginPath(fakeContext('global', '/home/jonathan'))).toBe(
+        join('/custom/opencode dir', 'plugins', 'sonar-secrets.ts'),
+      );
+      expect(resolveOpenCodeCagSkillPath(fakeContext('global', '/home/jonathan'))).toBe(
+        join('/custom/opencode dir', 'skills', 'sonar-context-augmentation', 'SKILL.md'),
+      );
+      expect(resolveOpenCodeAgentsMdPath(fakeContext('global', '/home/jonathan'))).toBe(
+        join('/custom/opencode dir', 'AGENTS.md'),
+      );
+      expect(resolveOpenCodeMcpConfigPath(fakeContext('global', '/home/jonathan'))).toBe(
+        '/custom/my-oc.json',
+      );
+      expect(resolveOpenCodeSecretsPluginPath(fakeContext('project', '/project/root'))).toBe(
+        join('/project/root', '.opencode', 'plugins', 'sonar-secrets.ts'),
+      );
+      expect(resolveOpenCodeMcpConfigPath(fakeContext('project', '/project/root'))).toBe(
+        join('/project/root', 'opencode.json'),
+      );
+    } finally {
+      if (prevDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+      else process.env.OPENCODE_CONFIG_DIR = prevDir;
+      if (prevFile === undefined) delete process.env.OPENCODE_CONFIG;
+      else process.env.OPENCODE_CONFIG = prevFile;
+    }
+  });
 });
 
 describe('openCodeIntegration', () => {

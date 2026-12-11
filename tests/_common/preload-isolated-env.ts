@@ -33,3 +33,5 @@ delete process.env.CLAUDE_CONFIG_DIR;
 delete process.env.PI_CODING_AGENT_DIR;
 delete process.env.CODEX_HOME;
 delete process.env.COPILOT_HOME;
+delete process.env.OPENCODE_CONFIG_DIR;
+delete process.env.OPENCODE_CONFIG;
