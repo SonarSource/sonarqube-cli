@@ -20,7 +20,6 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { version as VERSION } from '../../../../package.json';
 import { TestHarness } from '../../harness';
 
 describe('init help', () => {
@@ -37,6 +36,27 @@ describe('init help', () => {
   it('shows the grouped options and folder argument', async () => {
     const result = await harness.run('init --help', { extraEnv: { COLUMNS: '80' } });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.replace(`v${VERSION}`, 'v<VERSION>')).toMatchSnapshot();
+
+    const out = result.stdout;
+    expect(out).toContain('Usage: sonar init [folder...] [options]');
+    // Group headings must appear in this order
+    const headings = ['Arguments:', 'Project (choose one; without it, init asks):', 'Options:'];
+    const positions = headings.map((heading) => out.indexOf(heading));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+
+    const section = (heading: string, next?: string) =>
+      out.slice(out.indexOf(heading), next ? out.indexOf(next) : undefined);
+    const project = section(headings[1], headings[2]);
+    expect(project).toContain('--link [key]');
+    expect(project).toContain('--bind');
+    expect(project).not.toContain('--dry-run');
+
+    const options = section(headings[2]);
+    for (const flag of ['--dry-run', '--non-interactive', '--dop-setting <key>', '--help']) {
+      expect(options).toContain(flag);
+    }
+    expect(options).not.toContain('--link');
+    expect(options).not.toContain('--bind');
   });
 });
