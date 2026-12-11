@@ -265,12 +265,12 @@ export class IntegrationInstaller {
     }
 
     for (const cleanup of feature.legacyCleanups ?? []) {
-      await cleanup.remove(removalContext);
+      await cleanup.remove(removalContext); // NOSONAR: cleanups can patch the same file and must be removed in order.
     }
 
     for (const operation of [...resolveAllOperations(feature, subfeatures)].reverse()) {
       if (operation.undo) {
-        await operation.undo(removalContext);
+        await operation.undo(removalContext); // NOSONAR: undo operations must preserve reverse installation order.
         callbacks.onOperationUndone?.(operation);
       }
     }

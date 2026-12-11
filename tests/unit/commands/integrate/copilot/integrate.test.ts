@@ -36,6 +36,7 @@ import { getDefaultState } from '@/core/state/state.ts';
 import { VortexEntitlementClient } from '@/core/vortex/entitlement.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
+import { restoreEnv } from '../../../../_common/isolated-cli-env.ts';
 
 const SERVER_AUTH = new ResolvedAuth({
   token: 'test-token',
@@ -145,8 +146,7 @@ describe('integrateCopilot', () => {
       expect(copilotConfigDir(context)).toBe(join('/tmp/project', '.copilot'));
       expect(copilotHookContext(context)).toBe(context);
     } finally {
-      if (previous === undefined) delete process.env.COPILOT_HOME;
-      else process.env.COPILOT_HOME = previous;
+      restoreEnv('COPILOT_HOME', previous);
     }
   });
 
@@ -155,6 +155,8 @@ describe('integrateCopilot', () => {
     const recordedDir = resolve('/recorded/copilot');
     const fromMcp = resolve('/from-mcp');
     const fromHooks = resolve('/from-hooks');
+    const fromInstructions = resolve('/from-instructions');
+    const meta = { updatedByCliVersion: '1.15.0', updatedAt: '2026-01-01T00:00:00.000Z' };
     const base: IntegrationContext = {
       state: getDefaultState('test'),
       targetRoot: home,
@@ -174,8 +176,7 @@ describe('integrateCopilot', () => {
             id: 'mcp-config',
             resourceType: 'json-patch',
             path: join(fromMcp, 'mcp-config.json'),
-            updatedByCliVersion: '1.15.0',
-            updatedAt: '2026-01-01T00:00:00.000Z',
+            ...meta,
           },
         ],
       }),
@@ -188,12 +189,24 @@ describe('integrateCopilot', () => {
             id: 'copilot-hooks-config',
             resourceType: 'json-patch',
             path: join(fromHooks, 'hooks', 'hooks.json'),
-            updatedByCliVersion: '1.15.0',
-            updatedAt: '2026-01-01T00:00:00.000Z',
+            ...meta,
           },
         ],
       }),
     ).toBe(fromHooks);
+    expect(
+      copilotConfigDir({
+        ...base,
+        recordedResources: [
+          {
+            id: 'prompt-secrets-instructions-file',
+            resourceType: 'text-snippet',
+            path: join(fromInstructions, 'instructions', 'sonarqube.instructions.md'),
+            ...meta,
+          },
+        ],
+      }),
+    ).toBe(fromInstructions);
     expect(copilotConfigDir(base)).toBe(join(home, '.copilot'));
     expect(copilotHookContext({ ...base, attrs: { copilotConfigDir: recordedDir } })).toMatchObject(
       { hookConfigRoot: recordedDir },

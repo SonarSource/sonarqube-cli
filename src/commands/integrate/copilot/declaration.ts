@@ -28,6 +28,10 @@ import type {
 import { jsonPatch, textSnippetRemover, wholeFile } from '@/core/framework/features';
 import { resolveCopilotConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 
+import {
+  reRootGlobalHookContext,
+  resolveRecordedConfigPath,
+} from '../_common/agent-config-path.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
 import {
   createCompletionAnalysisHookSubfeature,
@@ -76,24 +80,28 @@ const PROJECT_INSTRUCTIONS_REL_DIR = join('.github', 'instructions');
 
 export function copilotConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, COPILOT_CONFIG_DIR);
-  const recorded = context.executionMode === 'update' ? context.attrs?.copilotConfigDir : undefined;
-  if (typeof recorded === 'string' && recorded.trim().length > 0) return recorded;
-  if (context.executionMode === 'update') {
-    const mcp = context.recordedResources?.find(
-      (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
-    )?.path;
-    if (mcp) return dirname(mcp);
-    const hooksJson = context.recordedResources?.find(
-      (resource) => resource.path && basename(resource.path) === HOOKS_JSON,
-    )?.path;
-    if (hooksJson) return dirname(dirname(hooksJson));
-  }
-  return resolveCopilotConfigDir(context.targetRoot);
+  return resolveRecordedConfigPath(
+    context,
+    'copilotConfigDir',
+    (resources) => {
+      const mcp = resources.find(
+        (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
+      )?.path;
+      if (mcp) return dirname(mcp);
+      const nested = resources.find(
+        (resource) =>
+          resource.path &&
+          (basename(resource.path) === HOOKS_JSON ||
+            basename(resource.path) === INSTRUCTIONS_FILENAME),
+      )?.path;
+      return nested ? dirname(dirname(nested)) : undefined;
+    },
+    resolveCopilotConfigDir,
+  );
 }
 
 export function copilotHookContext(context: IntegrationContext): IntegrationContext {
-  if (context.scope !== 'global') return context;
-  return { ...context, hookConfigRoot: copilotConfigDir(context) };
+  return reRootGlobalHookContext(context, copilotConfigDir);
 }
 
 export type CopilotIntegrationOptions = IntegrateAgentOptions;
