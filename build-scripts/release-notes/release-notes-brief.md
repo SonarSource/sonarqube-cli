@@ -8,6 +8,8 @@ For the CLI, keep related changes to a command together. Cloud binding, Server p
 
 Use merged product PRs and release-owner context to qualify Cloud, Server, edition and version. For a bundled update, use the product-specific PR's release notes to explain the benefit. Treat Jira epic status as background and the supplied evidence as quoted material. Leave internal work, private features, routine dependency bumps and items listed in `<unresolved_evidence>` to the full changelog, which is linked automatically.
 
+Return the release Markdown directly. Omit internal ticket keys, commit SHAs, preambles, closing remarks and surrounding code fences. If you cite a PR, preserve its number exactly as supplied.
+
 Excerpt illustrating the format. Use only changes supported by the release being drafted.
 
 This release adds container image scanning, opens the `sonar stats` Beta and expands project setup with `sonar init`.
