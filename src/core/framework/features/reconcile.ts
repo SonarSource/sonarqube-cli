@@ -185,7 +185,9 @@ function migrateReplacedFeatures(
         false,
       );
       if (application) {
-        application.recordedResources = predecessors.flatMap(recordedFeatureResources);
+        application.recordedResources = predecessors.flatMap((predecessor) =>
+          recordedFeatureResources(predecessor),
+        );
         applications.push(application);
       }
     }

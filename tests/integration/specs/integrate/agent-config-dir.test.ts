@@ -194,6 +194,20 @@ describe('relocated agent configuration', () => {
   );
 
   it(
+    'installs Pi assets under home for a tilde override without a literal-tilde warning',
+    async () => {
+      harness.withExtraEnv({ PI_CODING_AGENT_DIR: '~/custom pi' });
+      const result = await harness.run('integrate pi --non-interactive');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain('literal "~"');
+      expect(harness.userHome.exists('custom pi/extensions/sonar-secrets.ts')).toBe(true);
+      expect(harness.userHome.exists('custom pi/mcp.json')).toBe(true);
+      expect(harness.cwd.exists('~/custom pi/mcp.json')).toBe(false);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
     'relocates Codex hooks, config.toml, AGENTS.md cleanup, status, update, and reset via CODEX_HOME',
     async () => {
       const serverUrl = await setupVortexServer(harness);
