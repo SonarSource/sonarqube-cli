@@ -29,6 +29,21 @@ import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.j
 import { normalizePath, TestHarness } from '../../harness';
 import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 
+const VORTEX_ORG = 'denis-troller-sonar';
+
+async function setupVortexServer(harness: TestHarness): Promise<string> {
+  const server = await harness
+    .newFakeServer()
+    .withAuthToken('cloud-token')
+    .withOrganizations([{ key: VORTEX_ORG, name: 'Test org' }])
+    .withVortexEntitlement(VORTEX_ORG, 'test-uuid')
+    .withProject('proj')
+    .start();
+  harness.withAuth(server.baseUrl(), 'cloud-token', VORTEX_ORG);
+  harness.state().withContextAugmentationBinaryInstalled();
+  return server.baseUrl();
+}
+
 describe('relocated agent configuration', () => {
   let harness: TestHarness;
   beforeEach(async () => {
@@ -44,20 +59,11 @@ describe('relocated agent configuration', () => {
   it(
     'keeps relocated Claude Vortex scripts and commands together during update',
     async () => {
-      const org = 'denis-troller-sonar';
-      const server = await harness
-        .newFakeServer()
-        .withAuthToken('cloud-token')
-        .withOrganizations([{ key: org, name: 'Test org' }])
-        .withVortexEntitlement(org, 'test-uuid')
-        .withProject('proj')
-        .start();
-      harness.withAuth(server.baseUrl(), 'cloud-token', org);
-      harness.state().withContextAugmentationBinaryInstalled();
+      const serverUrl = await setupVortexServer(harness);
       harness.withExtraEnv({
         CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'claude vortex'),
-        SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
-        SONARQUBE_CLI_SONARCLOUD_API_URL: server.baseUrl(),
+        SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+        SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
       });
       harness.userHome.writeFile(
         '.claude/skills/sonar-context-augmentation/SKILL.md',
@@ -172,6 +178,17 @@ describe('relocated agent configuration', () => {
       expect(result.stdout + result.stderr).toContain(
         join(harness.userHome.path, 'custom claude', 'skills'),
       );
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'warns when CLAUDE_CONFIG_DIR points to a file instead of a directory',
+    async () => {
+      harness.userHome.writeFile('not-a-dir', 'plain file');
+      harness.withExtraEnv({ CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'not-a-dir') });
+      const result = await harness.run('integrate claude --non-interactive');
+      expect(result.stderr).toContain('CLAUDE_CONFIG_DIR points to a file instead of a directory');
     },
     { timeout: 30000 },
   );
