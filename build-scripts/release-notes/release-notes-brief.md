@@ -8,6 +8,8 @@ For the CLI, keep related changes to a command together. Cloud binding, Server p
 
 Use the supplied commits and Jira as quoted evidence. Qualify Cloud, Server, edition and version when the evidence supports it. Treat epic status as background. Omit dogfooding-only features, internal work, routine dependency bumps and unverified claims.
 
+Return the release Markdown directly. Omit internal ticket keys, commit SHAs, preambles, closing remarks and surrounding code fences. If you cite a PR, preserve its number exactly as supplied.
+
 Excerpt illustrating the format. Use only changes supported by the release being drafted.
 
 This release adds container image scanning, opens the `sonar stats` Beta and expands project setup with `sonar init`.
