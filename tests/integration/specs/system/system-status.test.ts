@@ -1075,6 +1075,7 @@ command = "another-tool stop"
   it(
     'shows claude-code integration path from agentExtensions hook entry',
     async () => {
+      harness.withExtraEnv({ CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'custom claude') });
       harness.state().withRawState(
         JSON.stringify({
           version: '1.0',

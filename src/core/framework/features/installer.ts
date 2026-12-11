@@ -497,11 +497,16 @@ export class IntegrationInstaller {
   ): PreparedFeatureExecution<TOptions>[] {
     return applications.map((application) => {
       const context = this.contextForApplication(state, application, executionMode, console);
-      return {
-        application,
+      const installedFeature = findInstalledFeature(
+        state,
         context,
-        installedFeature: findInstalledFeature(state, context, integration, application.feature),
-      };
+        integration,
+        application.feature,
+      );
+      context.recordedResources = installedFeature
+        ? recordedFeatureResources(installedFeature)
+        : undefined;
+      return { application, context, installedFeature };
     });
   }
 

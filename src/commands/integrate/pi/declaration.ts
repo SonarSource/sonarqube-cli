@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type {
   IntegrationContext,
@@ -44,10 +44,21 @@ import {
 import { PI_SQAA_EXTENSION_CONTENT } from './sqaa-extension-content.ts';
 
 const PI_PROJECT_CONFIG_DIR = '.pi';
-function piConfigDir(context: IntegrationContext): string {
+export function piConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, PI_PROJECT_CONFIG_DIR);
   const recorded = context.executionMode === 'update' ? context.attrs?.piConfigDir : undefined;
-  return typeof recorded === 'string' ? recorded : resolvePiConfigDir(context.targetRoot);
+  if (typeof recorded === 'string') return recorded;
+  if (context.executionMode === 'update') {
+    const mcp = context.recordedResources?.find(
+      (resource) => resource.path && basename(resource.path) === MCP_CONFIG_FILE,
+    )?.path;
+    if (mcp) return dirname(mcp);
+    const extension = context.recordedResources?.find(
+      (resource) => resource.path && basename(dirname(resource.path)) === EXTENSIONS_DIR,
+    )?.path;
+    if (extension) return dirname(dirname(extension));
+  }
+  return resolvePiConfigDir(context.targetRoot);
 }
 const EXTENSIONS_DIR = 'extensions';
 const SECRETS_EXTENSION_FILE = 'sonar-secrets.ts';

@@ -59,8 +59,22 @@ describe('relocated agent configuration', () => {
         SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
         SONARQUBE_CLI_SONARCLOUD_API_URL: server.baseUrl(),
       });
+      harness.userHome.writeFile(
+        '.claude/skills/sonar-context-augmentation/SKILL.md',
+        'legacy managed skill',
+      );
+      harness.userHome.writeFile(
+        '.claude/CLAUDE.md',
+        'User instructions\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nlegacy managed instructions\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
       const install = await harness.run('integrate claude --non-interactive');
       expect(install.exitCode).toBe(0);
+      expect(harness.userHome.exists('.claude/skills/sonar-context-augmentation/SKILL.md')).toBe(
+        false,
+      );
+      expect(harness.userHome.file('.claude', 'CLAUDE.md').asText().trim()).toBe(
+        'User instructions',
+      );
       expect(
         harness.userHome.exists('claude vortex/skills/sonar-context-augmentation/SKILL.md'),
       ).toBe(false);
@@ -70,6 +84,12 @@ describe('relocated agent configuration', () => {
       }
       const state = harness.stateJsonFile.asJson() as CliState;
       state.config.cliVersion = '1.14.0';
+      for (const integration of state.integrations.installed) {
+        for (const feature of integration.features) {
+          delete feature.attrs?.claudeConfigDir;
+          delete feature.attrs?.claudeMcpFile;
+        }
+      }
       harness.state().withRawState(JSON.stringify(state));
       harness.userHome.writeFile('claude vortex/settings.json', '{}');
       harness.userHome.writeFile(
@@ -113,6 +133,28 @@ describe('relocated agent configuration', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'warns about legacy Claude architecture skills in both global locations',
+    async () => {
+      harness.withExtraEnv({ CLAUDE_CONFIG_DIR: join(harness.userHome.path, 'custom claude') });
+      for (const directory of ['.claude', 'custom claude']) {
+        harness.userHome.writeFile(
+          `${directory}/skills/sonar-architecture/SKILL.md`,
+          '<!-- sonar:architecture-skill -->',
+        );
+      }
+      const result = await harness.run('architecture install-skill --global');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).toContain(
+        join(harness.userHome.path, '.claude', 'skills'),
+      );
+      expect(result.stdout + result.stderr).toContain(
+        join(harness.userHome.path, 'custom claude', 'skills'),
+      );
+    },
+    { timeout: 30000 },
+  );
+
   for (const agent of ['claude', 'pi'] as const) {
     const variable = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'PI_CODING_AGENT_DIR';
     const configDir = `custom ${agent}`;
@@ -134,6 +176,38 @@ describe('relocated agent configuration', () => {
         expect(result.stdout).toContain('Detected agents on your machine:');
       },
       { timeout: 30000 },
+    );
+
+    it(
+      `updates a pre-override ${agent} installation without relocating recorded assets`,
+      async () => {
+        harness.withExtraEnv({ [variable]: '' });
+        expect((await harness.run(`integrate ${agent} --non-interactive`)).exitCode).toBe(0);
+        const defaultDir = agent === 'claude' ? '.claude' : '.pi/agent';
+        const defaultMcp = agent === 'claude' ? '.claude.json' : `${defaultDir}/mcp.json`;
+        const state = harness.stateJsonFile.asJson() as CliState;
+        state.config.cliVersion = '1.14.0';
+        for (const integration of state.integrations.installed) {
+          for (const feature of integration.features) {
+            delete feature.attrs?.claudeConfigDir;
+            delete feature.attrs?.claudeMcpFile;
+            delete feature.attrs?.piConfigDir;
+          }
+        }
+        harness.state().withRawState(JSON.stringify(state));
+        rmSync(join(harness.userHome.path, defaultDir, asset));
+        harness.withExtraEnv({ [variable]: join(harness.userHome.path, configDir) });
+        expect((await harness.run(POST_UPDATE_TRIGGER_COMMAND)).exitCode).toBe(0);
+        expect(harness.userHome.exists(`${defaultDir}/${asset}`)).toBe(true);
+        expect(harness.userHome.exists(defaultMcp)).toBe(true);
+        expect(harness.userHome.exists(`${configDir}/${asset}`)).toBe(false);
+        expect(harness.userHome.exists(`${configDir}/${mcp}`)).toBe(false);
+        harness.state().withRawState(harness.stateJsonFile.asText());
+        expect((await harness.run('system reset --force')).exitCode).toBe(0);
+        expect(harness.userHome.exists(`${defaultDir}/${asset}`)).toBe(false);
+        expect(harness.userHome.exists(defaultMcp)).toBe(false);
+      },
+      { timeout: 60000 },
     );
 
     async function install(): Promise<void> {

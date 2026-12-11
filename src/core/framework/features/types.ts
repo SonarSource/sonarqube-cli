@@ -19,7 +19,12 @@
  */
 
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import type { CliState, IntegrationScope, IntegrationStateAttribute } from '@/core/state/state.ts';
+import type {
+  CliState,
+  InstalledIntegrationResource,
+  IntegrationScope,
+  IntegrationStateAttribute,
+} from '@/core/state/state.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import type { DependencyDeclaration } from '../dependencies';
@@ -39,6 +44,8 @@ export interface IntegrationContext {
   attrs?: Record<string, IntegrationStateAttribute>;
   /** Absolute hook directory root for a relocated global agent configuration. */
   hookConfigRoot?: string;
+  /** Assets recorded for this feature before an update. */
+  recordedResources?: readonly InstalledIntegrationResource[];
   /** Recorded resource path supplied only during removal. */
   resourcePath?: string;
   resolvedDependencies: ReadonlyMap<string, InstalledDependency>;

@@ -33,11 +33,12 @@ export async function warnLegacyArchitectureSkills(
 ): Promise<void> {
   const paths = [...new Set(roots)].flatMap((root) =>
     [
-      root === homedir() ? resolveClaudeConfigDir(root) : join(root, '.claude'),
+      join(root, '.claude'),
+      ...(root === homedir() ? [resolveClaudeConfigDir(root)] : []),
       join(root, '.agents'),
     ].map((dir) => join(dir, 'skills', 'sonar-architecture', 'SKILL.md')),
   );
-  await Promise.all(paths.map((path) => warnIfLegacySkill(console, path)));
+  await Promise.all([...new Set(paths)].map((path) => warnIfLegacySkill(console, path)));
 }
 
 async function warnIfLegacySkill(console: Console, path: string): Promise<void> {

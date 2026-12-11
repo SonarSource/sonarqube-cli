@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { CONTEXT_AUGMENTATION_TOOL_MATCHER } from '@/commands/hook/context-augmentation-hook-subscriber.ts';
 import type {
@@ -31,6 +31,7 @@ import type {
   SubfeatureDeclaration,
 } from '@/core/framework/features';
 import { jsonPatch, wholeFile } from '@/core/framework/features';
+import type { RemovableResource, ResourceIdentity } from '@/core/framework/resources';
 import {
   resolveClaudeConfigDir,
   resolveClaudeMcpFile,
@@ -73,13 +74,20 @@ import { createPostToolUseDispatchResources } from './hook-container-feature.ts'
 
 const CLAUDE_CONFIG_DIR = '.claude';
 
-function claudeConfigDir(context: IntegrationContext): string {
+export function claudeConfigDir(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, '.claude');
   const recorded = context.executionMode === 'update' ? context.attrs?.claudeConfigDir : undefined;
-  return typeof recorded === 'string' ? recorded : resolveClaudeConfigDir(context.targetRoot);
+  if (typeof recorded === 'string') return recorded;
+  if (context.executionMode === 'update') {
+    const settings = context.recordedResources?.find(
+      (resource) => resource.path && basename(resource.path) === SETTINGS_FILE,
+    )?.path;
+    if (settings) return dirname(settings);
+  }
+  return resolveClaudeConfigDir(context.targetRoot);
 }
 
-function claudeHookContext(context: IntegrationContext): IntegrationContext {
+export function claudeHookContext(context: IntegrationContext): IntegrationContext {
   return context.scope === 'global'
     ? { ...context, targetRoot: claudeConfigDir(context), hookConfigRoot: claudeConfigDir(context) }
     : context;
@@ -175,7 +183,7 @@ const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
     legacyCleanups: [
       ...(defaultVortex.legacyCleanups ?? []),
       createSqaaInstructionsRemover(resolveClaudeMdPath),
-    ],
+    ].map(includeDefaultClaudeCleanup),
   };
 })();
 
@@ -296,7 +304,14 @@ function resolveClaudeMdPath(context: IntegrationContext): string {
 function resolveClaudeMcpConfigPath(context: IntegrationContext): string {
   if (context.scope !== 'global') return join(context.targetRoot, '.mcp.json');
   const recorded = context.executionMode === 'update' ? context.attrs?.claudeMcpFile : undefined;
-  return typeof recorded === 'string' ? recorded : resolveClaudeMcpFile(context.targetRoot);
+  if (typeof recorded === 'string') return recorded;
+  if (context.executionMode === 'update') {
+    const mcp = context.recordedResources?.find(
+      (resource) => resource.path && basename(resource.path) === '.claude.json',
+    )?.path;
+    if (mcp) return mcp;
+  }
+  return resolveClaudeMcpFile(context.targetRoot);
 }
 
 function resolveClaudeSkillPath(context: IntegrationContext): string {
@@ -343,4 +358,25 @@ function createClaudeSecretsDetectionResources(): ResourceDeclaration[] {
       },
     ],
   });
+}
+
+function includeDefaultClaudeCleanup(
+  cleanup: ResourceIdentity & RemovableResource,
+): ResourceIdentity & RemovableResource {
+  return {
+    id: cleanup.id,
+    resourceType: cleanup.resourceType,
+    version: cleanup.version,
+    async remove(context) {
+      await cleanup.remove(context);
+      if (context.scope !== 'global') return;
+      const defaultDir = join(context.targetRoot, '.claude');
+      if (claudeConfigDir(context) === defaultDir) return;
+      await cleanup.remove({
+        ...context,
+        executionMode: 'update',
+        attrs: { ...context.attrs, claudeConfigDir: defaultDir },
+      });
+    },
+  };
 }
