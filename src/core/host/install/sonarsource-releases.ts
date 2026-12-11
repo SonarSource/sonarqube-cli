@@ -126,7 +126,15 @@ export async function downloadBinary(url: string, destinationPath: string): Prom
     });
   }
 
-  const buffer = await response.arrayBuffer();
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await response.arrayBuffer();
+  } catch (e) {
+    throw new CommandFailedError(`Download failed: ${(e as Error).message}`, {
+      cause: e,
+      remediationHint: DOWNLOAD_NETWORK_HINT,
+    });
+  }
   const fs = await import('node:fs/promises');
   await fs.writeFile(destinationPath, Buffer.from(buffer));
 }
