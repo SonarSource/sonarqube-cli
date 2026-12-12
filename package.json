@@ -178,7 +178,7 @@
     "cross-spawn": "7.1.2",
     "flatted": "3.6.1",
     "follow-redirects": "1.16.3",
-    "glob": "14.0.7",
+    "glob": "15.0.2",
     "node-forge": "1.4.4",
     "picomatch": "4.0.7"
   },
