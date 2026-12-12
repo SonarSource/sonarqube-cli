@@ -156,19 +156,16 @@ export interface RunContextPassthroughOptions {
   ctx: CommandInvocationContext;
 }
 
-export async function runContextPassthrough(
-  action: string | undefined,
-  args: string[],
-  options: RunContextPassthroughOptions,
-): Promise<void> {
-  const binaryPath = resolveContextAugmentationBinaryPath() ?? 'sonar-context-augmentation';
-  const { forwarded, isHelp } = buildForwardedArgs(action, args);
-
+async function resolveContextEnv(
+  forwarded: string[],
+  isHelp: boolean,
+  ctx: CommandInvocationContext,
+): Promise<NodeJS.ProcessEnv> {
   let env: NodeJS.ProcessEnv;
   if (isHelp) {
     env = await buildContextAugmentationEnv();
   } else {
-    const authResult = await options.ctx.resolveAuth();
+    const authResult = await ctx.resolveAuth();
     if (authResult.isErr()) {
       throw authResult.error;
     }
@@ -181,7 +178,7 @@ export async function runContextPassthrough(
     const recordedConfig = await resolveRecordedContextAugmentationConfig(
       process.cwd(),
       auth,
-      options.ctx.console,
+      ctx.console,
       requiresSingleProject(forwarded),
     );
     const serverUrl = recordedConfig.serverUrl ?? auth.serverUrl;
@@ -194,6 +191,18 @@ export async function runContextPassthrough(
       workspaceDir: recordedConfig.workspaceDir,
     });
   }
+  return env;
+}
+
+export async function runContextPassthrough(
+  action: string | undefined,
+  args: string[],
+  options: RunContextPassthroughOptions,
+): Promise<void> {
+  const binaryPath = resolveContextAugmentationBinaryPath() ?? 'sonar-context-augmentation';
+  const { forwarded, isHelp } = buildForwardedArgs(action, args);
+
+  const env = await resolveContextEnv(forwarded, isHelp, options.ctx);
 
   const { stdinPayload } = options;
 
@@ -230,5 +239,39 @@ export async function runContextPassthrough(
       });
       child.stdin?.end(stdinPayload);
     }
+  });
+}
+
+/**
+ * Run a hook through Vortex Context and return its stdout, for a caller that merges the
+ * output with other subscribers'. A non-zero exit is not an error here, the caller reads the output.
+ */
+export async function runContextCapture(
+  action: string,
+  args: string[],
+  options: Required<RunContextPassthroughOptions>,
+): Promise<string> {
+  const binaryPath = resolveContextAugmentationBinaryPath() ?? 'sonar-context-augmentation';
+  const { forwarded } = buildForwardedArgs(action, args);
+  const env = await resolveContextEnv(forwarded, false, options.ctx);
+
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(binaryPath, forwarded, {
+      stdio: ['pipe', 'pipe', 'inherit'],
+      env,
+      argv0: SONAR_CONTEXT_INVOCATION,
+    });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.on('error', reject);
+    child.on('close', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code !== 'EPIPE') {
+        logger.warn(`Could not deliver input to Vortex Context: ${err.message}`);
+      }
+    });
+    child.stdin.end(options.stdinPayload);
   });
 }
