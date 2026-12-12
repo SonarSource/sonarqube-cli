@@ -1339,6 +1339,98 @@ describe('integrate claude — hook migration scenarios', () => {
     },
     { timeout: 30000 },
   );
+
+  it(
+    'scenario E: a prompt-type hook in settings.json does not stop integration and is preserved',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('p').start();
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: 'Read',
+                hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
+              },
+            ],
+          },
+        }),
+      );
+
+      await setupAndRun(server.baseUrl(), 'tok');
+
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
+        hooks?: { PreToolUse?: Array<{ hooks: Array<{ type: string; command?: string }> }> };
+      };
+      const promptEntry = settings.hooks?.PreToolUse?.find((e) =>
+        e.hooks.some((h) => h.type === 'prompt'),
+      );
+      const sonarEntry = settings.hooks?.PreToolUse?.find((e) =>
+        e.hooks.some((h) => h.command?.includes('sonar-secrets')),
+      );
+      expect(promptEntry).toBeDefined();
+      expect(sonarEntry).toBeDefined();
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'scenario F: a non-list hook event in settings.json stops integration with an error and is not overwritten',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('p').start();
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({ hooks: { PreToolUse: 'x' } }),
+      );
+      harness.withAuth(server.baseUrl(), 'tok');
+      harness.state().withSecretsBinaryInstalled();
+      harness.cwd.writeFile(
+        'sonar-project.properties',
+        [`sonar.host.url=${server.baseUrl()}`, 'sonar.projectKey=my-project'].join('\n'),
+      );
+
+      const result = await harness.run('integrate claude --non-interactive');
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stdout + result.stderr).toContain(
+        'The "PreToolUse" hooks in the agent settings must be a list',
+      );
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
+        hooks?: { PreToolUse?: unknown };
+      };
+      expect(settings.hooks?.PreToolUse).toBe('x');
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'scenario G: system reset keeps the user prompt-type hook and a non-list event it does not own',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('tok').withProject('p').start();
+      const promptHook = {
+        matcher: 'Read',
+        hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
+      };
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({ hooks: { PreToolUse: [promptHook], Notification: 'x' } }),
+      );
+
+      await setupAndRun(server.baseUrl(), 'tok');
+      harness.state().withRawState(JSON.stringify(harness.stateJsonFile.asJson()));
+      const reset = await harness.run('system reset --force');
+
+      expect(reset.exitCode).toBe(0);
+      expect(reset.stdout).toMatch(/Removed \d+ integration target/);
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
+        hooks?: { PreToolUse?: unknown[]; Notification?: unknown };
+      };
+      expect(settings.hooks?.PreToolUse).toContainEqual(promptHook);
+      expect(settings.hooks?.Notification).toBe('x');
+    },
+    { timeout: 30000 },
+  );
 });
 
 // ─── Interactive feature selection ────────────────────────────────────────────
