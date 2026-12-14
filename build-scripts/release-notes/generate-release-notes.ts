@@ -24,27 +24,18 @@
  * Driven by the `prepare-release-notes` job in .github/workflows/prepare-release-notes.yml.
  * Can also be run locally for preview:
  *
- *   bun .github/scripts/generate-release-notes.ts --tag 0.12.0.1512 --dry-run
+ *   bun build-scripts/release-notes/generate-release-notes.ts --tag 0.12.0.1512 --dry-run
  *
  * In CI (RELEASED_VERSION + CLAUDE_CODE_API_KEY set):
  *
- *   bun .github/scripts/generate-release-notes.ts --out release-notes.md
+ *   bun build-scripts/release-notes/generate-release-notes.ts --out release-notes.md
  *
- * The script:
- *   1. Resolves the previous release tag with `git describe`.
- *   2. Collects commit subjects between the previous tag and the released one
- *      (or HEAD when the release tag has not been pushed yet).
- *   3. Send two GitHub releases as style examples (hardcoded).
- *   4. Lists Alpha commands and options from the command tree so their changes are excluded,
- *      and diffs the public commands and options between the previous tag and this release.
- *   5. Extracts JIRA keys from commit subjects and fetches their title/description
- *      from the Atlassian REST API when JIRA_USER / JIRA_TOKEN are set.
- *   6. Sends a prompt to the Anthropic Messages API and writes the Markdown result.
- *
- * It speaks HTTPS directly and reuses only the CLI command tree from `src/`.
+ * The editorial brief (release-notes-brief.md) is the system prompt. The user message carries
+ * the release evidence: commits, merged PRs, Jira tickets and release-owner context, plus the
+ * Alpha commands to exclude and the public CLI surface diffed against the previous release.
  */
 
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,10 +44,16 @@ import { createCommandTree } from '@/commands/command-tree.ts';
 import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
 import { TerminalConsole } from '@/core/ui/terminal-console.ts';
 
+import { type CommitEntry, fetchPullRequestsForCommits } from './pr-evidence.ts';
+
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const MAX_TOKENS = 8192;
+const MAX_TOKENS = 16_384;
+const EDITORIAL_BRIEF = readFileSync(
+  new URL('./release-notes-brief.md', import.meta.url),
+  'utf8',
+).trim();
 const ERROR_BODY_PREVIEW_CHARS = 500;
 const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
 
@@ -76,7 +73,7 @@ const COMMIT_NOISE_PATTERNS: RegExp[] = [
 ];
 
 // JIRA enrichment. Issue keys look like `CLI-123`, `CODEFIX-456`, etc.
-const JIRA_KEY_REGEX = /\b[A-Z][A-Z0-9]+-\d+\b/g;
+const JIRA_KEY_REGEX = /\b(?!CVE-\d{4}-\d+\b)[A-Z][A-Z0-9]+-\d+\b/g;
 const JIRA_DEFAULT_BASE_URL = 'https://sonarsource.atlassian.net';
 // Bounded so a large release does not trip Jira rate limits.
 const JIRA_FETCH_CONCURRENCY = 8;
@@ -86,11 +83,6 @@ interface CliArgs {
   out?: string;
   tag?: string;
   dryRun: boolean;
-}
-
-interface CommitEntry {
-  sha: string;
-  subject: string;
 }
 
 interface JiraParent {
@@ -142,7 +134,7 @@ interface AnthropicMessagesResponse {
 function printUsageAndExit(code: number): never {
   console.error(
     [
-      'Usage: bun .github/scripts/generate-release-notes.ts [options]',
+      'Usage: bun build-scripts/release-notes/generate-release-notes.ts [options]',
       '',
       'Options:',
       '  --tag <tag>     Released version tag (overrides RELEASED_VERSION env).',
@@ -154,7 +146,9 @@ function printUsageAndExit(code: number): never {
       '  RELEASED_VERSION    Released version tag (e.g. 0.12.0.1512). Required without --tag.',
       '  CLAUDE_CODE_API_KEY Anthropic API key. Required unless --dry-run is set.',
       '  ANTHROPIC_MODEL     Override the model (default: ' + DEFAULT_MODEL + ').',
-      '  GH_TOKEN            Forwarded to `gh release list`; usually set by GitHub Actions.',
+      '  GH_TOKEN            Passed to `gh api graphql`; usually set by GitHub Actions.',
+      '  RELEASE_OWNER_NOTES Public release context the commits do not show (optional).',
+      '  RELEASE_NOTES_REVIEW_FILE  Write the changelog link and unresolved notes here (optional).',
       '  JIRA_USER           JIRA account email for fetching ticket context (optional).',
       '  JIRA_TOKEN          JIRA API token paired with JIRA_USER (optional).',
       '  JIRA_BASE_URL       Override the JIRA base URL (default: ' + JIRA_DEFAULT_BASE_URL + ').',
@@ -197,9 +191,12 @@ function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
-function tryRunCmd(cmd: string): string {
+function tryGit(...args: string[]): string {
   try {
-    return execSync(cmd, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
   } catch {
     return '';
   }
@@ -223,7 +220,7 @@ function describeError(err: unknown): string {
 
 /** Return the tag if it exists in git, otherwise HEAD (pre-release / draft-notes mode). */
 function resolveUpperBound(tag: string): string {
-  if (tryRunCmd(`git rev-parse --verify --quiet "${tag}^{commit}"`)) {
+  if (tryGit('rev-parse', '--verify', '--quiet', '--end-of-options', `${tag}^{commit}`)) {
     return tag;
   }
   console.error(
@@ -233,15 +230,25 @@ function resolveUpperBound(tag: string): string {
 }
 
 function resolvePreviousTag(upper: string): string | undefined {
-  const prev = tryRunCmd(
-    `git describe --tags --abbrev=0 --match "${RELEASE_TAG_GLOB}" "${upper}^"`,
+  const prev = tryGit(
+    'describe',
+    '--tags',
+    '--abbrev=0',
+    '--match',
+    RELEASE_TAG_GLOB,
+    '--end-of-options',
+    `${upper}^`,
   );
   return prev || undefined;
 }
 
 function listCommits(previousTag: string | undefined, endRef: string): CommitEntry[] {
   const range = previousTag ? `${previousTag}..${endRef}` : endRef;
-  const output = tryRunCmd(`git log ${range} --no-merges --pretty=format:%h%x09%s`);
+  const output = execFileSync(
+    'git',
+    ['log', '--no-merges', '--pretty=format:%H%x09%s', range, '--'],
+    { encoding: 'utf8' },
+  ).trim();
   if (!output) return [];
   return output
     .split('\n')
@@ -254,48 +261,16 @@ function listCommits(previousTag: string | undefined, endRef: string): CommitEnt
     .filter((c) => !COMMIT_NOISE_PATTERNS.some((rx) => rx.test(c.subject)));
 }
 
-const RELEASE_NOTES_FORMAT_EXAMPLE = `\
-# SonarQube CLI v0.7.0
-
-This release introduces the \`sonar integrate git\` command for installing secrets \
-pre-commit/pre-push git hook. Also it adds MCP configuration for \`sonar integrate claude\`.
-
-## Features
-
-* **\`sonar integrate git\`**: installs pre-commit and pre-push hooks that scan staged files for secrets before each commit or push
-* **\`sonar integrate claude\`**: installs the secrets scanner when missing and configures the SonarQube MCP Server automatically
-* **Authentication**: feature commands now require active authentication
-
-## Bug Fixes
-
-* **\`sonar integrate claude\`**: fixed the organization being resolved from the project context instead of auth, and fixed the Agentic Analysis hook installation
-
----
-
-# SonarQube CLI v0.10.0
-
-This release adds Linux ARM64 support and token validation in \`sonar auth status\`, \
-and fixes SonarQube Cloud US region support.
-
-## New Features & Enhancements
-
-* **Platform Support:** Added support for Linux ARM64. Thanks to @mcfedr for the contribution!
-* **\`sonar list issues\`:** Added the ability to filter by statuses and by severities simultaneously.
-* **Agentic analysis:** Added a clear warning when no project is configured for SonarQube Agentic Analysis.
-
-## Security & Authentication
-
-* **\`sonar auth status\`:** Now checks whether the current token is valid and shows when the connection is sourced from environment variables.
-* **Token generation:** Adjusted the token generation URL to support SonarQube Server 2026.2+.
-
-## Bug Fixes
-
-* **Hooks:** Fixed an issue to ensure pre-commit hooks are not duplicated.
-* **SonarQube Cloud US Region Support:** Fixed an issue where Cloud API calls were hardcoded to the EU base URL, breaking SQC US environments, and properly added SQC US auth/mentions to the CLI help and README.
-
-## Performance & Installation
-
-* **Windows Installation:** Sped up \`install.ps1\` by silencing the progress bar.`;
+function buildChangelogUrl(
+  repo: string,
+  previousTag: string | undefined,
+  targetRef: string,
+): string {
+  const base = `https://github.com/${repo}`;
+  return previousTag
+    ? `${base}/compare/${previousTag}...${targetRef}`
+    : `${base}/commits/${targetRef}`;
+}
 
 function extractJiraKeys(commits: CommitEntry[]): string[] {
   const set = new Set<string>();
@@ -459,7 +434,7 @@ function loadPublicSurface(ref: string): PublicSurface | undefined {
 function parseDocsCommands(raw: unknown, ref: string): DocsCommand[] {
   const fail = (detail: string): never => {
     throw new DocsFormatError(
-      `Unexpected docs/data/commands.json format at ${ref}: ${detail}. Update the surface diff in .github/scripts/generate-release-notes.ts to match build-scripts/docs/generate-docs.ts.`,
+      `Unexpected docs/data/commands.json format at ${ref}: ${detail}. Update the surface diff in build-scripts/release-notes/generate-release-notes.ts to match build-scripts/docs/generate-docs.ts.`,
     );
   };
   const commands = isRecord(raw) ? raw.commands : undefined;
@@ -575,6 +550,7 @@ function buildPrompt(
   releasedVersion: string,
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
+  evidence: Awaited<ReturnType<typeof fetchPullRequestsForCommits>>,
   alphaSurface: string[],
   surfaceChanges: string[] | undefined,
 ): string {
@@ -582,7 +558,7 @@ function buildPrompt(
   const commitsText =
     commits.length === 0
       ? '(No commits found between the previous tag and this one.)'
-      : commits.map((c) => `- ${c.subject} (${c.sha})`).join('\n');
+      : commits.map((c) => `- ${c.subject} (${c.sha.slice(0, 7)})`).join('\n');
   const jiraText =
     jiraTickets.length === 0
       ? '(No JIRA tickets resolved for this release.)'
@@ -599,57 +575,21 @@ function buildPrompt(
     alphaSurface.length === 0
       ? '(None.)'
       : alphaSurface.map((entry) => `- \`${entry}\``).join('\n');
-
-  let surfaceText =
-    '(Not available for this release. Infer removals and deprecations from the commits and tickets.)';
+  let surfaceText = '(Unavailable for this release.)';
   if (surfaceChanges !== undefined) {
     surfaceText = surfaceChanges.length === 0 ? '(No changes.)' : surfaceChanges.join('\n');
   }
 
   return [
-    'You are writing the GitHub release notes for the SonarQube CLI (`sonar`).',
-    `The released version is **${short}** (full tag: \`${releasedVersion}\`).`,
-    '',
-    'Below are examples of previous release notes. Match their tone, structure, and level of detail exactly:',
-    '',
-    RELEASE_NOTES_FORMAT_EXAMPLE,
-    '',
-    'Below is the list of commits included in this release (subject and short SHA).',
-    'PR numbers like `(#123)` already inside subjects must be preserved verbatim.',
-    'Ignore release bookkeeping commits and pure-CI changes (e.g., "Prepare next development iteration", project version bumps, GitHub Actions version/SHA bumps in `.github/workflows/`, internal CI tooling updates) — these MUST NOT appear anywhere in the release notes.',
-    '',
-    commitsText,
-    '',
-    'Below are the JIRA tickets referenced by those commits, with their type, title, and description.',
-    'Use them to write richer, user-facing entries when the commit subject alone is too terse,',
-    'and to decide whether an item is a bug fix, a feature, or something else.',
-    '',
-    jiraText,
-    '',
-    'Below are the commands and options still in Alpha. They are hidden from users, so changes to them — including everything under an Alpha command — MUST NOT appear anywhere in the release notes:',
-    '',
-    alphaText,
-    '',
-    'Below are the public CLI surface changes, computed by comparing the commands and options users could see in the previous release with this one (Alpha and Private Beta excluded). This list is authoritative:',
-    '',
-    surfaceText,
-    '',
-    'Now produce the release notes as Markdown, following these rules:',
-    `- Start with a single H1 heading: \`# SonarQube CLI v${short}\`.`,
-    '- Optionally include a one-paragraph summary right after the heading when there is a clear theme.',
-    '- **User-facing-only sections**: `## Features`, `## Bug Fixes`, `## Security`, `## Performance`, and any other themed `## ...` section MUST contain only items that an end user can observe, use, or benefit from immediately upon installing this release. A hidden or Alpha command, work-in-progress functionality behind an internal flag, a refactor, a dependency bump, a CI/tooling change, or any foundational scaffolding MUST NOT appear in the release notes.',
-    '- **Litmus test for "user-facing"**: before including an item, answer: "If a user runs the same `sonar` commands they ran on the previous release, will they notice anything different — different output, a new flag/command/option available, a previously-failing flow that now succeeds, a noticeably faster operation, a different installed file/path, or any other directly observable change?" If the honest answer is no, the item is internal and MUST be omitted. Restructuring code without changing externally observable behavior — even if it "enables future work", "harmonizes" an area, or "makes things easier to add/maintain" — is not user-facing.',
-    '- **Anti-patterns (omit these)**: any item whose value statement is one of "introduce/refactor X framework", "declarative framework for X", "use X framework for Y", "harmonize/consolidate/unify X", "make X easier to add/maintain/extend", "foundation/groundwork/scaffolding for X", "abstraction/interface/architecture for X", "internal restructuring of X". These describe DEVELOPER ergonomics, not USER value. Omit them even when the commit message or ticket summary sounds polished. Pay extra attention to integration/integrate, scanner, hook, and registry refactors — those often masquerade as features.',
-    '- **Hidden commands rule**: if a commit/ticket adds or modifies a CLI command that is not yet exposed to users (e.g., marked hidden, behind a flag, or otherwise opt-in only), omit it. This includes every command and option in the Alpha list above.',
-    '- **Suggested section names** (these are recommendations, not a fixed list — feel free to add, rename, or split sections when it improves readability): `## Features` for new user-facing functionality and enhancements, `## Bug Fixes` for user-facing fixes, `## Security`, `## Performance`, `## Installation`, `## Documentation`, etc. when they materially apply. Omit any section that would be empty.',
-    '- **CLI surface changes**: when the surface list above is available, `## Removed` lists exactly its removed entries, grouped by command, and no other removal is mentioned anywhere. An entry the list marks as added is new to users even if commits describe earlier changes to it (it was in Alpha or Private Beta before): describe it as new and leave out that history. When the commits show that a removed and an added entry are a rename, describe them as one rename. List deprecations in a `## Deprecated` section with their replacement. Promotions (e.g. Beta → stable) may be mentioned in the relevant feature bullet.',
-    '- **Product changes only**: omit foundational work, refactors, tests, dependency bumps, CI/build tooling, and anything else without a user-observable effect in this release. Never add a `## Miscellaneous` section or any other catch-all for internal work.',
-    '- **Group by feature scope**: write one bullet per command or feature area, never one per commit or ticket. Merge every change to the same command (e.g., all `sonar init` changes) into a single bullet that names the command in bold and summarizes what changed. Split a command across bullets only when its changes belong in different sections (e.g., a feature and a bug fix).',
-    '- **No generic claims**: every bullet and the summary paragraph must name the concrete command, flag, behavior, or platform they affect. Never write statements that could fit any release, such as "UI improvements", "various bug fixes", "performance improvements", "stability improvements", "dependency updates", or "internal refactors". If a change cannot be described concretely, omit it.',
-    '- Keep entries short and user-facing.',
-    '- Do not include internal ticket prefixes (e.g. `CLI-123`), implementation details, or commit SHAs in the output.',
-    '- Output Markdown only — no preamble, no closing remarks, no code fences around the document.',
-  ].join('\n');
+    `Write GitHub release notes starting with # SonarQube CLI v${short}.`,
+    `<commits>\n${commitsText}\n</commits>`,
+    `<pull_requests>\n${evidence.pullRequests}\n</pull_requests>`,
+    `<unresolved_evidence>\n${evidence.warnings.join('\n')}\n</unresolved_evidence>`,
+    `<release_owner_context>\n${process.env.RELEASE_OWNER_NOTES || ''}\n</release_owner_context>`,
+    `<jira_background>\n${jiraText}\n</jira_background>`,
+    `<alpha_commands>\n${alphaText}\n</alpha_commands>`,
+    `<cli_surface_changes>\n${surfaceText}\n</cli_surface_changes>`,
+  ].join('\n\n');
 }
 
 async function callAnthropic(apiKey: string, model: string, prompt: string): Promise<string> {
@@ -663,6 +603,7 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
     body: JSON.stringify({
       model,
       max_tokens: MAX_TOKENS,
+      system: EDITORIAL_BRIEF,
       messages: [{ role: 'user', content: prompt }],
     }),
   });
@@ -692,7 +633,7 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
   if (parsed.stop_reason === 'max_tokens') {
     throw new Error(
       `Anthropic response was truncated (stop_reason=max_tokens, MAX_TOKENS=${MAX_TOKENS}). ` +
-        'Increase MAX_TOKENS or reduce JIRA_DESCRIPTION_MAX_CHARS.',
+        'Review the output budget before regenerating.',
     );
   }
 
@@ -732,8 +673,22 @@ async function main(): Promise<void> {
   const commits = listCommits(previousTag, upper);
   console.error(`Collected ${commits.length} commit(s).`);
 
-  const jiraTickets = await fetchJiraTickets(commits);
+  const repo = process.env.GITHUB_REPOSITORY || 'SonarSource/sonarqube-cli';
+  const [jiraTickets, evidence] = await Promise.all([
+    fetchJiraTickets(commits),
+    fetchPullRequestsForCommits(commits, repo),
+  ]);
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
+  const publishedUrl = buildChangelogUrl(repo, previousTag, releasedVersion);
+  const summary = process.env.RELEASE_NOTES_REVIEW_FILE;
+  if (summary) {
+    const reviewRef = upper === 'HEAD' ? tryGit('rev-parse', 'HEAD') : upper;
+    const link = buildChangelogUrl(repo, previousTag, reviewRef);
+    writeFileSync(
+      summary,
+      [`[Full changelog](${link})`, ...evidence.warnings.map((w) => `- ${w}`)].join('\n') + '\n',
+    );
+  }
 
   const alphaSurface = listAlphaSurface();
   console.error(`Found ${alphaSurface.length} Alpha command(s)/option(s) to exclude.`);
@@ -743,13 +698,20 @@ async function main(): Promise<void> {
     console.error(`Found ${surfaceChanges.length} public CLI surface change(s).`);
   }
 
-  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, alphaSurface, surfaceChanges);
+  const prompt = buildPrompt(
+    releasedVersion,
+    commits,
+    jiraTickets,
+    evidence,
+    alphaSurface,
+    surfaceChanges,
+  );
 
   if (args.dryRun) {
     if (args.out) {
       console.error('Note: --out is ignored in --dry-run mode (prompt is written to stdout).');
     }
-    process.stdout.write(`${prompt}\n`);
+    process.stdout.write(`${EDITORIAL_BRIEF}\n\n${prompt}\n`);
     return;
   }
 
@@ -762,7 +724,8 @@ async function main(): Promise<void> {
   const effectiveModel = model.length > 0 ? model : DEFAULT_MODEL;
 
   console.error(`Calling Anthropic (${effectiveModel})…`);
-  const markdown = await callAnthropic(apiKey, effectiveModel, prompt);
+  const body = await callAnthropic(apiKey, effectiveModel, prompt);
+  const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
 
   process.stdout.write(`${markdown}\n`);
   if (args.out) {

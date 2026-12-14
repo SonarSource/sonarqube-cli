@@ -110,7 +110,7 @@ function formatClidocDeprecation(subject: string, deprecation: ClidocDeprecation
   return `${subject} ${deprecationDetails(deprecation.sinceVersion, deprecation.replacement)}`;
 }
 
-// .github/scripts/generate-release-notes.ts validates and diffs commands.json between releases; keep it in sync.
+// build-scripts/release-notes/generate-release-notes.ts validates and diffs commands.json between releases; keep it in sync.
 interface ClidocCommand {
   id: string;
   name: string;
