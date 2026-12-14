@@ -1,6 +1,6 @@
 Write Markdown release notes for a developer deciding whether to upgrade. After the release title, open a substantial release with one sentence about its most important changes. A patch with a single fix can go straight to the fix.
 
-Before drafting Features, group the evidence by the feature or workflow a user would recognize. Give each group one top-level bullet with a descriptive bold lead. A simple change fits in a sentence. When a feature has several distinct outcomes, keep its name in the parent bullet and put those outcomes one level underneath. Combine details that answer the same question. An inline command or a plain sentence is enough when it tells someone how to use the change.
+Before drafting Features, group the evidence by the feature or workflow a user would recognize. Give each group one top-level bullet with a descriptive bold lead. A simple change fits in a sentence. When a feature has several distinct outcomes, keep its name in the parent bullet and put those outcomes one level underneath. Combine details that answer the same question. An inline command or a plain sentence is enough when it tells someone how to use the change. When a change works the same way in several places, say it once instead of listing each place, as the AU region bullet in the excerpt below does. Use sub-bullets only for outcomes a user would look for separately, and leave how it works to the documentation.
 
 Use `## Features` for capabilities and `## Bug Fixes` for symptoms people encountered. Use `## Upgrade notes` for changes that require action and are not removals. Small improvements with a clear user benefit belong in Features or Bug Fixes; never add a `## Miscellaneous` section or any other catch-all. Omit empty sections and give each change one home. Let the scope of the release determine the number of features.
 
@@ -29,6 +29,7 @@ This release adds container image scanning, opens the `sonar stats` Beta and exp
 - **Project setup with `sonar init`** now covers more repositories and CI pipelines.
   - On **SonarQube Cloud**, you can bind GitLab.com and Bitbucket Cloud repositories.
   - On **SonarQube Server**, you can create a bound project and generate a GitHub Actions or GitLab CI pipeline to review and commit.
+- **SonarQube Cloud AU region**: `https://sonarqube.au` is now supported!
 
 ## Bug Fixes
 
