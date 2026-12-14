@@ -51,6 +51,7 @@
     "flatted": "3.6.1",
     "follow-redirects": "1.16.3",
     "glob": "14.0.7",
+    "hono": "4.13.23",
     "node-forge": "1.4.4",
     "picomatch": "4.0.7",
   },
@@ -493,7 +494,7 @@
 
     "hasown": ["hasown@2.0.4", "https://repox.jfrog.io/artifactory/api/npm/npm/hasown/-/hasown-2.0.4.tgz", { "dependencies": { "function-bind": "^1.1.2" } }, "sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A=="],
 
-    "hono": ["hono@4.13.21", "https://repox.jfrog.io/artifactory/api/npm/npm/hono/-/hono-4.13.21.tgz", {}, "sha512-h9UsguqfVk4kjUwLvQpHOmOaJpW10jz9lp8bvKUUa04wJG/fabKFBqXZ06D6LFaeKQZtUZRVeg0gfkTTEsX7Mw=="],
+    "hono": ["hono@4.13.23", "https://repox.jfrog.io/artifactory/api/npm/npm/hono/-/hono-4.13.23.tgz", {}, "sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg=="],
 
     "hookified": ["hookified@1.15.1", "https://repox.jfrog.io/artifactory/api/npm/npm/hookified/-/hookified-1.15.1.tgz", {}, "sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg=="],
 
