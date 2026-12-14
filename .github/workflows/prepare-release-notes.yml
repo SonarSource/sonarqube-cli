@@ -87,6 +87,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JIRA_USER: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_USER }}
           JIRA_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_TOKEN }}
+          # bunfig.toml reads it when the script installs each compared release.
+          ARTIFACTORY_PRIVATE_READER_PASSWORD: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
         run: bun .github/scripts/generate-release-notes.ts --out release-notes.md
 
       - name: Fallback notes on generation failure
@@ -150,3 +152,9 @@ jobs:
         with:
           name: release-notes
           path: release-notes.md
+
+      - name: Fail when notes generation failed
+        if: ${{ steps.generate.outcome == 'failure' }}
+        run: |
+          echo "::error::Release notes generation failed; see the 'Generate release notes' step log."
+          exit 1

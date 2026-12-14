@@ -35,7 +35,8 @@
  *   2. Collects commit subjects between the previous tag and the released one
  *      (or HEAD when the release tag has not been pushed yet).
  *   3. Send two GitHub releases as style examples (hardcoded).
- *   4. Lists Alpha commands and options from the command tree so their changes are excluded.
+ *   4. Lists Alpha commands and options from the command tree so their changes are excluded,
+ *      and diffs the public commands and options between the previous tag and this release.
  *   5. Extracts JIRA keys from commit subjects and fetches their title/description
  *      from the Atlassian REST API when JIRA_USER / JIRA_TOKEN are set.
  *   6. Sends a prompt to the Anthropic Messages API and writes the Markdown result.
@@ -43,8 +44,10 @@
  * It speaks HTTPS directly and reuses only the CLI command tree from `src/`.
  */
 
-import { execSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { execFileSync, execSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { createCommandTree } from '@/commands/command-tree.ts';
 import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
@@ -103,6 +106,32 @@ interface JiraTicket {
   issueType: string;
   parent?: JiraParent;
 }
+
+interface SurfaceEntry {
+  stage: string;
+  replacement?: string | null;
+  // Owning command for an option entry; undefined for commands.
+  command?: string;
+}
+
+type PublicSurface = Map<string, SurfaceEntry>;
+
+interface DocsCommand {
+  fullName: string;
+  stage: string;
+  deprecation?: { replacement: string | null };
+  options: {
+    flags: string;
+    long: string;
+    stage?: string;
+    deprecation?: { replacement: string | null };
+  }[];
+}
+
+const PUBLIC_STAGES = new Set(['stable', 'beta', 'deprecated']);
+
+/** `docs/data/commands.json` no longer matches what the surface diff expects; never falls back silently. */
+class DocsFormatError extends Error {}
 
 interface AnthropicMessagesResponse {
   content?: { type: string; text?: string }[];
@@ -205,7 +234,7 @@ function resolveUpperBound(tag: string): string {
 
 function resolvePreviousTag(upper: string): string | undefined {
   const prev = tryRunCmd(
-    `git describe --tags --abbrev=0 --match '${RELEASE_TAG_GLOB}' "${upper}^"`,
+    `git describe --tags --abbrev=0 --match "${RELEASE_TAG_GLOB}" "${upper}^"`,
   );
   return prev || undefined;
 }
@@ -404,6 +433,135 @@ function listAlphaSurface(): string[] {
   return entries;
 }
 
+/** Public commands and options at `ref`, read from the docs generator of that ref. */
+function loadPublicSurface(ref: string): PublicSurface | undefined {
+  const dir = mkdtempSync(join(tmpdir(), 'release-notes-surface-'));
+  try {
+    const archive = join(dir, 'source.tar');
+    execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: 'ignore' });
+    execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('bun', ['ci'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('bun', ['run', 'build-scripts/docs/generate-docs.ts'], {
+      cwd: dir,
+      stdio: 'ignore',
+    });
+    const raw: unknown = JSON.parse(readFileSync(join(dir, 'docs/data/commands.json'), 'utf-8'));
+    return toPublicSurface(parseDocsCommands(raw, ref));
+  } catch (err) {
+    if (err instanceof DocsFormatError) throw err;
+    console.error(`Could not read the public CLI surface at ${ref}: ${describeError(err)}`);
+    return undefined;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function parseDocsCommands(raw: unknown, ref: string): DocsCommand[] {
+  const fail = (detail: string): never => {
+    throw new DocsFormatError(
+      `Unexpected docs/data/commands.json format at ${ref}: ${detail}. Update the surface diff in .github/scripts/generate-release-notes.ts to match build-scripts/docs/generate-docs.ts.`,
+    );
+  };
+  const commands = isRecord(raw) ? raw.commands : undefined;
+  if (!Array.isArray(commands)) return fail('missing "commands" array');
+  for (const [index, command] of commands.entries()) {
+    const where = `commands[${index}]`;
+    if (!isRecord(command)) return fail(`${where} is not an object`);
+    if (typeof command.fullName !== 'string') fail(`${where}.fullName is not a string`);
+    checkStage(command.stage, `${where}.stage`, fail);
+    checkDeprecation(command.deprecation, `${where}.deprecation`, fail);
+    if (!Array.isArray(command.options)) return fail(`${where}.options is not an array`);
+    for (const [optionIndex, option] of command.options.entries()) {
+      const optionWhere = `${where}.options[${optionIndex}]`;
+      if (!isRecord(option)) return fail(`${optionWhere} is not an object`);
+      if (typeof option.flags !== 'string' || typeof option.long !== 'string') {
+        fail(`${optionWhere}.flags/long are not strings`);
+      }
+      if (option.stage !== undefined) checkStage(option.stage, `${optionWhere}.stage`, fail);
+      checkDeprecation(option.deprecation, `${optionWhere}.deprecation`, fail);
+    }
+  }
+  return commands as DocsCommand[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function checkStage(stage: unknown, where: string, fail: (detail: string) => never): void {
+  if (typeof stage !== 'string' || !PUBLIC_STAGES.has(stage)) {
+    fail(`${where} is ${JSON.stringify(stage)}, expected one of ${[...PUBLIC_STAGES].join(', ')}`);
+  }
+}
+
+function checkDeprecation(
+  deprecation: unknown,
+  where: string,
+  fail: (detail: string) => never,
+): void {
+  if (deprecation === undefined) return;
+  const replacement = isRecord(deprecation) ? deprecation.replacement : undefined;
+  if (replacement !== null && typeof replacement !== 'string') {
+    fail(`${where}.replacement is neither a string nor null`);
+  }
+}
+
+function toPublicSurface(commands: DocsCommand[]): PublicSurface {
+  const surface: PublicSurface = new Map();
+  for (const command of commands) {
+    if (command.fullName === 'sonar') continue;
+    surface.set(command.fullName, {
+      stage: command.stage,
+      replacement: command.deprecation?.replacement,
+    });
+    for (const option of command.options) {
+      surface.set(`${command.fullName} ${option.long || option.flags}`, {
+        stage: option.stage ?? 'stable',
+        replacement: option.deprecation?.replacement,
+        command: command.fullName,
+      });
+    }
+  }
+  return surface;
+}
+
+/** One line per user-visible change; options of an added or removed command are folded into it. */
+function diffPublicSurface(previous: PublicSurface, next: PublicSurface): string[] {
+  const changes: string[] = [];
+  for (const [key, entry] of previous) {
+    if (!next.has(key) && (entry.command === undefined || next.has(entry.command))) {
+      changes.push(`- Removed: \`${key}\``);
+    }
+  }
+  for (const [key, entry] of next) {
+    const before = previous.get(key);
+    if (before === undefined) {
+      if (entry.command === undefined || previous.has(entry.command)) {
+        changes.push(`- Added: \`${key}\``);
+      }
+    } else if (before.stage !== entry.stage) {
+      changes.push(describeStageChange(key, before, entry));
+    }
+  }
+  return changes;
+}
+
+function describeStageChange(key: string, before: SurfaceEntry, after: SurfaceEntry): string {
+  if (after.stage !== 'deprecated') {
+    return `- Stage changed: \`${key}\` ${before.stage} → ${after.stage}`;
+  }
+  return after.replacement
+    ? `- Deprecated: \`${key}\` (replacement: \`${after.replacement}\`)`
+    : `- Deprecated: \`${key}\` (no replacement)`;
+}
+
+function computeSurfaceChanges(previousTag: string, upper: string): string[] | undefined {
+  console.error(`Comparing public CLI surface ${previousTag} → ${upper}…`);
+  const previous = loadPublicSurface(previousTag);
+  const next = previous && loadPublicSurface(upper);
+  return previous && next ? diffPublicSurface(previous, next) : undefined;
+}
+
 function renderParentLine(parent: JiraParent | undefined): string {
   if (!parent) {
     return '';
@@ -418,6 +576,7 @@ function buildPrompt(
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
   alphaSurface: string[],
+  surfaceChanges: string[] | undefined,
 ): string {
   const short = shortVersion(releasedVersion);
   const commitsText =
@@ -440,6 +599,12 @@ function buildPrompt(
     alphaSurface.length === 0
       ? '(None.)'
       : alphaSurface.map((entry) => `- \`${entry}\``).join('\n');
+
+  let surfaceText =
+    '(Not available for this release. Infer removals and deprecations from the commits and tickets.)';
+  if (surfaceChanges !== undefined) {
+    surfaceText = surfaceChanges.length === 0 ? '(No changes.)' : surfaceChanges.join('\n');
+  }
 
   return [
     'You are writing the GitHub release notes for the SonarQube CLI (`sonar`).',
@@ -465,6 +630,10 @@ function buildPrompt(
     '',
     alphaText,
     '',
+    'Below are the public CLI surface changes, computed by comparing the commands and options users could see in the previous release with this one (Alpha and Private Beta excluded). This list is authoritative:',
+    '',
+    surfaceText,
+    '',
     'Now produce the release notes as Markdown, following these rules:',
     `- Start with a single H1 heading: \`# SonarQube CLI v${short}\`.`,
     '- Optionally include a one-paragraph summary right after the heading when there is a clear theme.',
@@ -473,6 +642,7 @@ function buildPrompt(
     '- **Anti-patterns (omit these)**: any item whose value statement is one of "introduce/refactor X framework", "declarative framework for X", "use X framework for Y", "harmonize/consolidate/unify X", "make X easier to add/maintain/extend", "foundation/groundwork/scaffolding for X", "abstraction/interface/architecture for X", "internal restructuring of X". These describe DEVELOPER ergonomics, not USER value. Omit them even when the commit message or ticket summary sounds polished. Pay extra attention to integration/integrate, scanner, hook, and registry refactors — those often masquerade as features.',
     '- **Hidden commands rule**: if a commit/ticket adds or modifies a CLI command that is not yet exposed to users (e.g., marked hidden, behind a flag, or otherwise opt-in only), omit it. This includes every command and option in the Alpha list above.',
     '- **Suggested section names** (these are recommendations, not a fixed list — feel free to add, rename, or split sections when it improves readability): `## Features` for new user-facing functionality and enhancements, `## Bug Fixes` for user-facing fixes, `## Security`, `## Performance`, `## Installation`, `## Documentation`, etc. when they materially apply. Omit any section that would be empty.',
+    '- **CLI surface changes**: when the surface list above is available, `## Removed` lists exactly its removed entries, grouped by command, and no other removal is mentioned anywhere. An entry the list marks as added is new to users even if commits describe earlier changes to it (it was in Alpha or Private Beta before): describe it as new and leave out that history. When the commits show that a removed and an added entry are a rename, describe them as one rename. List deprecations in a `## Deprecated` section with their replacement. Promotions (e.g. Beta → stable) may be mentioned in the relevant feature bullet.',
     '- **Product changes only**: omit foundational work, refactors, tests, dependency bumps, CI/build tooling, and anything else without a user-observable effect in this release. Never add a `## Miscellaneous` section or any other catch-all for internal work.',
     '- **Group by feature scope**: write one bullet per command or feature area, never one per commit or ticket. Merge every change to the same command (e.g., all `sonar init` changes) into a single bullet that names the command in bold and summarizes what changed. Split a command across bullets only when its changes belong in different sections (e.g., a feature and a bug fix).',
     '- **No generic claims**: every bullet and the summary paragraph must name the concrete command, flag, behavior, or platform they affect. Never write statements that could fit any release, such as "UI improvements", "various bug fixes", "performance improvements", "stability improvements", "dependency updates", or "internal refactors". If a change cannot be described concretely, omit it.',
@@ -568,7 +738,12 @@ async function main(): Promise<void> {
   const alphaSurface = listAlphaSurface();
   console.error(`Found ${alphaSurface.length} Alpha command(s)/option(s) to exclude.`);
 
-  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, alphaSurface);
+  const surfaceChanges = previousTag ? computeSurfaceChanges(previousTag, upper) : undefined;
+  if (surfaceChanges !== undefined) {
+    console.error(`Found ${surfaceChanges.length} public CLI surface change(s).`);
+  }
+
+  const prompt = buildPrompt(releasedVersion, commits, jiraTickets, alphaSurface, surfaceChanges);
 
   if (args.dryRun) {
     if (args.out) {
