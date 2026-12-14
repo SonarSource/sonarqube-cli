@@ -36,13 +36,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-import { createCommandTree } from '@/commands/command-tree.ts';
-import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
-import { TerminalConsole } from '@/core/ui/terminal-console.ts';
+import { fileURLToPath } from 'node:url';
 
 import { type CommitEntry, fetchPullRequestsForCommits } from './pr-evidence.ts';
 
@@ -118,6 +115,14 @@ interface DocsCommand {
     stage?: string;
     deprecation?: { replacement: string | null };
   }[];
+}
+
+const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
+
+/** A release extracted from git: its public surface and its Alpha commands, each when readable. */
+interface ReleaseSnapshot {
+  surface?: PublicSurface;
+  alpha?: string[];
 }
 
 const PUBLIC_STAGES = new Set(['stable', 'beta', 'deprecated']);
@@ -386,36 +391,38 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
   return results.filter((t): t is JiraTicket => t !== null);
 }
 
-function listAlphaSurface(): string[] {
-  const tree = createCommandTree({ isAlphaEnabled: true, console: new TerminalConsole() });
-  const entries: string[] = [];
-  const visit = (command: SonarCommand, path: string): void => {
-    for (const option of command.options) {
-      if (option instanceof SonarOption && option.lifecycle.stage === 'alpha') {
-        entries.push(`${path} ${option.long ?? option.flags}`);
-      }
-    }
-    for (const child of command.commands as SonarCommand[]) {
-      const childPath = `${path} ${child.name()}`;
-      if (child.lifecycle.stage === 'alpha') {
-        entries.push(childPath);
-      } else {
-        visit(child, childPath);
-      }
-    }
-  };
-  visit(tree, 'sonar');
+function runListAlpha(cwd: string, script: string): string[] {
+  const output = execFileSync('bun', ['run', script], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const entries: unknown = JSON.parse(output);
+  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string')) {
+    throw new Error('list-alpha.ts did not print a JSON array of strings');
+  }
   return entries;
 }
 
-/** Public commands and options at `ref`, read from the docs generator of that ref. */
-function loadPublicSurface(ref: string): PublicSurface | undefined {
+/** Extracts `ref` and reads its public surface (via its own docs generator) and its Alpha commands. */
+function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
   const dir = mkdtempSync(join(tmpdir(), 'release-notes-surface-'));
   try {
     const archive = join(dir, 'source.tar');
     execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: 'ignore' });
     execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: 'ignore' });
     execFileSync('bun', ['ci'], { cwd: dir, stdio: 'ignore' });
+    return { surface: readPublicSurface(dir, ref), alpha: readAlpha(dir, ref) };
+  } catch (err) {
+    console.error(`Could not extract ${ref}: ${describeError(err)}`);
+    return {};
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function readPublicSurface(dir: string, ref: string): PublicSurface | undefined {
+  try {
     execFileSync('bun', ['run', 'build-scripts/docs/generate-docs.ts'], {
       cwd: dir,
       stdio: 'ignore',
@@ -426,8 +433,17 @@ function loadPublicSurface(ref: string): PublicSurface | undefined {
     if (err instanceof DocsFormatError) throw err;
     console.error(`Could not read the public CLI surface at ${ref}: ${describeError(err)}`);
     return undefined;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function readAlpha(dir: string, ref: string): string[] | undefined {
+  try {
+    const script = 'release-notes-list-alpha.ts';
+    copyFileSync(LIST_ALPHA_SCRIPT, join(dir, script));
+    return runListAlpha(dir, script);
+  } catch (err) {
+    console.error(`Could not list Alpha commands at ${ref}: ${describeError(err)}`);
+    return undefined;
   }
 }
 
@@ -528,13 +544,6 @@ function describeStageChange(key: string, before: SurfaceEntry, after: SurfaceEn
   return after.replacement
     ? `- Deprecated: \`${key}\` (replacement: \`${after.replacement}\`)`
     : `- Deprecated: \`${key}\` (no replacement)`;
-}
-
-function computeSurfaceChanges(previousTag: string, upper: string): string[] | undefined {
-  console.error(`Comparing public CLI surface ${previousTag} → ${upper}…`);
-  const previous = loadPublicSurface(previousTag);
-  const next = previous && loadPublicSurface(upper);
-  return previous && next ? diffPublicSurface(previous, next) : undefined;
 }
 
 function renderParentLine(parent: JiraParent | undefined): string {
@@ -690,10 +699,21 @@ async function main(): Promise<void> {
     );
   }
 
-  const alphaSurface = listAlphaSurface();
+  console.error(`Reading the CLI surface of ${upper}…`);
+  const release = loadReleaseSnapshot(upper);
+  let alphaSurface = release.alpha;
+  if (alphaSurface === undefined) {
+    console.error('Falling back to the Alpha commands of the current checkout.');
+    alphaSurface = runListAlpha(process.cwd(), LIST_ALPHA_SCRIPT);
+  }
   console.error(`Found ${alphaSurface.length} Alpha command(s)/option(s) to exclude.`);
 
-  const surfaceChanges = previousTag ? computeSurfaceChanges(previousTag, upper) : undefined;
+  let surfaceChanges: string[] | undefined;
+  if (previousTag && release.surface) {
+    console.error(`Comparing public CLI surface ${previousTag} → ${upper}…`);
+    const previous = loadReleaseSnapshot(previousTag).surface;
+    surfaceChanges = previous && diffPublicSurface(previous, release.surface);
+  }
   if (surfaceChanges !== undefined) {
     console.error(`Found ${surfaceChanges.length} public CLI surface change(s).`);
   }
