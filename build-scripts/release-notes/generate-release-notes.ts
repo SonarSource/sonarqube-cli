@@ -117,6 +117,12 @@ interface DocsCommand {
   }[];
 }
 
+const EDITOR_BRIEF = readFileSync(
+  new URL('./release-notes-editor.md', import.meta.url),
+  'utf8',
+).trim();
+// The editor may shorten everything else; these sections are copied back from the draft.
+const PRESERVED_SECTIONS = ['## Upgrade notes', '## Removed', '## Deprecated'];
 const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
 
 /** A release extracted from git: its public surface and its Alpha commands, each when readable. */
@@ -154,6 +160,7 @@ function printUsageAndExit(code: number): never {
       '  GH_TOKEN            Passed to `gh api graphql`; usually set by GitHub Actions.',
       '  RELEASE_OWNER_NOTES Public release context the commits do not show (optional).',
       '  RELEASE_NOTES_REVIEW_FILE  Write the changelog link and unresolved notes here (optional).',
+      '  RELEASE_NOTES_DRAFT_FILE   Write the draft before editing here (optional).',
       '  JIRA_USER           JIRA account email for fetching ticket context (optional).',
       '  JIRA_TOKEN          JIRA API token paired with JIRA_USER (optional).',
       '  JIRA_BASE_URL       Override the JIRA base URL (default: ' + JIRA_DEFAULT_BASE_URL + ').',
@@ -601,7 +608,12 @@ function buildPrompt(
   ].join('\n\n');
 }
 
-async function callAnthropic(apiKey: string, model: string, prompt: string): Promise<string> {
+async function callAnthropic(
+  apiKey: string,
+  model: string,
+  system: string,
+  prompt: string,
+): Promise<string> {
   const response = await fetch(ANTHROPIC_API_URL, {
     method: 'POST',
     headers: {
@@ -612,7 +624,7 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
     body: JSON.stringify({
       model,
       max_tokens: MAX_TOKENS,
-      system: EDITORIAL_BRIEF,
+      system,
       messages: [{ role: 'user', content: prompt }],
     }),
   });
@@ -660,6 +672,55 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
   }
 
   return markdown;
+}
+
+/** Splits Markdown into its preamble (key '') and its `## ` sections, keyed by heading line. */
+function splitSections(markdown: string): Map<string, string> {
+  const sections = new Map<string, string>();
+  let heading = '';
+  let lines: string[] = [];
+  for (const line of markdown.split('\n')) {
+    if (line.startsWith('## ')) {
+      sections.set(heading, lines.join('\n').trim());
+      heading = line.trim();
+      lines = [];
+    } else {
+      lines.push(line);
+    }
+  }
+  sections.set(heading, lines.join('\n').trim());
+  return sections;
+}
+
+function restorePreservedSections(edited: string, draft: string): string {
+  const draftSections = splitSections(draft);
+  const editedSections = splitSections(edited);
+  for (const heading of PRESERVED_SECTIONS) {
+    const original = draftSections.get(heading);
+    if (original === undefined) {
+      editedSections.delete(heading);
+    } else {
+      editedSections.set(heading, original);
+    }
+  }
+  return [...editedSections]
+    .map(([heading, text]) => (heading ? `${heading}\n\n${text}` : text))
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** Shortens the draft in a second call; keeps the draft when the editor call fails. */
+async function editDraft(apiKey: string, model: string, draft: string): Promise<string> {
+  try {
+    console.error('Editing the draft…');
+    const edited = await callAnthropic(apiKey, model, EDITOR_BRIEF, draft);
+    return restorePreservedSections(edited, draft);
+  } catch (err) {
+    console.error(
+      `::warning::Editing the release notes failed; keeping the draft: ${describeError(err)}`,
+    );
+    return draft;
+  }
 }
 
 async function main(): Promise<void> {
@@ -744,7 +805,10 @@ async function main(): Promise<void> {
   const effectiveModel = model.length > 0 ? model : DEFAULT_MODEL;
 
   console.error(`Calling Anthropic (${effectiveModel})…`);
-  const body = await callAnthropic(apiKey, effectiveModel, prompt);
+  const draft = await callAnthropic(apiKey, effectiveModel, EDITORIAL_BRIEF, prompt);
+  const draftFile = process.env.RELEASE_NOTES_DRAFT_FILE;
+  if (draftFile) writeFileSync(draftFile, `${draft}\n`, 'utf-8');
+  const body = await editDraft(apiKey, effectiveModel, draft);
   const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
 
   process.stdout.write(`${markdown}\n`);

@@ -78,6 +78,7 @@ jobs:
           RELEASED_VERSION: ${{ inputs.tag || steps.version.outputs.release-version }}
           RELEASE_OWNER_NOTES: ${{ inputs.release-owner-notes }}
           RELEASE_NOTES_REVIEW_FILE: ${{ runner.temp }}/release-notes-review.md
+          RELEASE_NOTES_DRAFT_FILE: ${{ runner.temp }}/release-notes-draft.md
           CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JIRA_USER: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_USER }}
@@ -106,6 +107,14 @@ jobs:
             echo "---"
             echo ""
             cat release-notes.md
+            if [[ -f "$RUNNER_TEMP/release-notes-draft.md" ]]; then
+              echo ""
+              echo "<details><summary>Draft before editing</summary>"
+              echo ""
+              cat "$RUNNER_TEMP/release-notes-draft.md"
+              echo ""
+              echo "</details>"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open or update the draft GitHub release
