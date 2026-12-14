@@ -22,6 +22,7 @@ import { describe, expect, it } from 'bun:test';
 import type { Command } from 'commander';
 
 import { createCommandTree } from '@/commands/command-tree.ts';
+import type { SonarCommand } from '@/core/commands/sonar-command.ts';
 
 import { FakeConsole } from '../../_common/fake-console.ts';
 
@@ -45,6 +46,13 @@ describe('createCommandTree', () => {
     for (const part of ['secrets scanning hooks', 'Vortex analysis', 'MCP Server']) {
       expect(description).toContain(part);
     }
+  });
+
+  it('registers stats as a public Beta command in the CLI root help section', () => {
+    const stats = resolveCommand(['stats']) as SonarCommand;
+    // No flag key: a Private Beta key would hide it from the public docs and default runtime.
+    expect(stats.lifecycle).toEqual({ stage: 'beta' });
+    expect(stats.rootHelpMetadata.category).toBe('cli');
   });
 
   it('still accepts the deprecated --project on post-tool-use hooks', () => {

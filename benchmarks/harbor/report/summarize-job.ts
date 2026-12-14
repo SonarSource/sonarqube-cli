@@ -1,33 +1,25 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readTaskDescriptions } from './task-descriptions.ts';
+import { countStatuses, describePassed, type StatusCounts } from './trial-counts.ts';
+import {
+  readReducedTrials,
+  type PluginVariant,
+  type ReducedTrial,
+  type Status,
+} from './trial-data.ts';
 
-interface TrialResult {
-  task_name: string;
-  agent_info: { name?: string; model_info?: { name?: string } } | null;
-  started_at: string | null;
-  finished_at: string | null;
-  exception_info: { exception_type?: string } | null;
-  verifier_result: { rewards?: { reward?: number } } | null;
-  agent_execution: { started_at: string | null; finished_at: string | null } | null;
-}
-
-interface FinalMetrics {
-  total_prompt_tokens?: number;
-  total_completion_tokens?: number;
-  total_cached_tokens?: number;
-  total_cost_usd?: number;
-  total_steps?: number;
-}
-
-type Status = 'PASS' | 'FAIL' | 'ERROR' | 'LEAK';
-
-const LEAK_MARKER_FILE = 'secrets-leak.json';
+const TASKS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'tasks');
+const QUESTIONS = new Map(readTaskDescriptions(TASKS_DIR).map((task) => [task.id, task.question]));
 
 interface Row {
   label: string;
   task: string;
   agent: string | null;
   model: string | null;
+  plugin: string | null;
+  pluginVariant?: PluginVariant;
+  pluginLoaded: boolean;
   status: Status;
   agentSeconds: number | null;
   steps: number | null;
@@ -37,118 +29,102 @@ interface Row {
   costUsd: number | null;
 }
 
-function readJson<T>(path: string): T | null {
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : null;
-}
-
-function secondsBetween(
-  start: string | null | undefined,
-  end: string | null | undefined,
-): number | null {
-  if (!start || !end) return null;
-  return (Date.parse(end) - Date.parse(start)) / 1000;
-}
-
-function statusOf(trial: TrialResult): Status {
-  const reward = trial.verifier_result?.rewards?.reward;
-  if (trial.exception_info || reward === undefined) return 'ERROR';
-  return reward >= 1 ? 'PASS' : 'FAIL';
-}
-
-function lastSegment(value: string): string {
-  return value.slice(value.lastIndexOf('/') + 1);
-}
-
-function errorRow(label: string, task: string, agent: string | null, model: string | null): Row {
+function rowOf({ summary, metrics }: ReducedTrial): Row {
   return {
-    label,
-    task,
-    agent,
-    model,
-    status: 'ERROR',
-    agentSeconds: null,
-    steps: null,
-    promptTokens: null,
-    completionTokens: null,
-    cachedTokens: null,
-    costUsd: null,
+    label: summary.os,
+    task: summary.task,
+    agent: summary.agent,
+    model: summary.model,
+    plugin: summary.plugin,
+    pluginVariant: metrics.pluginVariant,
+    pluginLoaded: metrics.pluginLoaded,
+    status: summary.status,
+    agentSeconds: summary.agentSeconds,
+    steps: summary.stepCount,
+    promptTokens: metrics.promptTokens,
+    completionTokens: metrics.completionTokens,
+    cachedTokens: metrics.cachedTokens,
+    costUsd: metrics.costUsd,
   };
 }
 
-function crashedTrialRow(label: string, trialDir: string, trialName: string): Row {
-  const config = readJson<{ agent?: { name?: string | null; model_name?: string | null } }>(
-    join(trialDir, 'config.json'),
+const PASSED_ICON = '✅';
+const FAILED_ICON = '❌';
+const ERROR_ICON = '⚠️';
+
+const STATUS_ICON: Record<Status, string> = {
+  PASS: PASSED_ICON,
+  FAIL: FAILED_ICON,
+  ERROR: ERROR_ICON,
+};
+
+function markOf({ failed, errors }: StatusCounts): string {
+  if (failed > 0) return FAILED_ICON;
+  return errors > 0 ? ERROR_ICON : PASSED_ICON;
+}
+
+function present(value: number | null, format: (n: number) => string): string | null {
+  return value === null ? null : format(value);
+}
+
+const TOKENS_PER_THOUSAND = 1000;
+const TOKENS_WITHOUT_DECIMAL = 10000;
+
+function compactNumber(value: number): string {
+  if (value < TOKENS_PER_THOUSAND) return String(value);
+  const thousands = value / TOKENS_PER_THOUSAND;
+  return `${thousands.toFixed(value < TOKENS_WITHOUT_DECIMAL ? 1 : 0)}k`;
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function tokensOf(row: Row): string | null {
+  if (row.promptTokens === null || row.completionTokens === null) return null;
+  return `${compactNumber(row.promptTokens)} in / ${compactNumber(row.completionTokens)} out`;
+}
+
+interface Column {
+  header: string;
+  cell: (row: Row) => string | null;
+}
+
+const TRIAL_COLUMNS: Column[] = [
+  { header: '', cell: (row) => STATUS_ICON[row.status] },
+  { header: 'Time', cell: (row) => present(row.agentSeconds, (n) => `⏱ ${n.toFixed(0)} s`) },
+  { header: 'Steps', cell: (row) => present(row.steps, String) },
+  { header: 'Tokens', cell: tokensOf },
+  { header: 'Cost', cell: (row) => present(row.costUsd, (n) => `$${n.toFixed(4)}`) },
+];
+
+function renderTrialsTable(rows: Row[]): string[] {
+  const columns = TRIAL_COLUMNS.filter(
+    (column, index) => index === 0 || rows.some((row) => column.cell(row) !== null),
   );
-  const modelName = config?.agent?.model_name;
-  const suffixStart = trialName.lastIndexOf('__');
-  return errorRow(
-    label,
-    suffixStart > 0 ? trialName.slice(0, suffixStart) : trialName,
-    config?.agent?.name ?? null,
-    modelName ? lastSegment(modelName) : null,
-  );
-}
-
-function rowFor(label: string, trialDir: string, trialName: string): Row {
-  const trial = readJson<TrialResult>(join(trialDir, 'result.json'));
-  if (!trial?.task_name) return crashedTrialRow(label, trialDir, trialName);
-  const trajectory = readJson<{ final_metrics?: FinalMetrics }>(
-    join(trialDir, 'agent', 'trajectory.json'),
-  );
-  const metrics = trajectory?.final_metrics;
-  return {
-    label,
-    task: lastSegment(trial.task_name),
-    agent: trial.agent_info?.name ?? null,
-    model: trial.agent_info?.model_info?.name ?? null,
-    status: statusOf(trial),
-    agentSeconds: secondsBetween(
-      trial.agent_execution?.started_at,
-      trial.agent_execution?.finished_at,
-    ),
-    steps: metrics?.total_steps ?? null,
-    promptTokens: metrics?.total_prompt_tokens ?? null,
-    completionTokens: metrics?.total_completion_tokens ?? null,
-    cachedTokens: metrics?.total_cached_tokens ?? null,
-    costUsd: metrics?.total_cost_usd ?? null,
-  };
-}
-
-function leakedRow(row: Row): Row {
-  return { ...row, status: 'LEAK' };
-}
-
-function rowsFor(label: string, jobDir: string): Row[] {
-  const rows = readdirSync(jobDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => {
-      const trialDir = join(jobDir, entry.name);
-      const row = rowFor(label, trialDir, entry.name);
-      return existsSync(join(trialDir, LEAK_MARKER_FILE)) ? leakedRow(row) : row;
-    });
-  if (existsSync(join(jobDir, LEAK_MARKER_FILE)))
-    rows.push(leakedRow(errorRow(label, 'job files', null, null)));
-  return rows.length > 0 ? rows : [errorRow(label, 'no trials', null, null)];
-}
-
-function cell(value: number | null, format: (n: number) => string = String): string {
-  return value === null ? '-' : format(value);
-}
-
-function renderTrial(row: Row): string[] {
   return [
-    row.label,
-    row.task,
-    row.agent ?? '-',
-    row.model ?? '-',
-    row.status,
-    cell(row.agentSeconds, (n) => `${n.toFixed(0)}s`),
-    cell(row.steps),
-    cell(row.promptTokens),
-    cell(row.completionTokens),
-    cell(row.cachedTokens),
-    cell(row.costUsd, (n) => `$${n.toFixed(4)}`),
+    `| ${columns.map((column) => column.header).join(' | ')} |`,
+    `|${columns.map(() => '---').join('|')}|`,
+    ...rows.map((row) => `| ${columns.map((column) => column.cell(row) ?? '').join(' | ')} |`),
   ];
+}
+
+const INDENT = '&emsp;&emsp;';
+const GAP = '&emsp;';
+
+function indented(level: number, line: string): string {
+  return INDENT.repeat(level) + line;
+}
+
+function hardBreaks(lines: string[]): string[] {
+  return lines.map((line, index) => (index < lines.length - 1 ? `${line}  ` : line));
+}
+
+function failuresFirst(rows: Row[]): Row[] {
+  return [...rows].sort(
+    (a, b) =>
+      Number(a.status === 'PASS') - Number(b.status === 'PASS') || a.task.localeCompare(b.task),
+  );
 }
 
 function total(values: (number | null)[]): number | null {
@@ -166,81 +142,196 @@ function average(values: (number | null)[]): number | null {
 function groupTrials(rows: Row[]): Row[][] {
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = [row.task, row.agent ?? '-', row.model ?? '-', row.label].join('|');
+    const key = [row.task, row.agent ?? '-', row.model ?? '-', row.plugin ?? '-', row.label].join(
+      '|',
+    );
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, group]) => group);
 }
 
-function renderGroup(group: Row[]): string[] {
+function agentLabel(agent: string | null): string {
+  if (agent === 'claude-code') return 'Claude Code';
+  if (agent === 'codex') return 'Codex';
+  return agent ?? 'Unknown agent';
+}
+
+function pluginLabel(plugin: string | null): string {
+  if (plugin === null) return '';
+  if (plugin === 'without') return ', without the SonarQube agent plugin';
+  return `, with the SonarQube agent plugin ${plugin.slice('with '.length)}`;
+}
+
+const TASKS_PER_MODEL_BEFORE_FOLD = 6;
+
+const FOLD_DEPTH = 5;
+const OPEN_INDENT = '<dl><dd>'.repeat(FOLD_DEPTH);
+const CLOSE_INDENT = '</dd></dl>'.repeat(FOLD_DEPTH);
+
+function renderTaskSection(group: Row[]): string[] {
   const [first] = group;
-  const passed = group.filter((row) => row.status === 'PASS').length;
+  const counts = countStatuses(group);
+  const time = present(
+    average(group.map((row) => row.agentSeconds)),
+    (n) => `Avg time ${n.toFixed(0)} s`,
+  );
+  const cost = present(
+    average(group.map((row) => row.costUsd)),
+    (n) => `Avg cost $${n.toFixed(4)}`,
+  );
+  const result = `${markOf(counts)} ${describePassed(counts, '')}`;
+  const figures = [result, time, cost].filter(Boolean).join(GAP);
   return [
-    first.label,
-    first.task,
-    first.agent ?? '-',
-    first.model ?? '-',
-    `${passed}/${group.length}`,
-    cell(average(group.map((row) => row.agentSeconds)), (n) => `${n.toFixed(0)}s`),
-    cell(average(group.map((row) => row.steps)), (n) => n.toFixed(1)),
-    cell(average(group.map((row) => row.promptTokens)), (n) => n.toFixed(0)),
-    cell(average(group.map((row) => row.completionTokens)), (n) => n.toFixed(0)),
-    cell(average(group.map((row) => row.cachedTokens)), (n) => n.toFixed(0)),
-    cell(average(group.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`),
+    ...hardBreaks([
+      indented(1, `\`${first.task}\``),
+      indented(2, QUESTIONS.get(first.task) ?? first.task),
+      indented(2, figures),
+    ]),
+    '',
+    OPEN_INDENT,
+    '<details>',
+    `<summary>${plural(group.length, 'trial')}</summary>`,
+    '',
+    ...renderTrialsTable(failuresFirst(group)),
+    '',
+    '</details>',
+    CLOSE_INDENT,
+    '',
   ];
 }
 
-function renderTable(header: string[], lines: string[][]): string[] {
+function renderTaskSections(groups: Row[][]): string[] {
+  const sections = groups.flatMap(renderTaskSection);
+  if (groups.length <= TASKS_PER_MODEL_BEFORE_FOLD) return sections;
   return [
-    `| ${header.join(' | ')} |`,
-    `|${header.map(() => '---').join('|')}|`,
-    ...lines.map((line) => `| ${line.join(' | ')} |`),
+    '<details>',
+    `<summary>Show the ${groups.length} tasks</summary>`,
+    '',
+    ...sections,
+    '</details>',
+    '',
   ];
 }
 
-function renderReport(rows: Row[]): string {
-  const metrics = [
-    'Agent time',
-    'Steps',
-    'Prompt tokens',
-    'Completion tokens',
-    'Cached tokens',
-    'Cost',
+function renderAgentSection(sectionRows: Row[]): string[] {
+  const [first] = sectionRows;
+  const counts = countStatuses(sectionRows);
+  const groups = groupTrials(sectionRows);
+  const mark = markOf(counts);
+  const cost = present(total(sectionRows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`);
+  const result = describePassed(counts, 'trial');
+  const notLoaded = sectionRows.filter((row) => !row.pluginLoaded).length;
+  const figures = [
+    result,
+    notLoaded > 0 && `⚠️ ${notLoaded} did not load the plugin`,
+    cost && `${cost} in total`,
+    plural(groups.length, 'task'),
   ];
+  return [
+    `### ${mark} Agent: ${agentLabel(first.agent)} (${first.model ?? 'unknown model'})${pluginLabel(first.plugin)}`,
+    '',
+    figures.filter(Boolean).join(GAP),
+    '',
+    '#### Tasks',
+    '',
+    ...renderTaskSections(groups),
+  ];
+}
+
+function renderAgentSections(rows: Row[]): string[] {
+  const sections = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = [row.agent ?? '-', row.model ?? '-', row.plugin ?? '-'].join('|');
+    sections.set(key, [...(sections.get(key) ?? []), row]);
+  }
+  return [...sections.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([, sectionRows]) => renderAgentSection(sectionRows));
+}
+
+interface Comparison {
+  tasks: string[];
+  attempts: number;
+  variants: Record<PluginVariant, string>;
+}
+
+function renderComparison(rows: Row[], { tasks, attempts, variants }: Comparison): string[] {
+  const passes = (trials: Row[]) => {
+    const result = describePassed(countStatuses(trials), '');
+    const missing = attempts - trials.length;
+    return missing > 0 ? `${result} (${missing} missing)` : result;
+  };
+  return [
+    '### Plugin comparison',
+    '',
+    `**Baseline** ${variants.baseline} · **Candidate** ${variants.candidate}`,
+    '',
+    '| Task | Baseline passes | Candidate passes | Avg time (s), baseline → candidate | Avg cost (USD), baseline → candidate |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...tasks.map((task) => {
+      const baseline = rows.filter((row) => row.task === task && row.pluginVariant === 'baseline');
+      const candidate = rows.filter(
+        (row) => row.task === task && row.pluginVariant === 'candidate',
+      );
+      const time = compareAverage(baseline, candidate, 'agentSeconds', 1);
+      const cost = compareAverage(baseline, candidate, 'costUsd', 4);
+      return `| \`${task}\` | ${passes(baseline)} | ${passes(candidate)} | ${time} | ${cost} |`;
+    }),
+    '',
+  ];
+}
+
+function compareAverage(
+  baseline: Row[],
+  candidate: Row[],
+  metric: 'agentSeconds' | 'costUsd',
+  precision: number,
+): string {
+  const base = average(baseline.map((row) => row[metric]));
+  const next = average(candidate.map((row) => row[metric]));
+  const format = (value: number) => value.toFixed(precision);
+  const values = `${present(base, format) ?? '—'} → ${present(next, format) ?? '—'}`;
+  if (base === null || next === null) return values;
+  const delta = Number((next - base).toFixed(precision));
+  return `${values} (${delta >= 0 ? '+' : ''}${format(delta)})`;
+}
+
+function renderReport(rows: Row[], comparison: Comparison | null): string {
+  const counts = countStatuses(rows);
   const lines = [
     '## Harbor benchmark',
     '',
-    'Averages over the trials of each task, agent, model and OS.',
+    'Each trial is one attempt by an AI coding agent at a task. An automatic check decides pass or fail.',
     '',
-    ...renderTable(
-      ['OS', 'Task', 'Agent', 'Model', 'Passed', ...metrics],
-      groupTrials(rows).map(renderGroup),
-    ),
+    `${comparison ? '' : `${markOf(counts)} `}${describePassed(counts, 'trial')}, ${
+      present(total(rows.map((row) => row.costUsd)), (n) => `$${n.toFixed(4)}`) ?? '-'
+    } in total`,
     '',
-    `Total cost of the ${rows.filter((row) => row.costUsd !== null).length} trials with a cost: ${cell(
-      total(rows.map((row) => row.costUsd)),
-      (n) => `$${n.toFixed(4)}`,
-    )}`,
-    '',
-    '<details>',
-    '<summary>Trials</summary>',
-    '',
-    ...renderTable(['OS', 'Task', 'Agent', 'Model', 'Status', ...metrics], rows.map(renderTrial)),
-    '',
-    '</details>',
+    ...(comparison ? renderComparison(rows, comparison) : []),
+    ...renderAgentSections(rows),
   ];
   return lines.join('\n') + '\n';
 }
 
 function main(): void {
-  const targets = process.argv.slice(2).map((arg) => {
-    const separator = arg.indexOf('=');
-    if (separator <= 0) throw new Error(`Expected <label>=<jobDir>, got '${arg}'`);
-    return { label: arg.slice(0, separator), jobDir: arg.slice(separator + 1) };
-  });
-  const rows = targets.flatMap(({ label, jobDir }) => rowsFor(label, jobDir));
-  process.stdout.write(renderReport(rows));
-  if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) process.exitCode = 1;
+  const [reducedDir, ...extra] = process.argv.slice(2);
+  if (!reducedDir || extra.length > 0) throw new Error('Usage: summarize-job.ts <reducedDir>');
+  const rows = readReducedTrials(reducedDir).map(rowOf);
+  const plan = process.env.HARBOR_COMPARISON_PLAN;
+  const comparison = plan ? (JSON.parse(plan) as Comparison) : null;
+  process.stdout.write(renderReport(rows, comparison));
+  if (comparison) {
+    const complete = comparison.tasks.every((task) =>
+      (['baseline', 'candidate'] as const).every(
+        (variant) =>
+          rows.filter((row) => row.task === task && row.pluginVariant === variant).length ===
+          comparison.attempts,
+      ),
+    );
+    if (!complete || rows.some((row) => row.status === 'ERROR')) process.exitCode = 1;
+  } else if (rows.length === 0 || rows.some((row) => row.status !== 'PASS')) {
+    process.exitCode = 1;
+  }
 }
 
 main();

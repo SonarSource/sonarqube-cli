@@ -1,22 +1,77 @@
 # Harbor benchmark
 
-Measures how coding agents use the `sonar` CLI, with [Harbor](https://docs.harborframework.com). Each directory in `tasks/` is a Harbor task: the agent works in a Docker container, a verifier writes the reward.
+Measures how well a coding agent uses the `sonar` CLI. It uses [Harbor](https://docs.harborframework.com).
 
-Run locally (Docker required, Harbor installed with `uv tool install harbor`):
+Each folder in `tasks/` is one task:
+
+- `instruction.md`: the prompt the agent gets.
+- `description.md`: what the task tests, shown on the results site.
+- `environment/`: the starting machine and repository.
+- `tests/test.sh`: the verifier. It checks the result and writes a reward (`1` = pass).
+
+Every `sonar` call the agent makes is logged to `/logs/sonar-calls.log`, so verifiers can check which commands ran.
+
+## Run in CI
+
+Run the **Harbor Benchmark** workflow manually to benchmark the CLI without the agent plugin. Choose:
+
+- the tasks to run;
+- the attempts per task (5 to 20);
+- `cli_ref` (optional): a branch, tag or commit to test instead of the stable CLI. It must have a passing `Build` run, so open a draft PR for a branch first;
+- `reference`: makes this run the baseline that later runs are compared with. It requires the stable CLI and all tasks.
+
+The agent is Claude Code with Sonnet 5.5 on Linux (`AGENT` in `ci/plan-matrix.py`; Codex support exists but is turned off). Each attempt runs on a fresh runner. Results go to the run summary and to the [Harbor site on SIP](https://internal.sip.sonarsource.io/apps/harbor-benchmark/). Publishing needs the `SIP_PLATFORM_TOKEN` secret, which expires every year.
+
+## Compare agent plugins in CI
+
+Run **Harbor Plugin Benchmark** to compare two [SonarQube agent plugin](https://github.com/SonarSource/sonarqube-agent-plugins) variants.
+
+- `baseline` accepts `none` (the default), `release`, or a branch or tag.
+- `candidate` accepts `release` (the default) or a branch in the plugin repository.
+- Select all tasks or one task, with 5 to 20 attempts per task and variant.
+
+The workflow resolves plugin refs to commits and uses one stable CLI binary for both variants. The Actions summary shows pass counts, average time, and average cost side by side for each task. Comparison results stay in Actions.
+
+Run comparisons with plugin revisions you trust. Plugin hooks execute as the benchmark agent and can read the trial's short-lived, read-only SonarQube token, which is scoped to the task's staging projects.
+
+## Run locally
+
+Requires Docker and Harbor (`uv tool install harbor`).
 
 ```bash
+export HB_SONAR_TOKEN="$SONARQUBE_CLI_TOKEN" HB_SONAR_ORG=sonarsource
 harbor run --path benchmarks/harbor/tasks --agent claude-code --model anthropic/claude-sonnet-5-5 --jobs-dir /tmp/harbor-jobs --job-name local --ve EXPECTED_INTEGRATION=claude-code --ve PROMPT_HOOK=claude-prompt-submit --ve FILE_HOOK=claude-pre-tool-use
-bun benchmarks/harbor/report/summarize-job.ts linux=/tmp/harbor-jobs/local
+bun benchmarks/harbor/report/reduce-job.ts /tmp/harbor-jobs /tmp/harbor-reduced
+bun benchmarks/harbor/report/summarize-job.ts /tmp/harbor-reduced
 ```
 
-Local Docker runs read the Sonar credentials from `HB_SONAR_TOKEN` and `HB_SONAR_ORG` (export them from `SONARQUBE_CLI_TOKEN` and `SONARQUBE_CLI_ORG`). The task Dockerfiles write the `sonarsource` organization in the fixture repository, so a local Docker run needs `HB_SONAR_ORG=sonarsource`. `HB_SONAR_SERVER` and `HB_SONAR_API_URL` default to production SonarQube Cloud; the CI workflow sets them to staging, and reads the Sonar token, organization and server URL from the Vault path `development/kv/data/devex-harbor-sqc`. The `--ve` flags give the verifier the integration and hook names to expect (other agents use their own names). `[verifier.env]` in a task's `task.toml` gives the verifier the Sonar token, organization and server URLs it needs to compute the expected answer.
+Local runs target production SonarQube Cloud and do not install the agent plugin. The `onboard-existing-project` and `onboard-monorepo` tasks only work against staging: set `HB_SONAR_SERVER` and `HB_SONAR_API_URL` to staging and use a token that can read their projects.
 
-In CI, run the `Harbor Benchmark` workflow manually (`workflow_dispatch` only). The agents and their models come from `strategy.matrix.agent`, and a manual run starts one job per OS, task, agent, model and attempt, with one trial each. `claude-code` uses Anthropic models through Portkey: `run-isolated.sh` builds `ANTHROPIC_BASE_URL` and the `x-portkey-*` headers from the key in the Vault path `development/kv/data/devex-harbor-claude`. `codex` uses OpenAI models through Portkey: the key in the Vault path `development/kv/data/devex-harbor-codex` is a Portkey key, not an OpenAI key, and `ci/codex-portkey.toml` points Codex at Portkey. The Sonar token, organization and URL come from the Vault path `development/kv/data/devex-harbor-sqc`. The report shows the agent and the model of each trial. To add an agent, give it a case in `scripts/run-isolated.sh` (install, expected integration, hooks) and in `ci/enable-hooks.sh`. The runner is fresh for every task, so nothing a task installs can leak into another. Running several trials per job would make them share the runner, so `~/.sonar`, `~/.claude` and `~/.codex` would have to be reset between trials first. Each job uploads its Harbor jobs directory, and the report job merges them per OS into the run summary.
+## Add a task
 
-Codex does not run on macOS (`strategy.matrix.exclude`). Harbor 0.25.0 gives `chown` the numeric id of the agent user, and macOS rejects the id of `nobody` (4294967294).
+1. Copy an existing task folder.
+2. Add a checkbox in `.github/workflows/harbor-benchmark.yml` and a task option in `.github/workflows/harbor-plugin-benchmark.yml`. The regular plan fails if the checkbox is missing.
+3. Write `description.md` in this exact shape. The site build fails otherwise:
 
-In CI both Linux and macOS run without containers: the runner is the sandbox. The Linux runners have no Docker daemon, and macOS has no containers, so the workflow runs `scripts/run-isolated.sh`, which uses `environments/host_environment.py` (`--env host_environment:HostEnvironment`). The agent runs as the `nobody` user, which has no `sudo`, so it cannot read the runner user's processes, the OIDC token request variables or the Vault role. The script creates `/app`, `/logs`, `/tests`, `/solution` and `/installed-agent` with `sudo mkdir` on Linux and `/etc/synthetic.d` symlinks on macOS (Harbor puts the home of Codex in `/installed-agent`), installs Harbor, `sonar` and the agent under the agent's own home, and refuses to start if the agent user can run `sudo`. The environment wipes those directories at the start of every trial and refuses to start unless `GITHUB_ACTIONS` or `HARBOR_HOST_ENVIRONMENT_ALLOW` is set. The task's `environment/Dockerfile` is only used for local runs with the default Docker environment: on the host, `environment/setup-host.sh` does its job (it runs at the start of every trial, after the wipe, which is why it cannot be a workflow step). It rebuilds the fixture repository in `/app` with `ci/init-app-repo.sh`, which takes the organization from `HB_SONAR_ORG` (the Dockerfiles write `sonarsource` instead). The secrets tasks also run `ci/enable-hooks.sh`, which installs the hooks with `sonar integrate` and copies them where Harbor makes the agent read them (`/app/.claude/settings.json` for Claude Code, `/installed-agent/codex-home` for Codex), because Harbor starts both with their own config directory. The `HB_` prefix only hides the variable names from the agent: tasks map the ones they need in `[environment.env]` (`HB_SONAR_TOKEN` becomes `SONARQUBE_CLI_TOKEN`), and `PORTKEY_API_KEY` has no prefix. The agent can read all of them, so the protection is the scope and expiry of the credentials. Every `sonar` call is written to `/logs/sonar-calls.log` by `ci/sonar-wrapper.sh`, which `run-isolated.sh` installs as `~/.local/bin/sonar`, ahead of the real binary in the agent's `PATH` (each task's `environment/sonar-wrapper.sh` is a copy of it for Docker). Windows is not covered: Harbor 0.25.0 does not support `claude-code` in Windows containers.
+   ```
+   # <the question the task answers>
 
-The report takes pass/fail from the verifier reward (`1` = pass) and tokens, cost and steps from the ATIF `agent/trajectory.json` of each trial. The exit code is non-zero when any task is not `PASS`.
+   ## What it tests
+   ## Starting point
+   ## What counts as success
+   ## Checks
+   - `<key written by tests/test.sh>`: <one sentence>
+   ```
 
-Nothing is published before it is scanned. After `run-isolated.sh`, each benchmark job runs `ci/scan-secrets.py` over the collected `harbor-jobs` directory, as the runner user and outside the agent's sandbox, and the report job runs it over the report text before it reaches the run summary. The script scans a copy of the files in which every name gets a `.txt` suffix (the scanner skips `.md` and `.html` by default) and the values listed in `ci/known-secrets.txt` are replaced by a filler of the same length. It runs the `sonar-secrets` binary that `sonar analyze secrets` installs, with `--max-file-size=0` and `--disable-test-file-detection`, because by default the scanner silently skips files over 1 MB and files that look like tests. `ci/known-secrets.txt` holds one public fake value per line, the ones the `secrets-context--*` tasks plant on purpose: add a line there when a task plants a new one. Any other finding is a leak. The script replaces the reported ranges, and the literal values of `SONARQUBE_CLI_TOKEN` and `PORTKEY_API_KEY` with `[REDACTED]`, scans again, and removes every file that still has a finding. A leak always fails the job, and `secrets-leak.json` next to the trial makes the report show `LEAK` instead of `PASS`. The log shows only file, line and rule key. The CLI is installed in a separate step without secrets. The benchmark-job scan step has the Sonar token from the Vault path `development/kv/data/devex-harbor-sqc` (as `SONARQUBE_CLI_TOKEN`) and the Portkey key of the matrix agent (the Claude key from the Vault path `development/kv/data/devex-harbor-claude` for every agent but `codex`, the key from the Vault path `development/kv/data/devex-harbor-codex` for `codex`, as `PORTKEY_API_KEY`, the same expression as in the run step) in its own `env:`. Every agent key must reach this step, because the agent can read its key and the detector does not know Portkey keys, so only the exact value is redacted: when you add an agent with its own key, add it to the `PORTKEY_API_KEY` expression of both steps (or to `CREDENTIAL_ENV_VARS` in `ci/scan-secrets.py` when it uses a different variable). The report-job scan step has only the token, read from the same `devex-harbor-sqc` path, because the report job reads artifacts that were already scanned and redacted and builds the text from `result.json` fields and numbers, so only the report text is scanned there and no agent key is needed. Both set `DO_NOT_TRACK=1`.
+4. If the task needs an existing SonarQube project, create it in the staging organization `techsq-cli-e2e` by importing a repository of the GitHub account `techsq-cli-e2e`. The key is `techsq-cli-e2e_<repository>`, and keys are unique on the whole staging instance. Then add its key to the `HB_SONAR_PROJECT` map in `.github/workflows/harbor-run.yml`, so the run token can read it.
+5. If the prompt contains a secret, add its format to `report/redact.ts` first. Otherwise it reaches the SIP upload and the secret check of its quality gate blocks publication.
+
+## Security
+
+The repository is public, so run artifacts are public too.
+
+- The agent runs as the unprivileged `nobody` user, without `sudo`.
+- The agent never sees the model API key. A local proxy (`scripts/portkey-proxy.py`) adds it.
+- Each run gets its own SonarQube token: read-only, limited to the task's projects, and revoked after the run.
+- Only redacted summaries leave the runner, kept for one day. `report/redact.ts` hides known token formats. When a new secret format appears in agent output, add it there.
+- Never print a trajectory in logs or step summaries.

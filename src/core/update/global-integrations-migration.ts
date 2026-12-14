@@ -64,7 +64,7 @@ interface AgentMigration {
 
 /**
  * Migrates every agent integrated into a repository to global scope: removes the project-scoped
- * artifacts, reruns the real `sonar integrate <agent>` handler with `--global`, then drops the
+ * artifacts, reruns the real `sonar integrate <agent>` handler globally, then drops the
  * project records.
  *
  * Teardown runs first because a few features resolve the same path at both scopes (Antigravity's

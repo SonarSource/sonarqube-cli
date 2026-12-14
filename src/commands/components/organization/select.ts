@@ -18,9 +18,15 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import {
+  createFreeOrganization,
+  offerFirstOrganization,
+  OrganizationCreationUnavailableError,
+  type OrganizationSetupProgress,
+} from '@/commands/auth/organization.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { toOrganizationSummary } from '@/core/domain/organization.ts';
-import { discoverOrganization } from '@/core/project-discovery/project-info.ts';
+import { discoverOrganizationFromConfig } from '@/core/project-discovery/project-info.ts';
 import type { HttpClientError } from '@/core/server/errors.ts';
 import {
   type Organization,
@@ -65,13 +71,6 @@ export async function assertOrganizationMember(
 }
 
 /**
- * Supplies an organization key for an account that belongs to none, for example by creating one.
- * It receives the client bound to the token this login is using, since nothing else is saved yet.
- * It may throw to abort the login.
- */
-export type OnNoMemberships = (client: OrganizationsClient) => Promise<string>;
-
-/**
  * Validate organization or get from list
  */
 export async function validateOrSelectOrganization(
@@ -79,7 +78,7 @@ export async function validateOrSelectOrganization(
   org: string | undefined,
   console: Console,
   activeOrgKey: string | undefined,
-  onNoMemberships?: OnNoMemberships,
+  progress?: OrganizationSetupProgress,
 ): Promise<string> {
   if (org) {
     await assertOrganizationMember(client, org);
@@ -88,11 +87,13 @@ export async function validateOrSelectOrganization(
   }
 
   // Try to find organization in project configs first (skip the org listing)
-  const configOrg = await discoverOrganization(console);
-  if (configOrg) {
+  const discovered = await discoverOrganizationFromConfig(console);
+  if (discovered) {
+    const configOrg = discovered.value;
+    const source = discovered.configFile ? `from ${discovered.configFile}` : 'from project config';
     const membership = await client.checkMembership(configOrg);
     if (membership.status === 'member') {
-      console.print(`Using organization from config: ${configOrg}`);
+      console.print(`Using organization ${source}: ${configOrg}`);
       return configOrg;
     }
     // A stale key in a checked-in file cannot be corrected from here, so fall through to the
@@ -101,10 +102,13 @@ export async function validateOrSelectOrganization(
     if (membership.status === 'check_failed') {
       throw organizationMembershipError(configOrg, membership);
     }
-    console.warn(`You are not a member of organization '${configOrg}' from project config.`);
+    console.warn(`You are not a member of organization '${configOrg}' ${source}.`);
   }
 
-  return await getUserSelectedOrganization(client, console, activeOrgKey, onNoMemberships);
+  return await getUserSelectedOrganization(client, console, activeOrgKey, {
+    allowCreation: true,
+    progress,
+  });
 }
 
 function organizationRequiredError(): CommandFailedError {
@@ -121,6 +125,7 @@ function organizationRequiredError(): CommandFailedError {
  * terminal — or a test that runs out of queued answers — into a hang instead of an error.
  */
 const MAX_ORGANIZATION_ATTEMPTS = 5;
+const ORGANIZATION_SELECTION_CANCELLED = 'Organization selection cancelled';
 
 /**
  * Prompt for an organization key until the token has membership.
@@ -136,10 +141,10 @@ async function promptForOrganizationKey(
   let lastError = organizationRequiredError();
 
   for (let attempt = 0; attempt < MAX_ORGANIZATION_ATTEMPTS; attempt++) {
-    const manualOrg = await console.textPrompt('Enter organization key');
-    if (manualOrg === null) {
-      throw new CommandFailedError('Organization selection cancelled');
-    }
+    const manualOrg = await console
+      .textPromptResult('Enter organization key')
+      .onCancellation(ORGANIZATION_SELECTION_CANCELLED)
+      .orThrow();
     const org = manualOrg.trim();
     if (!org) {
       lastError = organizationRequiredError();
@@ -181,17 +186,25 @@ function toSelectOption({ key, text }: OrganizationRow): SelectOption<string> {
   return { value: key, label: text };
 }
 
+const MANUAL_ENTRY = '__manual__';
+const CREATE_NEW = '__create__';
+
 export async function getUserSelectedOrganization(
   client: OrganizationsClient,
   console: Console,
   activeOrgKey: string | undefined,
-  onNoMemberships?: OnNoMemberships,
+  {
+    allowCreation = false,
+    progress,
+  }: { allowCreation?: boolean; progress?: OrganizationSetupProgress } = {},
 ): Promise<string> {
-  // Deduce organization from API: if user is member of exactly one org, use it
   const {
     organizations: memberOrgs,
     paging: { total: orgTotal },
   } = await listMemberOrganizations(client);
+  // Creation is only ever an explicit choice, so it needs someone to ask.
+  const canCreate = allowCreation && console.canPrompt();
+  // Deduce organization from API: if user is member of exactly one org, use it
   if (memberOrgs.length === 1 && orgTotal === 1) {
     const singleOrg = memberOrgs[0].key;
     console.print(`Using organization (only member): ${singleOrg}`);
@@ -199,8 +212,8 @@ export async function getUserSelectedOrganization(
   }
 
   if (memberOrgs.length === 0) {
-    if (onNoMemberships) {
-      return onNoMemberships(client);
+    if (canCreate) {
+      return offerFirstOrganization(client, console, progress);
     }
     throw new CommandFailedError('You are not a member of any organization.', {
       remediationHint: 'Join a SonarQube Cloud organization, then try again.',
@@ -213,21 +226,58 @@ export async function getUserSelectedOrganization(
       `Showing first ${memberOrgs.length} of ${orgTotal} organizations. Use manual entry to select a different organization.`,
     );
   }
-  const MANUAL_ENTRY = '__manual__';
   const summaries = memberOrgs.map((org) => toOrganizationSummary(org, activeOrgKey));
   const orgOptions = [
     ...formatOrganizationRows(summaries).map(toSelectOption),
     { value: MANUAL_ENTRY, label: 'Enter organization key manually' },
   ];
 
-  const choice = await console.selectPrompt<string>('Select an organization', orgOptions);
-  if (choice === null) {
-    throw new CommandFailedError('Organization selection cancelled');
+  if (!console.canPrompt()) {
+    throw organizationRequiredError();
   }
-
-  if (choice === MANUAL_ENTRY) {
-    return promptForOrganizationKey(client, console);
+  const choice = await selectOrganization(console, orgOptions, canCreate);
+  if (choice === CREATE_NEW && canCreate) {
+    return createOrganizationOrSelectExisting(client, console, orgOptions, progress);
   }
+  return resolveChoice(client, console, choice);
+}
 
-  return choice;
+async function createOrganizationOrSelectExisting(
+  client: OrganizationsClient,
+  console: Console,
+  orgOptions: SelectOption<string>[],
+  progress?: OrganizationSetupProgress,
+): Promise<string> {
+  try {
+    return await createFreeOrganization(client, console, progress);
+  } catch (error) {
+    if (!(error instanceof OrganizationCreationUnavailableError)) {
+      throw error;
+    }
+    progress?.record('create_org', 'failed');
+    console.warn(`${error.message} Choose one of your organizations instead.`);
+    return resolveChoice(client, console, await selectOrganization(console, orgOptions, false));
+  }
+}
+
+async function selectOrganization(
+  console: Console,
+  orgOptions: SelectOption<string>[],
+  offerCreation: boolean,
+): Promise<string> {
+  const options = offerCreation
+    ? [...orgOptions, { value: CREATE_NEW, label: 'Create a new organization' }]
+    : orgOptions;
+  return console
+    .selectPromptResult<string>('Select an organization', options)
+    .onCancellation(ORGANIZATION_SELECTION_CANCELLED)
+    .orThrow();
+}
+
+function resolveChoice(
+  client: OrganizationsClient,
+  console: Console,
+  choice: string,
+): Promise<string> | string {
+  return choice === MANUAL_ENTRY ? promptForOrganizationKey(client, console) : choice;
 }

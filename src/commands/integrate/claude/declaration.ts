@@ -35,6 +35,8 @@ import type { IntegrationStateAttribute } from '@/core/state/state.ts';
 
 import { isCagHookOrgAllowed } from '../_common/context-augmentation.ts';
 import { contextAugmentationBinaryDependency } from '../_common/context-augmentation-dependency.ts';
+import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
+import { createCompletionAnalysisHookSubfeature } from '../_common/features/completion-analysis-hook-feature.ts';
 import {
   createContextAugmentationSubfeature,
   SESSION_START_SCRIPT_REL,
@@ -44,9 +46,9 @@ import { createMcpServerFeature } from '../_common/features/mcp-server-feature.t
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
 import { createSonarSecretsHooksResources } from '../_common/features/sonar-secrets-hooks-feature.ts';
 import {
-  createSqaaInstructionsSnippet,
-  createSqaaInstructionsSubfeature,
+  createSqaaInstructionsRemover,
   SQAA_HOOK_FEATURE_ID,
+  SQAA_INSTRUCTIONS_SUBFEATURE_ID,
 } from '../_common/features/sqaa-instructions-feature.ts';
 import {
   buildUnixHookScript,
@@ -63,10 +65,7 @@ import {
   VORTEX_FEATURE_ID,
 } from '../_common/vortex.ts';
 import type { ClaudeHookSubfeature } from './hook-container-feature.ts';
-import {
-  CLAUDE_PROJECT_DIR_PLACEHOLDER,
-  createPostToolUseDispatchResources,
-} from './hook-container-feature.ts';
+import { createPostToolUseDispatchResources } from './hook-container-feature.ts';
 
 const CLAUDE_CONFIG_DIR = '.claude';
 const SETTINGS_FILE = 'settings.json';
@@ -122,7 +121,11 @@ const claudePostToolUseDispatchResources = createPostToolUseDispatchResources({
 const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
   const defaultVortex = createVortexFeature<ClaudeIntegrationOptions>(
     [
-      createSqaaInstructionsSubfeature([createSqaaInstructionsSnippet(resolveClaudeMdPath)]),
+      createCompletionAnalysisHookSubfeature<ClaudeIntegrationOptions>({
+        agent: 'claude',
+        configDir: CLAUDE_CONFIG_DIR,
+        settingsPath: resolveClaudeSettingsPath,
+      }),
       createContextAugmentationSubfeature<ClaudeIntegrationOptions>({
         agent: 'claude',
         scriptPath: (context) =>
@@ -139,8 +142,17 @@ const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
   return {
     ...defaultVortex,
     id: CLAUDE_VORTEX_FEATURE_ID,
-    replacedIds: [...(defaultVortex.replacedIds ?? []), VORTEX_FEATURE_ID, SQAA_HOOK_FEATURE_ID],
+    replacedIds: [
+      ...(defaultVortex.replacedIds ?? []),
+      VORTEX_FEATURE_ID,
+      SQAA_HOOK_FEATURE_ID,
+      SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+    ],
     resources: claudePostToolUseDispatchResources,
+    legacyCleanups: [
+      ...(defaultVortex.legacyCleanups ?? []),
+      createSqaaInstructionsRemover(resolveClaudeMdPath),
+    ],
   };
 })();
 
@@ -155,6 +167,7 @@ export const claudeIntegration: IntegrationDeclaration<ClaudeIntegrationOptions>
     createMcpServerFeature<ClaudeIntegrationOptions>({
       resolveConfigPath: resolveClaudeMcpConfigPath,
     }),
+    createAgentPluginFeature(CLAUDE_INTEGRATION_ID),
   ],
 };
 
@@ -198,7 +211,6 @@ function createSessionStartHookEntry(
     matcher,
     VORTEX_HOOK_MARKER,
     SESSION_START_SCRIPT_REL,
-    { projectDirPlaceholder: CLAUDE_PROJECT_DIR_PLACEHOLDER },
   );
 }
 
@@ -236,7 +248,6 @@ function createContextAugmentationFailureHookSubfeature(): SubfeatureDeclaration
               CONTEXT_AUGMENTATION_TOOL_MATCHER,
               'sonar-posttoolusefailure',
               POSTTOOLUSEFAILURE_SCRIPT_REL,
-              { projectDirPlaceholder: CLAUDE_PROJECT_DIR_PLACEHOLDER },
             ),
           ]),
         removePatch: (document) => removeAgentHooks(document, ['sonar-posttoolusefailure']),
@@ -273,7 +284,6 @@ function createClaudeSecretsDetectionResources(): ResourceDeclaration[] {
   return createSonarSecretsHooksResources({
     configDir: CLAUDE_CONFIG_DIR,
     hooksConfigFileName: SETTINGS_FILE,
-    projectDirPlaceholder: CLAUDE_PROJECT_DIR_PLACEHOLDER,
     scripts: [
       {
         id: 'pretool-secrets-script',

@@ -22,6 +22,7 @@ import { homedir } from 'node:os';
 
 import { afterEach, beforeEach, describe, expect, it, Mock, spyOn } from 'bun:test';
 
+import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import type { VortexDisposition } from '@/commands/integrate/_common/types.ts';
 import { integrateClaude } from '@/commands/integrate/claude';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
@@ -68,11 +69,12 @@ describe('integrateCommand', () => {
   let checkTokenStatusSpy: Mock<
     Extract<(typeof token)['checkTokenStatus'], (...args: any[]) => any>
   >;
+  let ensureAgentPluginSpy: Mock<typeof agentPlugin.ensureAgentPlugin>;
   let installIntegrationSpy: Mock<
     Extract<(typeof registry)['installIntegration'], (...args: any[]) => any>
   >;
-  let getScaEnablementSpy: Mock<
-    Extract<(typeof ScaClient.prototype)['getScaEnablement'], (...args: any[]) => any>
+  let getPackageCheckEnablementSpy: Mock<
+    Extract<(typeof ScaClient.prototype)['getPackageCheckEnablement'], (...args: any[]) => any>
   >;
 
   beforeEach(() => {
@@ -82,9 +84,10 @@ describe('integrateCommand', () => {
 
     hasVortexEntitlementSpy = spyOn(VortexEntitlementClient.prototype, 'hasVortexEntitlement');
     hasVortexEntitlementSpy.mockResolvedValue({ status: 'not_entitled' });
-    getScaEnablementSpy = spyOn(ScaClient.prototype, 'getScaEnablement').mockReturnValue(
-      okAsync('not_enabled'),
-    );
+    getPackageCheckEnablementSpy = spyOn(
+      ScaClient.prototype,
+      'getPackageCheckEnablement',
+    ).mockReturnValue(okAsync('not_enabled'));
 
     loadStateSpy = spyOn(stateRepository, 'loadState').mockReturnValue(getDefaultState('test'));
     updateStateSpy = spyOn(stateRepository, 'updateState').mockImplementation((update) =>
@@ -93,6 +96,7 @@ describe('integrateCommand', () => {
 
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
+    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -101,7 +105,8 @@ describe('integrateCommand', () => {
     hasVortexEntitlementSpy.mockRestore();
     checkTokenStatusSpy.mockRestore();
     installIntegrationSpy.mockRestore();
-    getScaEnablementSpy.mockRestore();
+    ensureAgentPluginSpy.mockRestore();
+    getPackageCheckEnablementSpy.mockRestore();
   });
 
   it('shows intro message', async () => {
@@ -118,6 +123,7 @@ describe('integrateCommand', () => {
     await integrateClaude({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('validates organization is provided when server is SonarQube Cloud', async () => {
@@ -143,6 +149,7 @@ describe('integrateCommand', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateClaude({}, SERVER_CTX)).rejects.toThrow('Token is invalid.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('aborts when server is unreachable', async () => {
@@ -151,6 +158,7 @@ describe('integrateCommand', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateClaude({}, SERVER_CTX)).rejects.toThrow('Server is unreachable.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('checks Vortex entitlement', async () => {
@@ -163,7 +171,7 @@ describe('integrateCommand', () => {
 
   it('installs Vortex through the declarative installer in a single call', async () => {
     mockVortexEntitlement(true);
-    getScaEnablementSpy.mockReturnValue(okAsync('enabled'));
+    getPackageCheckEnablementSpy.mockReturnValue(okAsync('enabled'));
 
     await integrateClaude({}, CLOUD_CTX);
 

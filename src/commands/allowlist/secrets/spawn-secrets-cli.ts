@@ -20,7 +20,7 @@
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { installSecretsBinary } from '@/core/host/install/secrets.ts';
-import { spawnProcessWithTimeout } from '@/core/process/process.ts';
+import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
 import type { Console } from '@/core/ui/console.ts';
 import {
   EXTERNAL_UPDATE_GUIDANCE,
@@ -28,6 +28,20 @@ import {
 } from '@/core/update/installation-location.ts';
 
 const ALLOWLIST_TIMEOUT_MS = 60 * 1000;
+const INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES = 30;
+
+function waitsForPrompt(subcommandArgs: string[]): boolean {
+  return (
+    subcommandArgs[0] === 'add' ||
+    (subcommandArgs[0] === 'clear' && !subcommandArgs.includes('--force'))
+  );
+}
+
+function timeoutFor(subcommandArgs: string[]): number {
+  return waitsForPrompt(subcommandArgs)
+    ? INTERACTIVE_ALLOWLIST_TIMEOUT_MINUTES * 60 * 1000
+    : ALLOWLIST_TIMEOUT_MS;
+}
 
 /**
  * Resolve/install sonar-secrets, then run one of its `allowlist` subcommands with inherited
@@ -39,6 +53,7 @@ export async function runSecretsAllowlistCommand(
   console: Console,
 ): Promise<void> {
   const binaryPath = await installSecretsBinary(console);
+  const timeoutMs = timeoutFor(subcommandArgs);
   let result;
   try {
     result = await spawnProcessWithTimeout(
@@ -49,10 +64,17 @@ export async function runSecretsAllowlistCommand(
         stdout: 'inherit',
         stderr: 'inherit',
       },
-      ALLOWLIST_TIMEOUT_MS,
-      `sonar-secrets allowlist timed out after ${ALLOWLIST_TIMEOUT_MS}ms`,
+      timeoutMs,
+      `sonar-secrets allowlist timed out after ${timeoutMs}ms`,
     );
   } catch (err) {
+    if (err instanceof ProcessTimedOutError) {
+      throw new CommandFailedError(err.message, {
+        remediationHint: waitsForPrompt(subcommandArgs)
+          ? 'Run the command again and answer the prompt before the time limit.'
+          : 'Run the command again. If it keeps timing out, the sonar-secrets binary may be hung.',
+      });
+    }
     throw new CommandFailedError(`Failed to run sonar-secrets: ${(err as Error).message}`, {
       remediationHint: isStandaloneInstallerLocation()
         ? `Check that ${binaryPath} is executable, or run 'sonar update' to reinstall it.`

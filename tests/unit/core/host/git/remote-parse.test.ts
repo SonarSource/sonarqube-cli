@@ -26,6 +26,17 @@ describe('parseGitRemote', () => {
   it.each([
     ['https://GitHub.com/org/repo.git', { host: 'github.com', path: '/org/repo' }],
     ['git@github.com:org/repo.git', { host: 'github.com', path: '/org/repo' }],
+    ['ssh://git@ssh.github.com:443/Org/Repo.git', { host: 'github.com', path: '/Org/Repo' }],
+    ['ssh://git@SsH.GitHub.Com:443/Org/Repo', { host: 'github.com', path: '/Org/Repo' }],
+    ['ssh://git@github.com/Org/Repo.git', { host: 'github.com', path: '/Org/Repo' }],
+    ['https://ssh.github.com:443/Org/Repo.git', { host: 'ssh.github.com', path: '/Org/Repo' }],
+    ['ssh://git@ssh.github.com:22/Org/Repo.git', { host: 'ssh.github.com', path: '/Org/Repo' }],
+    ['ssh://git@ssh.github.com/Org/Repo.git', { host: 'ssh.github.com', path: '/Org/Repo' }],
+    ['git@ssh.github.com:Org/Repo.git', { host: 'ssh.github.com', path: '/Org/Repo' }],
+    [
+      'ssh://git@ssh.github.com.example.org:443/Org/Repo.git',
+      { host: 'ssh.github.com.example.org', path: '/Org/Repo' },
+    ],
     ['github.com:org/repo', { host: 'github.com', path: '/org/repo' }],
     ['ssh://git@host.example:2222/org/repo.git', { host: 'host.example', path: '/org/repo' }],
   ])('parses %s', (remote, expected) => {

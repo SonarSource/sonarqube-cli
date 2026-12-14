@@ -38,19 +38,34 @@ export function renderCompletionSummary<TOptions>(
   installedFeatures: InstalledIntegrationFeature[],
   removedFeatures: FeatureDeclaration<TOptions>[],
   console: Console,
+  skippedFeatures: readonly { name: string; reason: string; instructions: string[] }[] = [],
 ): void {
-  if (installedFeatures.length === 0 && removedFeatures.length === 0) {
-    return;
+  const hasChanges = installedFeatures.length > 0 || removedFeatures.length > 0;
+  if (hasChanges) {
+    if (installedFeatures.length > 0) {
+      renderInstalledList(integration, installedFeatures, console);
+    }
+    if (removedFeatures.length > 0) {
+      renderRemovedList(removedFeatures, console);
+    }
+    if (skippedFeatures.length === 0) {
+      console.outro('Setup complete!', 'success');
+      renderPostInstallExamples(integration, installedFeatures, console);
+    }
   }
-
-  if (installedFeatures.length > 0) {
-    renderInstalledList(integration, installedFeatures, console);
+  if (skippedFeatures.length > 0) {
+    console.phase(
+      'Not installed',
+      skippedFeatures.map(({ name, reason, instructions }) =>
+        phaseItem(name, 'failed', undefined, [reason, ...instructions]),
+      ),
+    );
+    const issues = skippedFeatures.length;
+    console.warn(
+      `Setup completed with ${issues} ${issues === 1 ? 'issue' : 'issues'} · ${installedFeatures.length} of ${installedFeatures.length + issues} components installed`,
+    );
+    renderPostInstallExamples(integration, installedFeatures, console);
   }
-  if (removedFeatures.length > 0) {
-    renderRemovedList(removedFeatures, console);
-  }
-  console.outro('Setup complete!', 'success');
-  renderPostInstallExamples(integration, installedFeatures, console);
 }
 
 function renderRemovedList<TOptions>(

@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { TestHarness } from './index.ts';
@@ -26,29 +26,42 @@ import { IS_WINDOWS } from './platform';
 
 export const SECRETS_INVOCATIONS_FILE = 'secrets-invocations.jsonl';
 export const SCA_SCANNER_INVOCATIONS_FILE = 'sca-scanner-invocations.jsonl';
+export const CONTAINER_SCANNER_INVOCATIONS_FILE = 'container-scanner-invocations.jsonl';
 
 export interface StubResponse {
   stdout?: string;
+  stderr?: string;
+  delayMs?: number;
   exitCode?: number;
 }
 
 export interface RecordingStubConfig {
   invocationsFile: string;
+  captureEnv?: string[];
+  /** Agent CLI simulation, scoped to each harness home. */
+  agent?: string;
   /** Real binary run with the recorded argv and stdio. When absent, the stub answers from `responses`. */
   delegate?: string;
   /** Keyed by the first argument (the subcommand). */
   responses?: Record<string, StubResponse>;
   fallback?: StubResponse;
+  /** Per-invocation responses, then fall back to the subcommand response. */
+  sequence?: StubResponse[];
 }
 
 export interface RecordedInvocation {
   argv: string[];
+  env?: Partial<Record<string, string>>;
 }
 
 const STUB_SOURCE_DIR = join(import.meta.dir, '..', 'resources');
 const EXECUTABLE_PERMS = 0o755;
 
-export function installRecordingStub(destPath: string, config: RecordingStubConfig): void {
+export function installRecordingStub(
+  destPath: string,
+  config: RecordingStubConfig,
+  options: { linkBinary?: boolean } = {},
+): void {
   const source = join(STUB_SOURCE_DIR, IS_WINDOWS ? 'recording-stub.exe' : 'recording-stub');
   if (!existsSync(source)) {
     throw new Error(
@@ -56,7 +69,16 @@ export function installRecordingStub(destPath: string, config: RecordingStubConf
     );
   }
   mkdirSync(join(destPath, '..'), { recursive: true });
-  copyFileSync(source, destPath);
+  if (options.linkBinary) {
+    try {
+      linkSync(source, destPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+      copyFileSync(source, destPath);
+    }
+  } else {
+    copyFileSync(source, destPath);
+  }
   if (!IS_WINDOWS) {
     chmodSync(destPath, EXECUTABLE_PERMS);
   }
@@ -77,6 +99,10 @@ export function readSecretsScanArgvs(harness: TestHarness): string[][] {
 
 export function readScaScannerInvocations(harness: TestHarness): RecordedInvocation[] {
   return readInvocations(harness, SCA_SCANNER_INVOCATIONS_FILE);
+}
+
+export function readContainerScannerInvocations(harness: TestHarness): RecordedInvocation[] {
+  return readInvocations(harness, CONTAINER_SCANNER_INVOCATIONS_FILE);
 }
 
 function readInvocations(harness: TestHarness, fileName: string): RecordedInvocation[] {

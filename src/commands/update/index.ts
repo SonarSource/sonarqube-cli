@@ -36,8 +36,6 @@ import { checkForUpdate } from './update-check.ts';
 export const VALID_FORMATS = ['text', 'json'] as const;
 
 export interface UpdateVersionOptions {
-  /** Deprecated CLI flag, kept working as an alias for the `update status` subcommand. */
-  status?: boolean;
   force?: boolean;
 }
 
@@ -101,12 +99,6 @@ export async function updateVersion(
   ctx: CommandInvocationContext,
 ): Promise<void> {
   const { console } = ctx;
-  if (options.status) {
-    // Deprecated flag: delegate to the same logic as the `update status` subcommand.
-    await updateStatus({}, ctx);
-    return;
-  }
-
   // Do not run brew ourselves: an external package manager update can have side effects we cannot take responsibility for.
   if (isHomebrewInstallation()) {
     throw new CommandFailedError(

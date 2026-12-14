@@ -37,9 +37,12 @@ export function parseGitRemote(remote: string): GitRemote | null {
   }
   try {
     const url = new URL(remote);
-    return url.hostname
-      ? { host: url.hostname.toLowerCase(), path: url.pathname.replace(GIT_SUFFIX, '') }
-      : null;
+    const hostname = url.hostname.toLowerCase();
+    const host =
+      url.protocol === 'ssh:' && hostname === 'ssh.github.com' && url.port === '443'
+        ? 'github.com'
+        : hostname;
+    return host ? { host, path: url.pathname.replace(GIT_SUFFIX, '') } : null;
   } catch {
     return null;
   }

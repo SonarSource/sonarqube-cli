@@ -59,12 +59,6 @@ export const SONAR_USER_HOME = getSonarUserHome();
 export const CLI_DIR = getCliDir();
 
 // ---------------------------------------------------------------------------
-// State
-// ---------------------------------------------------------------------------
-
-export const STATE_FILE = join(CLI_DIR, 'state.json');
-
-// ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
@@ -97,7 +91,7 @@ export const SCA_SCANNER_CACHE_DIR = join(CLI_DIR, 'sca-scanner-cache');
 
 export const BIN_DIR = join(CLI_DIR, 'bin');
 
-/** Directory used for global git hooks when core.hooksPath is set via sonar integrate git --global. */
+/** Directory used for global git hooks when core.hooksPath is set via `sonar integrate git`. */
 export const GLOBAL_HOOKS_DIR = join(CLI_DIR, 'hooks');
 
 // ---------------------------------------------------------------------------
@@ -121,12 +115,12 @@ export const ANTIGRAVITY_PROJECT_SONAR_HOOKS_DIR = join(
 export const ANTIGRAVITY_PROJECT_SONAR_HOOKS_DIR_FROM_AGENTS = join('sonar', 'hooks');
 
 /**
- * Global Antigravity config root (`sonar integrate antigravity --global`).
+ * Global Antigravity config root (`sonar integrate antigravity`).
  * Hook scripts and config patches live under this tree (not a plugin bundle).
  */
 export const ANTIGRAVITY_GLOBAL_CONFIG_DIR = join(homedir(), '.gemini', 'config');
 
-/** Global Antigravity hooks config (`sonar integrate antigravity --global`). */
+/** Global Antigravity hooks config (`sonar integrate antigravity`). */
 export const ANTIGRAVITY_GLOBAL_HOOKS_JSON = join(ANTIGRAVITY_GLOBAL_CONFIG_DIR, 'hooks.json');
 
 /** Global Antigravity MCP config (Antigravity only supports a single user-level file). */
@@ -135,17 +129,17 @@ export const ANTIGRAVITY_GLOBAL_MCP_CONFIG_JSON = join(
   'mcp_config.json',
 );
 
-/** Global Sonar hook scripts directory (`sonar integrate antigravity --global`). */
+/** Global Sonar hook scripts directory (`sonar integrate antigravity`). */
 export const ANTIGRAVITY_GLOBAL_SONAR_HOOKS_DIR = join(
   ANTIGRAVITY_GLOBAL_CONFIG_DIR,
   'sonar',
   'hooks',
 );
 
-/** Global Antigravity skills directory (`sonar integrate antigravity --global` CAG skill). */
+/** Global Antigravity skills directory (`sonar integrate antigravity` CAG skill). */
 export const ANTIGRAVITY_GLOBAL_SKILLS_DIR = join(ANTIGRAVITY_GLOBAL_CONFIG_DIR, 'skills');
 
-/** Antigravity global rules file (`sonar integrate antigravity --global`). */
+/** Antigravity global rules file (`sonar integrate antigravity`). */
 export const ANTIGRAVITY_GLOBAL_GEMINI_MD = join(homedir(), '.gemini', 'GEMINI.md');
 
 /** Project Antigravity rules directory (relative to the project root). */
@@ -179,7 +173,7 @@ export const SONARSOURCE_BINARIES_URL =
   process.env.SONARQUBE_CLI_BINARIES_URL ?? 'https://binaries.sonarsource.com';
 export const SONAR_SECRETS_DIST_PREFIX = 'CommercialDistribution/sonar-secrets';
 export const SCA_SCANNER_CLI_DIST_PREFIX = 'CommercialDistribution/sca-scanner-cli';
-export const SONAR_SCANNER_DIST_PREFIX = 'Distribution/sonar-scanner-cli';
+export const SONAR_CONTAINER_SCANNER_DIST_PREFIX = 'CommercialDistribution/sonar-container-scanner';
 /**
  * Path prefix on binaries.sonarsource.com for sonar-context-augmentation. The full
  * path embeds the platform: `${SONAR_CONTEXT_AUGMENTATION_DIST_PREFIX}-${platform}/...`.
@@ -196,12 +190,17 @@ export const UPDATE_SCRIPT_BASE_URL =
 export const SONARCLOUD_URL = process.env.SONARQUBE_CLI_SONARCLOUD_URL ?? 'https://sonarcloud.io';
 export const SONARCLOUD_US_URL =
   process.env.SONARQUBE_CLI_SONARCLOUD_US_URL ?? 'https://sonarqube.us';
+export const SONARCLOUD_AU_URL =
+  process.env.SONARQUBE_CLI_SONARCLOUD_AU_URL ?? 'https://sonarqube.au';
 export const SONARCLOUD_HOSTNAME = new URL(SONARCLOUD_URL).hostname;
 export const SONARCLOUD_US_HOSTNAME = new URL(SONARCLOUD_US_URL).hostname;
+export const SONARCLOUD_AU_HOSTNAME = new URL(SONARCLOUD_AU_URL).hostname;
 export const SONARCLOUD_API_URL =
   process.env.SONARQUBE_CLI_SONARCLOUD_API_URL ?? 'https://api.sonarcloud.io';
 export const SONARCLOUD_US_API_URL =
   process.env.SONARQUBE_CLI_SONARCLOUD_US_API_URL ?? 'https://api.sonarqube.us';
+export const SONARCLOUD_AU_API_URL =
+  process.env.SONARQUBE_CLI_SONARCLOUD_AU_API_URL ?? 'https://api.sonarqube.au';
 export const SONARCLOUD_SCA_SCANNER_CDN_URL =
   process.env.SONARQUBE_CLI_SONARCLOUD_SCA_SCANNER_CDN_URL ??
   'https://scanner.sonarcloud.io/tidelift-cli';
@@ -210,13 +209,11 @@ export const SONARCLOUD_SCA_SCANNER_CDN_URL =
 // Documentation
 // ---------------------------------------------------------------------------
 
-export const DOCS_URL = 'https://docs.sonarsource.com/sonarqube-cli';
 export const CLOUD_API_DOCS_URL = 'https://docs.sonarsource.com/sonarqube-cloud/appendices/web-api';
 export const AI_REMEDIATION_DOCS_URL =
   'https://docs.sonarsource.com/sonarqube-cloud/administering-sonarcloud/ai-features/sonarqube-remediation-agent';
 export const SERVER_API_DOCS_URL =
   'https://docs.sonarsource.com/sonarqube-server/extension-guide/web-api';
-export const SUPPORT_URL = 'https://community.sonarsource.com';
 export const VORTEX_PRODUCT_URL = 'https://www.sonarsource.com/products/sonar-vortex';
 export const AGENTIC_PACK_URL = 'https://www.sonarsource.com/products/agent-essentials/';
 
@@ -277,6 +274,10 @@ export function getStatsDir(): string {
 export const STATS_DB_FILENAME = 'stats.db';
 
 export const STATS_RETENTION_DAYS = 365;
+
+export function getVortexAnalysisDbPath(): string {
+  return join(getCliDir(), 'db', 'hooks', 'stop-hook-vortex-analysis.db');
+}
 
 // ---------------------------------------------------------------------------
 // sonar-secrets analyzer contract

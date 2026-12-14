@@ -115,8 +115,11 @@ export function recordInstalledFeature<TOptions>(
   applied: AppliedFeature,
 ): InstalledIntegrationFeature {
   const now = new Date().toISOString();
-  const installedIntegration = upsertInstalledIntegration(state, integration, now);
-  const existing = installedIntegration.features.find((entry) =>
+  const installedIntegration =
+    feature.recordInstallation === false
+      ? undefined
+      : upsertInstalledIntegration(state, integration, now);
+  const existing = installedIntegration?.features.find((entry) =>
     matchesFeatureKey(entry, context, feature),
   );
   const next: InstalledIntegrationFeature = {
@@ -155,6 +158,8 @@ export function recordInstalledFeature<TOptions>(
         )
       : undefined,
   };
+
+  if (!installedIntegration) return next;
 
   if (existing) {
     Object.assign(existing, next);

@@ -585,7 +585,7 @@ describe('analyze dependency-risks — project_uuid telemetry', () => {
     async () => {
       harness.state().withTelemetryEnabled();
 
-      const result = await harness.run('system status --json');
+      const result = await harness.run('system status --format json');
 
       expect(result.exitCode).toBe(0);
       const [commandEvent] = readCommandEvents(harness.sonarUserHome.path);

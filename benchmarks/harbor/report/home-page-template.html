@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en" data-palette="lavender">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agent benchmark: SonarQube CLI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23eb6834'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%232a78d6'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961;
+  --line: rgba(22, 24, 29, 0.13); --line-2: rgba(22, 24, 29, 0.24);
+  --ref: #eb6834; --run: #2a78d6; --pass: #12806f; --fail: #c8382f; --warn: #b26b00;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --wrap: 1240px; --pad: clamp(16px, 4vw, 48px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e;
+    --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24);
+    --ref: #f08050; --run: #4f97ec; --pass: #3cc2b1; --fail: #f07a70; --warn: #f0b04a;
+  }
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e;
+    --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24);
+    --ref: #f08050; --run: #4f97ec; --pass: #3cc2b1; --fail: #f07a70; --warn: #f0b04a;
+  }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 50; background: var(--card); padding: 8px 12px; }
+
+.mast { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px var(--pad); background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.mast-title { display: flex; align-items: baseline; gap: 10px; text-decoration: none; min-width: 0; }
+.mast-name { font: 600 17px/1.2 var(--serif); white-space: nowrap; }
+.mast-kicker { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.mast-nav { display: flex; gap: 4px; }
+.mast-nav a { padding: 6px 12px; border-radius: 999px; text-decoration: none; font-weight: 500; color: var(--ink-2); }
+.mast-nav a:hover { background: var(--paper-2); }
+.mast-nav a[aria-current="page"] { background: var(--ink); color: var(--paper); }
+
+main { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--pad) 72px; }
+.kicker { margin: 0 0 12px; font: 12px/1.3 var(--mono); color: var(--muted); }
+h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.02em; }
+.section { padding-top: 48px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--ink); margin-bottom: 16px; }
+.section-head p { margin: 0; color: var(--muted); font-size: 14px; }
+
+.hero { padding: 48px 0 8px; }
+.hero h1 { margin: 0; max-width: 24ch; font: 400 clamp(34px, 4.6vw, 58px)/1.05 var(--serif); letter-spacing: -0.025em; }
+.hero h1 .n-run { color: var(--run); } .hero h1 .n-ref { color: var(--ref); }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 20px 0 0; font-size: 16px; color: var(--ink-2); }
+.verdict-tag { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+.verdict-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.verdict-tag.good { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
+.verdict-tag.bad { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); }
+.hint { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 7px; }
+.key i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); display: inline-block; }
+.key i.sq { border-radius: 2px; transform: rotate(45deg); width: 9px; height: 9px; }
+.measures { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; font: 500 13.5px var(--sans); color: var(--ink); cursor: pointer; }
+.chip:hover { background: var(--card); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.cmp-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.cmp { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 14px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.cmp li { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(220px, 1.5fr) 170px; gap: 20px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line); }
+.cmp li:first-child { border-top: 0; }
+.cmp .t-q { margin: 0; font: 400 17px/1.3 var(--serif); }
+.cmp .t-q a { text-decoration: none; } .cmp .t-q a:hover { text-decoration: underline; }
+.cmp .t-id { font: 12px var(--mono); color: var(--muted); }
+.cmp .delta { text-align: right; font-size: 13px; color: var(--muted); }
+.cmp .delta b { display: block; font: 600 14px var(--sans); }
+.delta .worse { color: var(--fail); } .delta .better { color: var(--pass); } .delta .same { color: var(--ink-2); }
+.track svg { display: block; width: 100%; height: auto; max-height: 40px; overflow: visible; }
+.track .axis { stroke: var(--line-2); } .track .tick { stroke: var(--line); }
+.track .link { stroke: var(--ink-2); stroke-width: 2; opacity: 0.4; }
+.track .ref { fill: var(--ref); } .track .run { fill: var(--run); }
+.vals { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); }
+.vals .r { color: var(--ref); } .vals .u { color: var(--run); }
+.only { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); }
+
+.runs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.run { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; align-content: start; padding: 16px 18px; background: var(--card); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.run.is-on { box-shadow: inset 0 0 0 2px var(--run); }
+.run.is-ref { box-shadow: inset 0 0 0 1px var(--line), inset 0 4px 0 var(--ref); }
+.run-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.run-v { margin: 0; font: 400 24px/1.1 var(--serif); }
+.run-v a { text-decoration: none; }
+.run-v a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.run:hover .run-v a { text-decoration: underline; }
+.run-date { font: 12px var(--mono); color: var(--muted); }
+.run-from { margin: 0; justify-self: start; max-width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 4px; background: var(--paper-2); font: 12px var(--mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-score { font: 400 22px/1 var(--serif); white-space: nowrap; }
+.run-score small { font: 12px var(--mono); color: var(--muted); margin-left: 4px; }
+.meter { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fail) 30%, var(--paper-2)); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--pass); }
+.run-vs { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.run-vs .worse { color: var(--fail); font-weight: 600; } .run-vs .better { color: var(--pass); font-weight: 600; }
+.tasks, .run-actions { position: relative; z-index: 1; }
+.tasks { display: flex; flex-wrap: wrap; gap: 5px; }
+.task { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--mono); text-decoration: none; color: var(--ink-2); }
+.task:hover { box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
+.task .bad { color: var(--fail); font-weight: 700; }
+.run-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.run-actions .chip { padding: 4px 10px; font-size: 12.5px; background: var(--card); }
+.run-actions .chip[aria-pressed="true"] { background: var(--run); border-color: var(--run); color: #fff; }
+.former { margin: 18px 0 0; font-size: 14px; color: var(--ink-2); }
+.former a { margin-left: 6px; }
+.empty { padding: 24px 28px; border-radius: 14px; border: 1.5px dashed var(--line-2); color: var(--ink-2); }
+.empty b { display: block; font: 400 22px/1.2 var(--serif); color: var(--ink); margin-bottom: 6px; }
+footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .cmp li { grid-template-columns: 1fr; gap: 8px; }
+  .cmp .delta { text-align: left; }
+  .mast-kicker { display: none; }
+}
+@media (max-width: 520px) { .mast { flex-wrap: wrap; } .mast-nav a { padding: 5px 10px; } }
+
+.mast-nav { margin-left: auto; }
+.theme-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--ink); font: 500 13.5px var(--sans); cursor: pointer; }
+.theme-btn:hover { background: var(--card); }
+
+
+.cmp li { grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1.7fr) 170px; }
+.bars { display: grid; gap: 7px; }
+.brow { display: grid; grid-template-columns: 74px minmax(0, 1fr) 118px; align-items: center; gap: 10px; font-size: 12.5px; }
+.blab { color: var(--ink-2); }
+.btrack { height: 10px; border-radius: 5px; background: var(--paper-2); overflow: hidden; }
+.bfill { display: block; height: 100%; border-radius: 5px; }
+.bfill.u { background: var(--run); } .bfill.r { background: var(--ref); }
+.bval { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.bval b { font-weight: 600; margin-right: 6px; } .bval.u b { color: var(--run); } .bval.r b { color: var(--ref); }
+.key i.bar { width: 16px; height: 8px; border-radius: 4px; }
+@media (max-width: 860px) { .cmp li { grid-template-columns: 1fr; } }
+/* Colour palettes: only the neutral colours change. The dark rules have one more attribute in their selector, so they win over the light ones. */
+:root[data-palette="warm"] { --paper: #f4f1ea; --paper-2: #ebe6db; --card: #fffdf9; --ink: #16181d; --ink-2: #3a3c42; --muted: #6c6961; --line: rgba(22, 24, 29, 0.13); --line-2: rgba(22, 24, 29, 0.24); --t-bg: #ebe6db; --t-fg: #16181d; --out-bg: #f7f4ee; }
+:root[data-palette="white"] { --paper: #fbfbfb; --paper-2: #f0f0f2; --card: #ffffff; --ink: #111113; --ink-2: #36373b; --muted: #6b6b70; --line: rgba(17, 17, 19, 0.13); --line-2: rgba(17, 17, 19, 0.24); --t-bg: #f0f0f2; --t-fg: #111113; --out-bg: #f7f7f8; }
+:root[data-palette="cool"] { --paper: #eef2f6; --paper-2: #e2e8ef; --card: #fafcfe; --ink: #0f172a; --ink-2: #334155; --muted: #5b6b7f; --line: rgba(15, 23, 42, 0.13); --line-2: rgba(15, 23, 42, 0.24); --t-bg: #e2e8ef; --t-fg: #0f172a; --out-bg: #f3f6f9; }
+:root[data-palette="lavender"] { --paper: #eeeaf8; --paper-2: #e2dbf2; --card: #fcfbff; --ink: #1c1733; --ink-2: #3e3758; --muted: #6b6486; --line: rgba(40, 30, 90, 0.13); --line-2: rgba(40, 30, 90, 0.24); --t-bg: #e2dbf2; --t-fg: #1c1733; --out-bg: #f7f4fd; }
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="warm"]:not([data-theme="light"]) { --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e; --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24); --t-bg: #0f1013; --t-fg: #f1ede4; --out-bg: #121418; }
+  :root[data-palette="white"]:not([data-theme="light"]) { --paper: #111113; --paper-2: #1d1d20; --card: #18181b; --ink: #f2f2f3; --ink-2: #d4d4d8; --muted: #9a9aa2; --line: rgba(242, 242, 243, 0.13); --line-2: rgba(242, 242, 243, 0.24); --t-bg: #0a0a0b; --t-fg: #f2f2f3; --out-bg: #0e0e10; }
+  :root[data-palette="cool"]:not([data-theme="light"]) { --paper: #0d1218; --paper-2: #18202a; --card: #141b23; --ink: #e6edf5; --ink-2: #c3cdd9; --muted: #8b98a8; --line: rgba(230, 237, 245, 0.13); --line-2: rgba(230, 237, 245, 0.24); --t-bg: #070a0e; --t-fg: #e6edf5; --out-bg: #0a0e13; }
+  :root[data-palette="lavender"]:not([data-theme="light"]) { --paper: #17132a; --paper-2: #231e38; --card: #1d1830; --ink: #efeafb; --ink-2: #d2cbe6; --muted: #a29bbd; --line: rgba(239, 234, 251, 0.13); --line-2: rgba(239, 234, 251, 0.24); --t-bg: #0e0b18; --t-fg: #efeafb; --out-bg: #120f1e; }
+}
+:root[data-palette="warm"][data-theme="dark"] { --paper: #16181d; --paper-2: #20232a; --card: #1d2026; --ink: #f1ede4; --ink-2: #d1ccc2; --muted: #9d988e; --line: rgba(241, 237, 228, 0.13); --line-2: rgba(241, 237, 228, 0.24); --t-bg: #0f1013; --t-fg: #f1ede4; --out-bg: #121418; }
+:root[data-palette="white"][data-theme="dark"] { --paper: #111113; --paper-2: #1d1d20; --card: #18181b; --ink: #f2f2f3; --ink-2: #d4d4d8; --muted: #9a9aa2; --line: rgba(242, 242, 243, 0.13); --line-2: rgba(242, 242, 243, 0.24); --t-bg: #0a0a0b; --t-fg: #f2f2f3; --out-bg: #0e0e10; }
+:root[data-palette="cool"][data-theme="dark"] { --paper: #0d1218; --paper-2: #18202a; --card: #141b23; --ink: #e6edf5; --ink-2: #c3cdd9; --muted: #8b98a8; --line: rgba(230, 237, 245, 0.13); --line-2: rgba(230, 237, 245, 0.24); --t-bg: #070a0e; --t-fg: #e6edf5; --out-bg: #0a0e13; }
+:root[data-palette="lavender"][data-theme="dark"] { --paper: #17132a; --paper-2: #231e38; --card: #1d1830; --ink: #efeafb; --ink-2: #d2cbe6; --muted: #a29bbd; --line: rgba(239, 234, 251, 0.13); --line-2: rgba(239, 234, 251, 0.24); --t-bg: #0e0b18; --t-fg: #efeafb; --out-bg: #120f1e; }
+.mast-tools { display: flex; align-items: center; gap: 10px; }
+.palette { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+.swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+@media (max-width: 640px) {
+  .mast { flex-wrap: wrap; row-gap: 8px; }
+  .mast-nav { order: 3; width: 100%; margin-left: 0; }
+  .mast-tools { margin-left: auto; }
+  .theme-btn .theme-text { display: none; }
+}
+</style>
+<script>
+(function () {
+  var KEY = 'harbor-theme', root = document.documentElement;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
+  function current() { return root.getAttribute('data-theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function label() {
+    var b = document.getElementById('theme-btn'); if (!b) return;
+    var dark = current() === 'dark';
+    b.querySelector('.theme-text').textContent = dark ? 'Light' : 'Dark';
+    b.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  }
+  var s = saved(); if (s) root.setAttribute('data-theme', s);
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('theme-btn'); if (!b) return;
+    label();
+    b.addEventListener('click', function () {
+      var next = current() === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+      label();
+    });
+    if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!saved()) { root.removeAttribute('data-theme'); label(); } });
+  });
+})();
+</script>
+<script>
+(function () {
+  var KEY = 'harbor-palette', root = document.documentElement, OK = ['warm', 'white', 'cool', 'lavender'];
+  try { var v = localStorage.getItem(KEY); if (OK.indexOf(v) > -1) root.setAttribute('data-palette', v); } catch (e) {}
+  document.addEventListener('DOMContentLoaded', function () {
+    var btns = document.querySelectorAll('.swatch');
+    function mark() { var now = root.getAttribute('data-palette'); btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-palette') === now)); }); }
+    btns.forEach(function (b) { b.addEventListener('click', function () {
+      var v = b.getAttribute('data-palette'); root.setAttribute('data-palette', v);
+      try { localStorage.setItem(KEY, v); } catch (e) {}
+      mark();
+    }); });
+    mark();
+  });
+})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
+  <a class="mast-title" href="./"><span class="mast-name">Agent benchmark</span><span class="mast-kicker">SonarQube CLI</span></a>
+  <nav class="mast-nav" aria-label="Site">
+    <a href="./" aria-current="page">Home</a>
+    <a href="evolution.html">Evolution</a>
+    <a href="task.html">Tasks</a>
+  </nav>
+  <div class="mast-tools">
+    <div class="palette" role="group" aria-label="Colours"><button class="swatch" type="button" data-palette="warm" style="--sw:#dccaa6" aria-pressed="false" aria-label="Warm colours" title="Warm"></button><button class="swatch" type="button" data-palette="white" style="--sw:#ffffff" aria-pressed="false" aria-label="White colours" title="White"></button><button class="swatch" type="button" data-palette="cool" style="--sw:#9fb6ce" aria-pressed="false" aria-label="Cool colours" title="Cool"></button><button class="swatch" type="button" data-palette="lavender" style="--sw:#b9a8e0" aria-pressed="false" aria-label="Lavender colours" title="Lavender"></button></div>
+  <button class="theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span><span class="theme-text">Dark</span></button>
+  </div>
+</header>
+<main id="main">
+  <div id="app"><p class="hint">Loading…</p></div>
+</main>
+
+<script>
+(() => {
+'use strict';
+const DATA = JSON.parse(decodeURIComponent('__HOME_DATA__'));
+const ref = DATA.reference;
+const runs = DATA.recent || [];
+const former = DATA.former || [];
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return n;
+};
+const svgEl = (tag, attrs = {}) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const runHref = id => 'run.html?run=' + encodeURIComponent(id);
+const taskHref = id => 'task.html?task=' + encodeURIComponent(id);
+const date = (iso, withTime) => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', year: 'numeric' }; if (withTime) Object.assign(o, { hour: '2-digit', minute: '2-digit' }); return d.toLocaleString('en-GB', o); };
+const ago = iso => { const s = (Date.now() - new Date(iso)) / 1000; if (!(s >= 0)) return ''; if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; const d = Math.round(s / 86400); return d === 1 ? 'yesterday' : d + ' days ago'; };
+const totals = run => run.tasks.reduce((a, t) => [a[0] + t.passed, a[1] + t.total], [0, 0]);
+const errorsOf = run => run.tasks.reduce((n, t) => n + t.errors, 0);
+const rate = t => t.total ? t.passed / t.total : null;
+const pctOf = (p, t) => t ? Math.round(p / t * 100) + '%' : '0%';
+const pctPair = (a, b) => {
+  const ra = a[1] ? a[0] / a[1] : 0, rb = b[1] ? b[0] / b[1] : 0;
+  const hide = Math.round(ra * 100) === Math.round(rb * 100) && Math.abs(ra - rb) > 1e-9;
+  const f = r => (hide ? Math.round(r * 1000) / 10 : Math.round(r * 100)) + '%';
+  return [f(ra), f(rb)];
+};
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+const errorNote = n => n ? ', ' + plural(n, 'error') : '';
+
+const MEASURES = [
+  { key: 'success', label: 'Success', get: rate, fmt: x => Math.round(x * 100) + '%', hint: 'Share of trials that passed' },
+  { key: 'seconds', label: 'Agent time', get: t => t.seconds, fmt: x => x < 60 ? Math.round(x) + ' s' : Math.floor(x / 60) + ' min ' + Math.round(x % 60) + ' s', hint: 'Median per trial; lower is better', more: 'slower', less: 'faster' },
+  { key: 'steps', label: 'Steps', get: t => t.steps, fmt: x => String(Math.round(x * 10) / 10), hint: 'Median per trial; lower is better', more: 'more steps', less: 'fewer steps' },
+  { key: 'tokens', label: 'Tokens', get: t => t.tokens, fmt: x => x >= 1000 ? (Math.round(x / 100) / 10) + 'k' : String(Math.round(x)), hint: 'Median per trial; lower is better', more: 'more tokens', less: 'fewer tokens' },
+];
+
+const TASKS = {};
+const question = id => (TASKS[id] && TASKS[id].question) || id;
+const runLabel = r => 'CLI ' + r.version + (r.plugin ? ' · plugin ' + r.plugin : '');
+const refLabel = (ref, commit) => /^[0-9a-f]{40}$/.test(ref) ? 'commit ' + ref.slice(0, 7) : ref + (commit ? ' @ ' + commit.slice(0, 7) : '');
+
+function compare(run) {
+  if (!ref || !run) return null;
+  const refTasks = new Map(ref.tasks.map(t => [t.id, t]));
+  const shared = run.tasks.filter(t => t.total && refTasks.has(t.id) && refTasks.get(t.id).total).map(t => ({ id: t.id, run: t, ref: refTasks.get(t.id) }));
+  const worse = shared.filter(s => rate(s.run) < rate(s.ref) - 1e-9);
+  const better = shared.filter(s => rate(s.run) > rate(s.ref) + 1e-9);
+  const sum = side => shared.reduce((a, s) => [a[0] + s[side].passed, a[1] + s[side].total], [0, 0]);
+  return { shared, worse, better, run: sum('run'), ref: sum('ref'), onlyRun: run.tasks.filter(t => !refTasks.has(t.id)).map(t => t.id), errorsOnly: run.tasks.filter(t => refTasks.has(t.id) && !(t.total && refTasks.get(t.id).total)).map(t => t.id) };
+}
+
+let selected = runs.length ? runs[0].runId : null;
+let measure = 'success';
+
+function render(focusSel) {
+  document.getElementById('app').replaceChildren(hero(), comparison(), latest(), reference(), footer());
+  if (focusSel) { const f = document.querySelector(focusSel); if (f) f.focus(); }
+}
+
+function hero() {
+  const box = el('section', { class: 'hero', 'aria-labelledby': 'h-answer' });
+  const run = runs.find(r => r.runId === selected);
+  if (!ref && !runs.length) {
+    box.append(el('p', { class: 'kicker', text: 'Nothing published yet' }), el('h1', { id: 'h-answer', tabindex: '-1', text: 'No runs yet.' }),
+      el('p', { class: 'hint', text: 'Start the “Harbor Benchmark” workflow in GitHub Actions. Tick every task and “reference” to set the first reference run. This page updates a few minutes after the run ends.' }));
+    return box;
+  }
+  if (!run) {
+    const [p, t] = totals(ref);
+    box.append(el('p', { class: 'kicker', text: 'Reference, CLI ' + ref.version + ', ' + date(ref.date) }),
+      el('h1', { id: 'h-answer', tabindex: '-1' }, 'Reference run: ', el('span', { class: 'n-ref', text: pctOf(p, t) }), ' of trials passed (' + p + ' of ' + t + errorNote(errorsOf(ref)) + ').'),
+      el('p', { class: 'hint', text: 'No run since the reference. Start the “Harbor Benchmark” workflow to compare a new CLI build with it.' }));
+    return box;
+  }
+  const [rp, rt] = totals(run);
+  const c = compare(run);
+  box.append(el('h1', { id: 'h-answer', tabindex: '-1' }, runLabel(run) + ', ' + date(run.date) + ': ',
+    el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + errorNote(errorsOf(run)) + ').'));
+  if (!c || !c.shared.length) {
+    box.append(el('p', { class: 'hint', text: ref ? (c && c.errorsOnly.length ? 'Every trial of the tasks shared with the reference ended in an error, so this run is not compared.' : 'This run shares no task with the reference, so it is not compared.') : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
+  } else {
+    const P = pctPair(c.run, c.ref);
+    box.append(el('p', { class: 'hint' }, 'On the ' + plural(c.shared.length, 'task') + ' shared with the reference (CLI ' + ref.version + '): ',
+      el('span', { class: 'n-run', text: P[0] }), ' of trials passed (' + c.run[0] + ' of ' + c.run[1] + '), against ',
+      el('span', { class: 'n-ref', text: P[1] }), ' for the reference (' + c.ref[0] + ' of ' + c.ref[1] + ').'));
+    const v = el('div', { class: 'verdict' });
+    v.append(c.worse.length ? el('span', { class: 'verdict-tag bad', text: plural(c.worse.length, 'task') + ' did worse' }) : el('span', { class: 'verdict-tag good', text: 'No task did worse' }));
+    if (c.better.length) v.append(el('span', { class: 'verdict-tag good', text: plural(c.better.length, 'task') + ' did better' }));
+    box.append(v);
+  }
+  if (rp === rt && !errorsOf(run)) box.append(el('p', { class: 'hint' }, 'Every trial passed. ', el('a', { href: runHref(run.runId), text: 'Open the run' }), ' for time, tokens and steps.'));
+  return box;
+}
+
+function bars(m, s) {
+  const a = m.get(s.ref), b = m.get(s.run);
+  const wrap = el('div', { class: 'bars' });
+  if (a == null || b == null) { wrap.append(el('span', { class: 'hint', text: 'No value for this measure' })); return wrap; }
+  const max = m.key === 'success' ? 1 : (Math.max(a, b) || 1);
+  const row = (who, cls, v, side) => el('div', { class: 'brow', role: 'img', 'aria-label': who + ': ' + m.fmt(v) + (m.key === 'success' ? ', ' + side.passed + ' of ' + side.total + ' passed' : '') },
+    el('span', { class: 'blab', 'aria-hidden': 'true', text: who }),
+    el('span', { class: 'btrack', 'aria-hidden': 'true' }, el('i', { class: 'bfill ' + cls, style: 'width:' + Math.max(1.5, Math.min(100, v / max * 100)) + '%' })),
+    el('span', { class: 'bval ' + cls, 'aria-hidden': 'true' }, el('b', { text: m.fmt(v) }), m.key === 'success' ? ' ' + side.passed + ' of ' + side.total : ''));
+  wrap.append(row('This run', 'u', b, s.run), row('Reference', 'r', a, s.ref));
+  return wrap;
+}
+
+function delta(m, s) {
+  const a = m.get(s.ref), b = m.get(s.run);
+  if (a == null || b == null) return el('div', { class: 'delta' }, el('b', { class: 'same', text: '–' }));
+  if (m.key === 'success') {
+    const d = Math.round((b - a) * 100);
+    return el('div', { class: 'delta' }, el('b', { class: d < 0 ? 'worse' : d > 0 ? 'better' : 'same', text: d === 0 ? 'Same' : (d > 0 ? '+' : '−') + Math.abs(d) + ' points' }),
+      null);
+  }
+  const r = a ? b / a - 1 : 0, p = Math.round(Math.abs(r) * 100);
+  if (p < 5) return el('div', { class: 'delta' }, el('b', { class: 'same', text: 'About the same' }));
+  return el('div', { class: 'delta' }, el('b', { class: 'same', text: p + '% ' + (r > 0 ? m.more : m.less) }));
+}
+
+function comparison() {
+  const run = runs.find(r => r.runId === selected);
+  const c = compare(run);
+  if (!c || !c.shared.length) return document.createDocumentFragment();
+  const m = MEASURES.find(x => x.key === measure);
+  const sec = el('section', { class: 'section', 'aria-labelledby': 'h-cmp' });
+  sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-cmp', text: 'Task by task' }),
+    el('p', {}, 'Each task has two bars: this run, then the reference. Success: longer is better. Time, tokens and steps: shorter is better.')));
+  const ms = el('div', { class: 'measures', role: 'group', 'aria-label': 'Measure' });
+  for (const x of MEASURES) {
+    const b = el('button', { type: 'button', class: 'chip', 'data-m': x.key, 'aria-pressed': String(x.key === measure), text: x.label });
+    b.addEventListener('click', () => { measure = x.key; render('[data-m="' + x.key + '"]'); });
+    ms.append(b);
+  }
+  sec.append(el('div', { class: 'cmp-bar' }, ms, el('div', { class: 'legend' },
+    el('span', { class: 'key', style: '--c: var(--run)' }, el('i', { class: 'bar' }), 'This run: ' + runLabel(run) + (run.cliRef ? ' · from ' + refLabel(run.cliRef, run.cliCommit) : '')),
+    el('span', { class: 'key', style: '--c: var(--ref)' }, el('i', { class: 'bar' }), 'Reference ' + ref.version),
+    el('span', { text: m.hint }))));
+  const list = el('ul', { class: 'cmp' });
+  for (const s of c.shared)
+    list.append(el('li', {}, el('div', {}, el('p', { class: 't-q' }, el('a', { href: taskHref(s.id), text: question(s.id) })), el('span', { class: 't-id', text: s.id })),
+      bars(m, s), delta(m, s)));
+  sec.append(list);
+  if (c.onlyRun.length) sec.append(el('p', { class: 'only', text: 'Not compared, because the reference did not run it: ' + c.onlyRun.join(', ') + '.' }));
+  if (c.errorsOnly.length) sec.append(el('p', { class: 'only', text: 'Not compared, because every trial ended in an error, here or in the reference: ' + c.errorsOnly.join(', ') + '.' }));
+  return sec;
+}
+
+function runCard(run, isRef) {
+  const [p, t] = totals(run);
+  const card = el('article', { class: 'run' + (isRef ? ' is-ref' : '') + (!isRef && run.runId === selected ? ' is-on' : '') });
+  card.append(el('div', { class: 'run-top' },
+    el('div', {}, el('h3', { class: 'run-v' }, el('a', { href: runHref(run.runId), text: runLabel(run), title: run.cliRef ? 'Built from ' + run.cliRef : null })),
+      el('span', { class: 'run-date', text: date(run.date, true) + (isRef ? '' : ', ' + ago(run.date)) + ' · run ' + run.runId })),
+    el('span', { class: 'run-score' }, String(p), el('small', { text: 'of ' + t + ' passed' + errorNote(errorsOf(run)) }))));
+  if (run.cliRef) card.append(el('p', { class: 'run-from', text: 'from ' + refLabel(run.cliRef, run.cliCommit) }));
+  card.append(el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: 'width:' + (t ? p / t * 100 : 0) + '%' })));
+  if (!isRef && ref) {
+    const c = compare(run), line = el('p', { class: 'run-vs' });
+    if (!c.shared.length) line.append(c.errorsOnly.length ? 'Every trial of the tasks in common with the reference ended in an error.' : 'No task in common with the reference.');
+    else if (c.worse.length) line.append(el('span', { class: 'worse', text: plural(c.worse.length, 'task') + ' worse' }), ' than the reference: ' + c.worse.map(s => s.id).join(', '));
+    else line.append(el('span', { class: 'better', text: 'No task worse' }), ' than the reference' + (c.shared.length < ref.tasks.length ? ', on ' + plural(c.shared.length, 'shared task') : ''));
+    card.append(line);
+  }
+  const chips = el('div', { class: 'tasks', 'aria-label': 'Tasks in this run' });
+  for (const task of run.tasks) {
+    const miss = task.total - task.passed;
+    chips.append(el('a', { class: 'task', href: taskHref(task.id), title: question(task.id) + ': ' + task.passed + ' of ' + task.total + ' passed' + errorNote(task.errors) },
+      task.id, miss ? el('span', { class: 'bad', 'aria-label': miss + ' did not pass', text: '✕' + miss }) : null,
+      task.errors ? el('span', { class: 'bad', 'aria-label': plural(task.errors, 'trial') + ' with an error', text: '!' + task.errors }) : null));
+  }
+  card.append(chips);
+  if (!isRef && ref) {
+    const on = run.runId === selected;
+    const b = el('button', { type: 'button', class: 'chip', 'data-sel': run.runId, 'aria-pressed': String(on), text: on ? 'Compared above' : 'Compare with the reference' });
+    b.addEventListener('click', () => { selected = run.runId; render('#h-answer'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    card.append(el('div', { class: 'run-actions' }, b));
+  }
+  return card;
+}
+
+function latest() {
+  const sec = el('section', { class: 'section', 'aria-labelledby': 'h-runs' });
+  sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-runs', text: 'Latest runs' }),
+    el('p', { text: runs.length ? plural(runs.length, 'run') + ', newest first. The site keeps the 12 most recent.' : '' })));
+  if (!runs.length) sec.append(el('div', { class: 'empty' }, el('b', { text: 'No run since the reference.' }), 'Start the “Harbor Benchmark” workflow in GitHub Actions to test a new CLI build. It appears here a few minutes after it ends.'));
+  else sec.append(el('div', { class: 'runs' }, runs.map(r => runCard(r, false))));
+  return sec;
+}
+
+function reference() {
+  const sec = el('section', { class: 'section', 'aria-labelledby': 'h-ref' });
+  sec.append(el('div', { class: 'section-head' }, el('h2', { id: 'h-ref', text: 'Reference' }),
+    el('p', { text: 'The run made with the stable CLI. Every run is compared with it.' })));
+  if (!ref) sec.append(el('div', { class: 'empty' }, el('b', { text: 'No reference yet.' }), 'Run the workflow with every task ticked and “reference” checked. That run becomes the comparison base.'));
+  else sec.append(el('div', { class: 'runs' }, runCard(ref, true)));
+  if (former.length) {
+    const p = el('p', { class: 'former' }, plural(former.length, 'former reference') + ':');
+    for (const f of former) p.append(el('a', { href: 'evolution.html', text: 'CLI ' + f.version }));
+    p.append(' · ', el('a', { href: 'evolution.html', text: 'See how the versions compare →' }));
+    sec.append(p);
+  }
+  return sec;
+}
+
+function footer() {
+  return el('footer', {}, 'Each trial is one attempt by a coding agent, in a clean machine, at a task written the way a user would ask it. ',
+    el('a', { href: 'task.html', text: 'What each task tests' }), '.');
+}
+
+render();
+Promise.all([
+  fetch('tasks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.schemaVersion === 2) for (const t of j.tasks || []) TASKS[t.id] = t; }).catch(() => {}),
+]).then(() => render());
+})();
+</script>
+</body>
+</html>

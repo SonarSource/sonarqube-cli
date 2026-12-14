@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, Mock, spyOn } from 'bun:test';
 
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { SONARCLOUD_URL, SONARCLOUD_US_URL } from '@/core/config-constants.ts';
+import { SONARCLOUD_AU_URL, SONARCLOUD_URL, SONARCLOUD_US_URL } from '@/core/config-constants.ts';
 import * as gitDiscover from '@/core/host/git/discover.ts';
 import * as lookupPathResolver from '@/core/host/git/lookup-path-resolver.ts';
 import * as gitWorktree from '@/core/host/git/worktree.ts';
@@ -316,6 +316,58 @@ describe('discoverProject', () => {
     expect(result.serverUrl).toBe('https://sonarcloud.io');
     expect(result.projectKey).toBe('my_project');
   });
+
+  it.each([
+    ['', SONARCLOUD_URL],
+    ['  ', SONARCLOUD_URL],
+    ['US', SONARCLOUD_US_URL],
+    ['Au', SONARCLOUD_AU_URL],
+  ])('resolves sonar.region=%p without using active auth', async (region, serverUrl) => {
+    fakeFs.writeFile(
+      join(testDir, 'sonar-project.properties'),
+      `sonar.projectKey=project\nsonar.organization=org\nsonar.region=${region}\n`,
+    );
+    const result = await discoverProject(testDir, { console: new FakeConsole(), auth: MOCK_AUTH });
+    expect(result.serverUrl).toBe(serverUrl);
+    expect(result.projectKey).toBe('project');
+  });
+
+  it.each(['', '  '])(
+    'keeps the US session server for an empty sonar.region=%p without an organization',
+    async (region) => {
+      fakeFs.writeFile(
+        join(testDir, 'sonar-project.properties'),
+        `sonar.projectKey=p\nsonar.region=${region}\n`,
+      );
+      const auth = new ResolvedAuth({
+        token: 't',
+        serverUrl: SONARCLOUD_US_URL,
+        connectionType: 'cloud',
+        source: 'state',
+      });
+
+      const result = await discoverProject(testDir, { console: new FakeConsole(), auth });
+
+      expect(result.serverUrl).toBe(auth.serverUrl);
+      expect(result.projectKey).toBe('p');
+    },
+  );
+
+  it.each(['sonar.organization=org\n', ''])(
+    'drops properties with an unknown region and organization setting %p',
+    async (organization) => {
+      fakeFs.writeFile(
+        join(testDir, 'sonar-project.properties'),
+        `sonar.projectKey=project\n${organization}sonar.region=mars\n`,
+      );
+      const result = await discoverProject(testDir, {
+        console: new FakeConsole(),
+        auth: MOCK_AUTH,
+      });
+      expect(result.serverUrl).toBeUndefined();
+      expect(result.projectKey).toBeUndefined();
+    },
+  );
 
   it('ignores a property line without an equals sign', async () => {
     fakeFs.writeFile(
@@ -662,7 +714,22 @@ describe('discoverProject', () => {
       expect(result.serverUrl).toBe(SONARCLOUD_URL);
       expect(result.organization).toBe('shared-org');
       expect(result.projectRoot).toBe(canonicalizePath(testDir));
-      expect(loadSpy).toHaveBeenCalledWith(canonicalizePath(testDir));
+      expect(loadSpy).toHaveBeenCalledWith(canonicalizePath(testDir), expect.anything());
+    });
+
+    it('shows why the config was ignored, unless discovery is silent', async () => {
+      loadSpy.mockImplementation((_checkPath, options) => {
+        options?.warn?.('Ignoring .sonar-config.json: not valid JSON.');
+        return Promise.resolve([]);
+      });
+      const shown = new FakeConsole();
+      const quiet = new FakeConsole();
+
+      await discoverProject(testDir, { console: shown, auth: MOCK_AUTH });
+      await discoverProject(testDir, { console: quiet, auth: MOCK_AUTH, silent: true });
+
+      expect(shown.findCall('warn', 'not valid JSON')).toBeDefined();
+      expect(quiet.findCall('warn', 'not valid JSON')).toBeUndefined();
     });
 
     it('uses a Server entry the repository resolves', async () => {
@@ -782,7 +849,10 @@ describe('discoverProject', () => {
       const result = await discoverProject(subDir, { console: new FakeConsole(), auth: MOCK_AUTH });
 
       expect(result.projectKey).toBe('nearest-project');
-      expect(loadSpy.mock.calls).toEqual([[canonicalizePath(subDir)], [canonicalizePath(nested)]]);
+      expect(loadSpy.mock.calls.map(([dir]) => dir)).toEqual([
+        canonicalizePath(subDir),
+        canonicalizePath(nested),
+      ]);
     });
 
     it('resolves multiple sibling projects from one "projects" array, none ambiguous for their own directory', async () => {
@@ -1800,7 +1870,10 @@ describe('discoverServer', () => {
       const fake = new FakeConsole();
       expect(await discoverServer(fake)).toBe('https://from-props.integration.test');
       const prints = fake.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
-      expect(prints.some((m) => m.includes('sonar-project.properties'))).toBe(true);
+      const propertiesFile = join(canonicalizePath(testDir), 'sonar-project.properties');
+      expect(prints.some((m) => m.includes(`sonar-project.properties (${propertiesFile})`))).toBe(
+        true,
+      );
     });
   });
 
@@ -1839,7 +1912,12 @@ describe('discoverServer', () => {
 
     try {
       await withCwd(cwdSpy, testDir, async () => {
-        expect(await discoverServer(new FakeConsole())).toBe('https://shared.example.com');
+        const fake = new FakeConsole();
+        expect(await discoverServer(fake)).toBe('https://shared.example.com');
+        const prints = fake.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
+        const configFile = join(canonicalizePath(testDir), '.sonar-config.json');
+        expect(prints.some((m) => m.includes(`.sonar-config.json (${configFile})`))).toBe(true);
+        expect(prints.some((m) => m.includes('shared project config'))).toBe(false);
       });
     } finally {
       loadSpy.mockRestore();
@@ -1895,7 +1973,10 @@ describe('discoverServer', () => {
         const fake = new FakeConsole();
         expect(await discoverServer(fake)).toBe(cases[i].expectedUrl);
         const prints = fake.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
-        expect(prints.some((m) => m.includes('.sonarlint'))).toBe(true);
+        const sonarlintFile = join(canonicalizePath(testDir), '.sonarlint', 'connectedMode.json');
+        expect(
+          prints.some((m) => m.includes(`.sonarlint/connectedMode.json (${sonarlintFile})`)),
+        ).toBe(true);
         expect(prints.some((m) => m.includes('sonar-project.properties'))).toBe(false);
       });
     }

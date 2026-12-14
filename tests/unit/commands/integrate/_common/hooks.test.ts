@@ -23,7 +23,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 
 import type { IntegrationContext } from '@/core/framework/features';
 
@@ -33,9 +33,7 @@ import {
   buildWindowsHookScript,
   createAgentHookEntry,
   quoteWindowsHookScriptPath,
-  readOrInitJson,
   resolveAgentHookCommand,
-  shellDoubleQuoteBash,
   shellQuoteBash,
   UNIX_SONAR_COMMAND_GUARD,
   upsertAgentHooks,
@@ -98,16 +96,6 @@ describe('shellQuoteBash', () => {
   });
 });
 
-describe('shellDoubleQuoteBash', () => {
-  it('wraps values in double quotes without escaping $', () => {
-    expect(shellDoubleQuoteBash('${CLAUDE_PROJECT_DIR}/a.sh')).toBe('"${CLAUDE_PROJECT_DIR}/a.sh"');
-  });
-
-  it('escapes embedded double quotes, backslashes, and backticks', () => {
-    expect(shellDoubleQuoteBash('a"b\\c`d')).toBe('"a\\"b\\\\c\\`d"');
-  });
-});
-
 describe('quoteWindowsHookScriptPath', () => {
   it('wraps the path in double quotes so spaces survive PowerShell -File parsing', () => {
     expect(quoteWindowsHookScriptPath('C:/Users/Jane Doe/.claude/hooks/x.ps1')).toBe(
@@ -165,51 +153,6 @@ describe('resolveAgentHookCommand', () => {
     expect(command).toBe("'.claude/hooks/sonar-secrets/build-scripts/pretool-secrets.sh'");
   });
 
-  it.skipIf(IS_WINDOWS)(
-    // Double-quoted, not single-quoted: single quotes would suppress the shell's own
-    // `$var`/`${var}` expansion, leaving the literal, unexpanded token in the path instead of
-    // letting Claude Code's substitution take effect.
-    'anchors the project-scope path to the given placeholder instead of cwd, double-quoted so it can still expand (Unix)',
-    () => {
-      const command = resolveAgentHookCommand(
-        fakeContext('/tmp/proj', 'project'),
-        '.claude',
-        SCRIPT,
-        '${CLAUDE_PROJECT_DIR}',
-      );
-      expect(command).toBe(
-        '"${CLAUDE_PROJECT_DIR}/.claude/hooks/sonar-secrets/build-scripts/pretool-secrets.sh"',
-      );
-    },
-  );
-
-  it.skipIf(!IS_WINDOWS)(
-    'anchors the project-scope path to the given placeholder instead of cwd (Windows)',
-    () => {
-      const command = resolveAgentHookCommand(
-        fakeContext('C:/tmp/proj', 'project'),
-        '.claude',
-        SCRIPT,
-        '${CLAUDE_PROJECT_DIR}',
-      );
-      expect(command).toBe(
-        'powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PROJECT_DIR}/.claude/hooks/sonar-secrets/build-scripts/pretool-secrets.ps1"',
-      );
-    },
-  );
-
-  it.skipIf(IS_WINDOWS)('ignores the placeholder for global scope (Unix)', () => {
-    const command = resolveAgentHookCommand(
-      fakeContext('/tmp/proj', 'global'),
-      '.claude',
-      SCRIPT,
-      '${CLAUDE_PROJECT_DIR}',
-    );
-    expect(command).toBe(
-      "'/tmp/proj/.claude/hooks/sonar-secrets/build-scripts/pretool-secrets.sh'",
-    );
-  });
-
   it.skipIf(!IS_WINDOWS)(
     'double-quotes an absolute global path that contains a space (Windows)',
     () => {
@@ -258,36 +201,6 @@ describe('resolveAgentHookCommand', () => {
       }
     },
   );
-});
-
-describe('createAgentHookEntry with projectDirPlaceholder', () => {
-  const projectScopeContext = {
-    targetRoot: '/tmp/proj',
-    scope: 'project',
-    attrs: {},
-    state: {} as never,
-    executionMode: 'install',
-    resolvedDependencies: new Map(),
-  } as unknown as IntegrationContext;
-
-  it('embeds the placeholder while keeping the marker detectable for dedup', () => {
-    const entry = createAgentHookEntry(
-      projectScopeContext,
-      '.claude',
-      'PreToolUse',
-      'Read',
-      'sonar-secrets',
-      'sonar-secrets/build-scripts/pretool-secrets',
-      { projectDirPlaceholder: '${CLAUDE_PROJECT_DIR}' },
-    );
-
-    expect(entry.hookConfig.hooks[0].command).toContain('${CLAUDE_PROJECT_DIR}/');
-    expect(entry.hookConfig.hooks[0].command).toContain('sonar-secrets');
-
-    const first = upsertAgentHooks(null, [entry]);
-    const second = upsertAgentHooks(first, [entry]);
-    expect(second.hooks?.PreToolUse).toHaveLength(1);
-  });
 });
 
 describe('upsertAgentHooks idempotency', () => {
@@ -349,45 +262,5 @@ describe('upsertAgentHooks idempotency', () => {
     expect(result.hooks?.PreToolUse).toHaveLength(1);
     // The retained entry is the freshly-quoted one.
     expect(result.hooks?.PreToolUse?.[0].hooks[0].command).toBe(entry.hookConfig.hooks[0].command);
-  });
-});
-
-describe('readOrInitJson', () => {
-  let workDir: string;
-
-  beforeEach(() => {
-    workDir = mkdtempSync(join(tmpdir(), 'sonar-readjson-test-'));
-  });
-
-  afterEach(() => {
-    rmSync(workDir, { recursive: true, force: true });
-  });
-
-  it('returns the default value when the file does not exist', async () => {
-    const missing = join(workDir, 'missing.json');
-
-    const result = await readOrInitJson(missing, { hooks: {} });
-
-    expect(result).toEqual({ hooks: {} });
-  });
-
-  it('returns the default value when the file contains malformed JSON', async () => {
-    const path = join(workDir, 'bad.json');
-    writeFileSync(path, '{ not valid json !!!', 'utf-8');
-
-    const result = await readOrInitJson(path, { fallback: true });
-
-    expect(result).toEqual({ fallback: true });
-  });
-
-  it('parses and returns the file contents when the JSON is valid', async () => {
-    const path = join(workDir, 'good.json');
-    writeFileSync(path, JSON.stringify({ hooks: { PreToolUse: ['x'] } }), 'utf-8');
-
-    const result = await readOrInitJson<{ hooks: { PreToolUse: string[] } }>(path, {
-      hooks: { PreToolUse: [] },
-    });
-
-    expect(result.hooks.PreToolUse).toEqual(['x']);
   });
 });

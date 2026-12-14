@@ -18,25 +18,22 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
+import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
+import { findGitRoot } from '@/core/host/git/discover.ts';
+import { canonicalizePath, pathComparisonKey, toRelativePosixPath } from '@/core/io/fs-utils.ts';
 import { isValidProjectKey } from '@/core/project-key.ts';
-import type { ProjectVisibility } from '@/core/server/projects.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-import { parseScannerProperties } from './scan/scanner-property.ts';
-import type { ScanOptions } from './steps/scan.ts';
+export const MISSING_PROJECT_HINT =
+  'Check the key, or name the folder without a key to create a project.';
 
 const MAX_NAME_LENGTH = 255;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-/** Make the scanner print its properties, which a detached run's unredacted log would keep. */
-const DETACH_FORBIDDEN_PROPERTIES = ['sonar.verbose', 'sonar.log.level'];
-
-/** The `sonar init` options that only apply when a project is created without repository binding. */
-export interface UnboundNewOptions {
-  projectKey?: string;
-  name?: string;
-  visibility?: ProjectVisibility;
-}
 
 export function validateProjectKey(key: string, label = '--project'): string {
   const trimmed = key.trim();
@@ -58,71 +55,190 @@ export function validateProjectName(name: string, label = '--name'): string {
   return trimmed;
 }
 
-export function validateVisibility(visibility: string): ProjectVisibility {
-  if (visibility === 'private' || visibility === 'public') {
-    return visibility;
+/**
+ * The onboarding path the caller consented to up front. It answers the matching prompts. Without
+ * it, a non-interactive run links the project found for the directory, or else binds a new one.
+ */
+export type InitIntent =
+  /** Link an existing project: the one found for the directory, or `projectKey`. */
+  | { kind: 'link'; projectKey?: string }
+  /** Link the existing project, or create one bound to the repository. */
+  | { kind: 'bind' };
+
+export function validateIntentOptions(rawOptions: {
+  link?: string | boolean;
+  bind?: boolean;
+  monorepo?: boolean;
+}): InitIntent | undefined {
+  if (rawOptions.link !== undefined && rawOptions.bind) {
+    throw new InvalidOptionError(
+      '--link, --bind cannot be combined: each picks a different onboarding path.',
+    );
   }
-  throw new InvalidOptionError('--visibility must be private or public.');
+  if (typeof rawOptions.link === 'string' && /[\\/]/.test(rawOptions.link)) {
+    throw new InvalidOptionError(
+      `--link takes a project key, not a folder (got '${rawOptions.link}').`,
+      'Put the folder first: sonar init <folder> --link.',
+    );
+  }
+  if (rawOptions.monorepo && typeof rawOptions.link === 'string') {
+    assertMonorepoLinkKey();
+  }
+  if (rawOptions.bind) {
+    return { kind: 'bind' };
+  }
+  if (rawOptions.link === undefined) {
+    return undefined;
+  }
+  return typeof rawOptions.link === 'string'
+    ? { kind: 'link', projectKey: validateProjectKey(rawOptions.link, '--link') }
+    : { kind: 'link' };
 }
 
-export function validateUnboundNewOptions(rawOptions: {
-  project?: string;
-  name?: string;
-  visibility?: string;
-}): UnboundNewOptions {
+/** A monorepo run maps many roots, so one project key cannot serve them. */
+function assertMonorepoLinkKey(): never {
+  throw new InvalidOptionError(
+    '--link <key> names one project, but several folders are given.',
+    "Name each folder's project: sonar init <folder>=<key> ...",
+  );
+}
+
+/** `--link [key]` takes the next word as its key, so `--link api` before the folder links a project named `api`. */
+export function warnLinkKeyNamesFolder(
+  options: { link?: string | boolean; folders?: readonly string[] },
+  console: Console,
+  cwd = process.cwd(),
+): void {
+  const { link } = options;
+  if (typeof link !== 'string' || (options.folders?.length ?? 0) > 0) {
+    return;
+  }
+  if (!isDirectory(resolve(cwd, link))) {
+    return;
+  }
+  console.warn(
+    `--link '${link}' is read as a project key, but a folder named '${link}' exists. To link that folder, put --link after it: sonar init ${link} --link.`,
+  );
+}
+
+/** An intent only goes unused when the directory was already linked, which is never changed. */
+export function warnIgnoredIntent(intent: InitIntent | undefined, console: Console): void {
+  if (!intent) {
+    return;
+  }
+  const relink =
+    intent.kind === 'link' && intent.projectKey
+      ? ` To link it to '${intent.projectKey}' instead, run 'sonar link ${intent.projectKey}'.`
+      : '';
+  console.warn(
+    `--${intent.kind} ignored: this directory is already linked in ${SHARED_PROJECT_CONFIG_FILE_NAME}.${relink}`,
+  );
+}
+
+/** A project root named on the command line: a directory of the repository, and its project's key unless left to be generated. */
+export interface MonorepoRootOption {
+  /** Forward-slash path relative to the repository root, without a leading `./`. */
+  path: string;
+  projectKey?: string;
+}
+
+/** Resolve all named folders before authentication or project creation. */
+export function parseFolders(
+  raw: readonly string[] = [],
+  cwd = process.cwd(),
+): {
+  projectRoot: string;
+  folders: MonorepoRootOption[];
+} {
+  const parsed = raw.map((arg) => parseFolder(arg, cwd));
+  const first = parsed.at(0);
+  if (!first) return { projectRoot: canonicalizePath(cwd), folders: [] };
+  const repository = findGitRoot(first.resolved);
+  const projectRoot = repository.isGit ? repository.gitRoot : first.resolved;
+  for (const [index, folder] of parsed.entries()) {
+    const earlier = parsed.slice(0, index);
+    if (
+      earlier.some(
+        (other) => pathComparisonKey(other.resolved) === pathComparisonKey(folder.resolved),
+      )
+    ) {
+      throw new InvalidOptionError(`Folder '${folder.path}' is named more than once.`);
+    }
+    if (folder.projectKey && earlier.some((other) => other.projectKey === folder.projectKey)) {
+      throw new InvalidOptionError(
+        `Folder arguments name project '${folder.projectKey}' more than once.`,
+      );
+    }
+    const current = findGitRoot(folder.resolved);
+    if (
+      parsed.length > 1 &&
+      (!repository.isGit ||
+        !current.isGit ||
+        pathComparisonKey(current.gitRoot) !== pathComparisonKey(projectRoot))
+    ) {
+      throw new InvalidOptionError('All folders must be in the same git repository.');
+    }
+  }
   return {
-    projectKey:
-      rawOptions.project === undefined ? undefined : validateProjectKey(rawOptions.project),
-    name: rawOptions.name === undefined ? undefined : validateProjectName(rawOptions.name),
-    visibility:
-      rawOptions.visibility === undefined ? undefined : validateVisibility(rawOptions.visibility),
+    projectRoot,
+    folders: parsed.map(({ resolved, projectKey }) => ({
+      path: toRelativePosixPath(resolved, projectRoot) || '.',
+      projectKey,
+    })),
   };
 }
 
-export function warnIgnoredUnboundNewOptions(options: UnboundNewOptions, console: Console): void {
-  const ignored = [
-    options.projectKey === undefined ? null : '--project',
-    options.name === undefined ? null : '--name',
-    options.visibility === undefined ? null : '--visibility',
-  ].filter((option) => option !== null);
-  if (ignored.length > 0) {
-    console.warn(
-      `${ignored.join(', ')} ignored: only applicable when a new project is created without repository binding.`,
-    );
+function parseFolder(raw: string, cwd: string): MonorepoRootOption & { resolved: string } {
+  // A path can contain equals signs; only the last separator can introduce a key.
+  const separator = raw.lastIndexOf('=');
+  const keyed = separator >= 0 && !/[\\/]/.test(raw.slice(separator + 1));
+  const path = keyed ? raw.slice(0, separator) : raw;
+  if (!path || CONTROL_CHARACTERS.test(path)) {
+    throw new InvalidOptionError(`Invalid folder '${raw}'.`);
   }
-}
-
-export function validateScanOptions(options: {
-  scannerProperty?: string[];
-  verbose?: boolean;
-  detach?: boolean;
-}): ScanOptions {
-  if (options.detach && options.verbose) {
-    throw new InvalidOptionError(
-      '--detach cannot be combined with --verbose: a background scanner writes to its log file only.',
-    );
-  }
-  const scannerProperties = parseScannerProperties(options.scannerProperty);
-  const verboseProperty = DETACH_FORBIDDEN_PROPERTIES.find((key) => scannerProperties.has(key));
-  if (options.detach && verboseProperty) {
-    throw new InvalidOptionError(
-      `--detach cannot be combined with --scanner-property ${verboseProperty}: a background scanner's log is not redacted.`,
-    );
-  }
+  const resolved = canonicalizePath(resolve(cwd, path));
+  const kind = pathKind(resolved);
+  if (kind === 'file') throw new InvalidOptionError(`'${path}' is a file, not a folder.`);
+  if (kind !== 'directory') throw new InvalidOptionError(`Folder '${path}' does not exist.`);
   return {
-    scannerProperties,
-    verbose: options.verbose === true,
-    detach: options.detach === true,
+    path,
+    resolved,
+    projectKey: keyed ? validateProjectKey(raw.slice(separator + 1), 'Folder key') : undefined,
   };
 }
 
-/** Warns when scan-only flags were given but no scan ran. Never names a property value. */
-export function warnIgnoredScanOptions(flags: ScanOptions, console: Console): void {
-  const ignored = [
-    flags.scannerProperties.size === 0 ? null : '--scanner-property',
-    flags.detach ? '--detach' : null,
-  ].filter((flag) => flag !== null);
-  if (ignored.length > 0) {
-    console.warn(`${ignored.join(', ')} ignored: only applicable when the first analysis runs.`);
+function pathKind(path: string): 'directory' | 'file' | 'missing' {
+  try {
+    return statSync(path).isDirectory() ? 'directory' : 'file';
+  } catch {
+    // Missing and unreadable paths both prevent onboarding.
+    return 'missing';
+  }
+}
+
+function isDirectory(path: string): boolean {
+  return pathKind(path) === 'directory';
+}
+
+/** Removed options remain recognizable only to provide migration guidance. */
+export function rejectRemovedFolderOptions(options: {
+  path?: string;
+  root?: readonly string[];
+  monorepo?: boolean;
+}): void {
+  if (options.path !== undefined || options.root !== undefined || options.monorepo) {
+    throw new InvalidOptionError(
+      '--path, --root and --monorepo are no longer supported.',
+      'Name the folders instead: sonar init services/api services/web',
+    );
+  }
+}
+
+export function validateDopSetting(
+  dopSetting: string | undefined,
+  connectionType: ResolvedAuth['connectionType'],
+): void {
+  if (dopSetting !== undefined && connectionType === 'cloud') {
+    throw new InvalidOptionError('--dop-setting is only supported on SonarQube Server.');
   }
 }

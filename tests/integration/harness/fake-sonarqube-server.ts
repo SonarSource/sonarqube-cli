@@ -30,7 +30,7 @@ import type {
   SonarQubeIssue,
 } from '@/core/server/types.ts';
 
-import { recordedCloudAuthServerUrl } from './cloud-auth-url.js';
+import { recordedCloudAuthServerUrl, type RecordedCloudRegion } from './cloud-auth-url.js';
 import {
   FakeArchitecture,
   fakeMainBranchId,
@@ -66,6 +66,7 @@ export interface SqaaIssueConfig {
 export interface SqaaResponseConfig {
   issues?: SqaaIssueConfig[];
   errors?: Array<{ code: string; message: string }>;
+  beforeSqaaResponse?: () => Promise<void>;
 }
 
 export interface ComponentTreeFileConfig {
@@ -496,7 +497,7 @@ export class FakeSonarQubeServer {
    * SonarQube Cloud URL stored in auth state / passed to `--server` for Cloud fakes.
    * HTTP still targets {@link baseUrl} via SONARQUBE_CLI_SONARCLOUD_* env overrides.
    */
-  recordedAuthServerUrl(region: 'eu' | 'us' = 'eu'): string {
+  recordedAuthServerUrl(region: RecordedCloudRegion = 'eu'): string {
     if (!this.treatAsCloud) {
       return this.baseUrl();
     }
@@ -600,13 +601,16 @@ export class FakeSonarQubeServerBuilder {
   private currentUserId = 'fake-user-uuid';
   private readonly dopRepositoriesByOrgId: Map<string, DopRepositoryConfig[]> = new Map();
   /** Keyed by org legacy id, for `GET /dop-translation/organization-bindings`. */
-  private readonly organizationBindingsByOrgId: Map<string, string> = new Map();
+  private readonly organizationBindingsByOrgId: Map<
+    string,
+    { devOpsPlatform: string; devOpsPlatformUrl?: string }
+  > = new Map();
   /** Bindings that show up only after some lookups, as when the user finishes linking in the browser. */
   private readonly organizationBindingsAppearingLater: Map<
     string,
     { devOpsPlatform: string; afterLookups: number; lookups: number }
   > = new Map();
-  private readonly projectKeysByGitRemote: Map<string, string> = new Map();
+  private readonly projectKeysByGitRemote: Map<string, string[]> = new Map();
   private readonly otherOrgGitRemotes: Set<string> = new Set();
   private revokeTokenStatusCode = 204;
   private revokeTokenResponseBody = '';
@@ -616,6 +620,7 @@ export class FakeSonarQubeServerBuilder {
   private sqaaStatusBody?: string;
   private sqaaPayloadLimit?: { maxRequestSize?: number; maxFiles?: number };
   private scaEnabled?: boolean;
+  private packageCheckEnabled?: boolean;
   private cagEntitlementStatusCode?: number;
   private cagEntitlementStatusBody?: string;
   private sqaaEntitlementStatusCode?: number;
@@ -629,7 +634,6 @@ export class FakeSonarQubeServerBuilder {
   private organizationsSearchErrorCode?: number;
   private projectsSearchErrorStatusCode?: number;
   private projectsSearchErrorBody?: string;
-  private projectCreateErrorBody?: string;
   private organizationCreateErrorStatus?: number;
   private subscriptionCreateErrorStatus?: number;
   private organizationHiddenLookups = 0;
@@ -741,11 +745,14 @@ export class FakeSonarQubeServerBuilder {
 
   /**
    * Configure `/dop-translation/organization-bindings`, overriding the value otherwise derived
-   * from the org's `alm.key`. The CLI only consults this endpoint when the org record has no
-   * `alm`, so a test needs both to exercise the fallback.
+   * from the org's `alm` metadata.
    */
-  withOrganizationBinding(organizationId: string, devOpsPlatform: string): this {
-    this.organizationBindingsByOrgId.set(organizationId, devOpsPlatform);
+  withOrganizationBinding(
+    organizationId: string,
+    devOpsPlatform: string,
+    devOpsPlatformUrl?: string,
+  ): this {
+    this.organizationBindingsByOrgId.set(organizationId, { devOpsPlatform, devOpsPlatformUrl });
     return this;
   }
 
@@ -771,7 +778,13 @@ export class FakeSonarQubeServerBuilder {
    * resolves the URL to a project id, then `GET /api/components/search_projects` resolves the id to a key.
    */
   withGitRemoteBinding(remoteUrl: string, projectKey: string): this {
-    this.projectKeysByGitRemote.set(remoteUrl, projectKey);
+    this.projectKeysByGitRemote.set(remoteUrl, [projectKey]);
+    return this;
+  }
+
+  /** Like {@link withGitRemoteBinding}, for a monorepo whose remote is bound to several projects. */
+  withGitRemoteBindings(remoteUrl: string, projectKeys: string[]): this {
+    this.projectKeysByGitRemote.set(remoteUrl, projectKeys);
     return this;
   }
 
@@ -848,12 +861,6 @@ export class FakeSonarQubeServerBuilder {
   /** Make POST /billing/subscriptions fail with this status, so the organization stays unsubscribed. */
   withSubscriptionCreateRejected(status: number): this {
     this.subscriptionCreateErrorStatus = status;
-    return this;
-  }
-
-  /** Make POST /api/projects/create reject with a 400 and this body. */
-  withProjectCreateRejected(body: string): this {
-    this.projectCreateErrorBody = body;
     return this;
   }
 
@@ -1031,8 +1038,9 @@ export class FakeSonarQubeServerBuilder {
    * When unset (default), both endpoints return 404 to simulate a server
    * without Sonar Advanced Security installed.
    */
-  withScaEnabled(enabled: boolean): this {
+  withScaEnabled(enabled: boolean, options: { packageCheckEnabled?: boolean } = {}): this {
     this.scaEnabled = enabled;
+    this.packageCheckEnabled = options.packageCheckEnabled;
     return this;
   }
 
@@ -1197,6 +1205,7 @@ export class FakeSonarQubeServerBuilder {
       cagEntitlementOrgs,
       privateProjectsEntitlements,
       scaEnabled,
+      packageCheckEnabled,
       cagEntitlementStatusCode,
       cagEntitlementStatusBody,
       sqaaEntitlementStatusCode,
@@ -1211,7 +1220,6 @@ export class FakeSonarQubeServerBuilder {
       organizationsSearchErrorCode,
       projectsSearchErrorStatusCode,
       projectsSearchErrorBody,
-      projectCreateErrorBody,
       organizationCreateErrorStatus,
       subscriptionCreateErrorStatus,
       organizationHiddenLookups,
@@ -2062,9 +2070,9 @@ export class FakeSonarQubeServerBuilder {
           if (projectBindingsStatusCode !== 200) {
             return new Response('{}', { status: projectBindingsStatusCode });
           }
-          const projectKey = projectKeysByGitRemote.get(query.url ?? '');
-          const bindings = projectKey
-            ? [{ projectId: `id-${projectKey}` }]
+          const boundKeys = projectKeysByGitRemote.get(query.url ?? '');
+          const bindings = boundKeys
+            ? boundKeys.map((projectKey) => ({ projectId: `id-${projectKey}` }))
             : otherOrgGitRemotes.has(query.url ?? '')
               ? [{ projectId: 'id-in-another-org' }]
               : [];
@@ -2075,7 +2083,9 @@ export class FakeSonarQubeServerBuilder {
 
         if (path === '/api/components/search_projects' && req.method === 'GET') {
           const projectIds = (query.projectIds ?? '').split(',');
-          const components = [...projectKeysByGitRemote.values(), ...projects.keys()]
+          const components = [
+            ...new Set([...[...projectKeysByGitRemote.values()].flat(), ...projects.keys()]),
+          ]
             .filter((key) => projectIds.includes(`id-${key}`))
             .map((key) => ({ key }));
           return new Response(JSON.stringify({ components }), {
@@ -2101,13 +2111,19 @@ export class FakeSonarQubeServerBuilder {
           if (appearingLater) {
             appearingLater.lookups += 1;
           }
+          const explicitBinding = organizationBindingsByOrgId.get(query.organizationId ?? '');
           const devOpsPlatform =
             (appearingLater && appearingLater.lookups > appearingLater.afterLookups
               ? appearingLater.devOpsPlatform
               : undefined) ??
-            organizationBindingsByOrgId.get(query.organizationId ?? '') ??
+            explicitBinding?.devOpsPlatform ??
             org?.alm?.key;
-          const organizationBindings = devOpsPlatform ? [{ devOpsPlatform }] : [];
+          const devOpsPlatformUrl = explicitBinding
+            ? explicitBinding.devOpsPlatformUrl
+            : org?.alm?.url;
+          const organizationBindings = devOpsPlatform
+            ? [{ devOpsPlatform, devOpsPlatformUrl }]
+            : [];
           return new Response(
             JSON.stringify({
               organizationBindings,
@@ -2190,22 +2206,6 @@ export class FakeSonarQubeServerBuilder {
           return new Response(
             JSON.stringify({
               entitlements: allowed ? [{ allowedFeatures: ['privateProjects'] }] : [],
-            }),
-            { headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-
-        if (path === '/api/projects/create' && req.method === 'POST') {
-          if (projectCreateErrorBody !== undefined) {
-            return new Response(projectCreateErrorBody, {
-              status: 400,
-              headers: { 'Content-Type': 'application/json' },
-            });
-          }
-          const params = new URLSearchParams(body ?? '');
-          return new Response(
-            JSON.stringify({
-              project: { key: params.get('project'), name: params.get('name') },
             }),
             { headers: { 'Content-Type': 'application/json' } },
           );
@@ -2319,7 +2319,7 @@ export class FakeSonarQubeServerBuilder {
               headers: { 'Content-Type': 'application/json' },
             });
           }
-          return new Response(JSON.stringify({ enabled: scaEnabled }), {
+          return new Response(JSON.stringify({ enabled: scaEnabled, packageCheckEnabled }), {
             headers: { 'Content-Type': 'application/json' },
           });
         }
@@ -2478,6 +2478,7 @@ export class FakeSonarQubeServerBuilder {
             }
           }
 
+          await sqaaResponse.beforeSqaaResponse?.();
           let issueFileIndex = 0;
           const issues = (sqaaResponse.issues ?? []).map((i) => ({
             rule: i.rule,

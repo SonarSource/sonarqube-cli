@@ -23,75 +23,91 @@ import {
   isSonarQubeCloud,
   isValidServerUrl,
 } from '@/core/auth/auth-resolver.ts';
-import { CommandFailedError } from '@/core/commands/command-error.ts';
-import { SONARCLOUD_URL, SONARCLOUD_US_URL } from '@/core/config-constants.ts';
-import { discoverServer } from '@/core/project-discovery/project-info.ts';
+import { CancelledByUserError } from '@/core/commands/command-error.ts';
+import { SONARCLOUD_AU_URL, SONARCLOUD_URL, SONARCLOUD_US_URL } from '@/core/config-constants.ts';
+import { discoverServerFromConfig } from '@/core/project-discovery/project-info.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-export async function confirmServerTrust(server: string, console: Console): Promise<void> {
+export interface ResolvedServer {
+  server: string;
+  /** Absolute path of the project file that supplied `server`, when one did. */
+  configFile?: string;
+}
+
+export async function confirmServerTrust(
+  server: string,
+  console: Console,
+  configFile?: string,
+): Promise<void> {
   if (isSonarQubeCloud(server)) {
     return;
   }
   console.warn('Only connect to servers you trust.');
-  const confirmed = await console.confirmPrompt(`Connect to: ${server}?`, false);
+  const fromFile = configFile ? ` from ${configFile}` : '';
+  const confirmed = await console.confirmPrompt(`Connect to: ${server}${fromFile}?`, false);
   if (!confirmed) {
-    throw new CommandFailedError('Login cancelled');
+    throw new CancelledByUserError('Login cancelled');
   }
 }
 
 export async function resolveServer(
   serverOption: string | undefined,
   console: Console,
-): Promise<string> {
-  let server: string;
+): Promise<ResolvedServer> {
   if (serverOption) {
-    server = serverOption;
-  } else {
-    const configServer = await discoverServer(console);
-    if (configServer) {
-      assertValidServerUrl(
-        configServer,
-        'Fix serverUrl in .sonar-config.json or pass --server <url>.',
-      );
-      return configServer;
-    }
-    server = await selectServerFromPrompt(console);
+    assertValidServerUrl(
+      serverOption,
+      "Run 'sonar auth login' again and enter an HTTP(S) URL with a host.",
+    );
+    return { server: serverOption };
   }
+
+  const discovered = await discoverServerFromConfig(console);
+  if (discovered) {
+    assertValidServerUrl(
+      discovered.value,
+      'Fix serverUrl in .sonar-config.json or pass --server <url>.',
+    );
+    return { server: discovered.value, configFile: discovered.configFile };
+  }
+
+  const server = await selectServerFromPrompt(console);
   assertValidServerUrl(
     server,
     "Run 'sonar auth login' again and enter an HTTP(S) URL with a host.",
   );
-  return server;
+  return { server };
 }
 
-async function selectServerFromPrompt(console: Console): Promise<string> {
-  const serverType = await console.selectPrompt('Where would you like to connect?', [
-    { value: 'cloud', label: 'SonarQube Cloud' },
-    { value: 'server', label: 'SonarQube Server (self-hosted)' },
-  ]);
+const SERVER_SELECTION_CANCELLED = 'Server selection cancelled';
 
-  if (serverType === null) {
-    throw new CommandFailedError('Server selection cancelled');
-  }
+async function selectServerFromPrompt(console: Console): Promise<string> {
+  const serverType = await console
+    .selectPromptResult('Where would you like to connect?', [
+      { value: 'cloud', label: 'SonarQube Cloud' },
+      { value: 'server', label: 'SonarQube Server (self-hosted)' },
+    ])
+    .onCancellation(SERVER_SELECTION_CANCELLED)
+    .orThrow();
 
   if (serverType === 'cloud') {
-    const region = await console.selectPrompt('Which SonarQube Cloud region?', [
-      { value: SONARCLOUD_URL, label: 'EU (sonarcloud.io)' },
-      { value: SONARCLOUD_US_URL, label: 'US (sonarqube.us)' },
-    ]);
-    if (region === null) {
-      throw new CommandFailedError('Server selection cancelled');
-    }
-    return region;
+    return console
+      .selectPromptResult('Which SonarQube Cloud region?', [
+        { value: SONARCLOUD_URL, label: 'EU (sonarcloud.io)' },
+        { value: SONARCLOUD_US_URL, label: 'US (sonarqube.us)' },
+        { value: SONARCLOUD_AU_URL, label: 'AU (sonarqube.au)' },
+      ])
+      .onCancellation(SERVER_SELECTION_CANCELLED)
+      .orThrow();
   }
 
-  const url = await console.promptUntilValid(
-    'Enter server URL',
-    (v) => !!v.trim() && isValidServerUrl(v.trim()),
-    'Please enter a valid URL (for example https://sonarqube.mycompany.com/sonarqube).',
-  );
-  if (url === null) {
-    throw new CommandFailedError('Server selection cancelled');
-  }
+  const url = await console
+    .promptUntilValidResult(
+      'Enter server URL',
+      (v) => !!v.trim() && isValidServerUrl(v.trim()),
+      'Please enter a valid URL (for example https://sonarqube.mycompany.com/sonarqube).',
+    )
+    .onCancellation(SERVER_SELECTION_CANCELLED)
+    .orThrow();
   return url.trim();
 }

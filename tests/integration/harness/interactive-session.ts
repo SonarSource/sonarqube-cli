@@ -29,9 +29,19 @@ const ENTER = '\r';
 const CTRL_C = '\x03';
 const ARROW_UP = '\x1b[A';
 const ARROW_DOWN = '\x1b[B';
+const ARROW_RIGHT = '\x1b[C';
+const ARROW_LEFT = '\x1b[D';
 const SPACE = ' ';
+const TAB = '\t';
 
 export type PromptText = string | RegExp;
+
+/** What the session needs from a stream reader; Bun and Node type their readers differently. */
+type StreamReader = {
+  read(): Promise<{ done: boolean; value?: Uint8Array }>;
+  cancel(): Promise<void>;
+  releaseLock(): void;
+};
 
 export type InteractiveSessionOptions = {
   timeoutMs?: number;
@@ -151,6 +161,7 @@ export class InteractiveSession {
 
   private rawStdout = '';
   private rawStderr = '';
+  private stdoutReader: StreamReader | undefined;
   /** Byte offset into `rawStdout` (monotonic — that buffer only grows). */
   private consumed = 0;
   /** Raw-stdout offset at the last write; next waitText ignores output already on screen. */
@@ -181,8 +192,10 @@ export class InteractiveSession {
   }
 
   private start(): void {
+    const stdoutReader = this.proc.stdout.getReader();
+    this.stdoutReader = stdoutReader;
     this.readersDone = Promise.all([
-      this.consume(this.proc.stdout, (chunk) => {
+      this.consume(stdoutReader, (chunk) => {
         this.rawStdout += chunk;
         if (this.browserToken && !this.tokenDelivered) {
           this.tokenDelivered = tryDeliverToken(
@@ -193,7 +206,7 @@ export class InteractiveSession {
         }
         this.notify();
       }),
-      this.consume(this.proc.stderr, (chunk) => {
+      this.consume(this.proc.stderr.getReader(), (chunk) => {
         this.rawStderr += chunk;
         this.notify();
       }),
@@ -262,8 +275,20 @@ export class InteractiveSession {
     this.write(ARROW_DOWN);
   }
 
+  keyRight(): void {
+    this.write(ARROW_RIGHT);
+  }
+
+  keyLeft(): void {
+    this.write(ARROW_LEFT);
+  }
+
   keySpace(): void {
     this.write(SPACE);
+  }
+
+  keyTab(): void {
+    this.write(TAB);
   }
 
   keyCtrlC(): void {
@@ -282,6 +307,13 @@ export class InteractiveSession {
   async waitForExit(): Promise<CliResult> {
     this.resultPromise ??= this.collectResult(false);
     return this.resultPromise;
+  }
+
+  /** Stop reading the CLI's stdout, like a client that crashed: later writes fail with EPIPE. */
+  async closeStdout(): Promise<void> {
+    const reader = this.stdoutReader;
+    this.stdoutReader = undefined;
+    await reader?.cancel();
   }
 
   kill(): void {
@@ -382,12 +414,8 @@ export class InteractiveSession {
     });
   }
 
-  private async consume(
-    stream: ReadableStream<Uint8Array>,
-    onChunk: (text: string) => void,
-  ): Promise<void> {
+  private async consume(reader: StreamReader, onChunk: (text: string) => void): Promise<void> {
     const decoder = new TextDecoder();
-    const reader = stream.getReader();
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -401,6 +429,9 @@ export class InteractiveSession {
         onChunk(tail);
       }
     } finally {
+      if (this.stdoutReader === reader) {
+        this.stdoutReader = undefined;
+      }
       reader.releaseLock();
     }
   }

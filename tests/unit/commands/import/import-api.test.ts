@@ -21,9 +21,11 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { ImportApiClient } from '@/commands/import/import-api.ts';
+import { ImportProgress } from '@/commands/import/import-progress.ts';
 import { SONARCLOUD_URL } from '@/core/config-constants.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
 
+import { FakeConsole } from '../../../_common/fake-console.ts';
 import { mockFetch } from '../../helpers/mock-fetch.ts';
 
 describe('ImportApiClient.importRepository', () => {
@@ -41,6 +43,43 @@ describe('ImportApiClient.importRepository', () => {
     fetchSpy = mockFetch({ projects: [{ projectKey: 'org_repository' }] });
 
     expect(await client().importRepository('org', 'install-key')).toBe('org_repository');
+  });
+
+  it('keeps all refusal details in one TTY progress row across redraws', async () => {
+    const summary = 'Could not provision some of the projects (0/1)';
+    const detail = 'repository: A project with this key already exists';
+    fetchSpy = mockFetch(
+      { errors: [{ msg: summary }, { msg: detail }, { msg: detail }] },
+      { status: 400 },
+    );
+    const error: unknown = await client()
+      .provisionProject('org', 'install-key')
+      .catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(Error);
+
+    const chunks: string[] = [];
+    const stdout = spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      chunks.push(String(chunk));
+      return true;
+    });
+    try {
+      const progress = new ImportProgress({ console: new FakeConsole(), isTTY: true });
+      progress.setTotal(2);
+      progress.addRepos(['repository', 'other']);
+      progress.update('repository', 'failed', (error as Error).message);
+      progress.update('other', 'done');
+    } finally {
+      stdout.mockRestore();
+    }
+
+    const failureRows = chunks
+      .flatMap((chunk) => chunk.split('\n'))
+      .filter((line) => line.includes(summary));
+    expect(failureRows).toHaveLength(2);
+    for (const row of failureRows) {
+      expect(row).toContain(`${summary}; ${detail}`);
+      expect(row.split(detail)).toHaveLength(2);
+    }
   });
 
   it('rejects when the server provisioned no project', async () => {

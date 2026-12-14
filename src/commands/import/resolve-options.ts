@@ -18,23 +18,38 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
+import {
+  CancelledByUserError,
+  CommandFailedError,
+  InvalidOptionError,
+} from '@/core/commands/command-error.ts';
 import type { Console, MultiSelectOption } from '@/core/ui/console.ts';
 
+import { resolveBitbucketWorkspace } from './bitbucket-workspace.ts';
 import type { DopRepository, ImportApiClient } from './import-api.ts';
 import {
   type FetchPage,
   isAlreadyImported,
-  iterateRepoPages,
   type OnlyPrivateProjects,
   RepositoryCollection,
   type SkippedRepo,
 } from './repository-collection';
+import { findReposBySlugs } from './repository-matching.ts';
 
 /** The user backed out of repository selection, as opposed to the import failing. */
-export class ImportCancelledError extends CommandFailedError {}
+export class ImportCancelledError extends CancelledByUserError {}
 
 const GITHUB_ALM_KEY = 'github';
+
+/** Importing repositories requires administrator access to the selected organization. */
+export class OrganizationImportPermissionError extends CommandFailedError {
+  constructor(orgKey: string) {
+    super(`You must be an administrator of organization '${orgKey}' to import repositories.`, {
+      remediationHint: 'Ask an administrator of this organization to run the import instead.',
+    });
+    this.name = 'OrganizationImportPermissionError';
+  }
+}
 
 export interface ResolvedOrg {
   key: string;
@@ -119,6 +134,7 @@ async function resolveOrgByKey(client: ImportApiClient, orgKey: string): Promise
     (err) => {
       throw new CommandFailedError(`Failed to look up organization '${orgKey}': ${err.message}`, {
         remediationHint: 'Check your network connection and authentication, then retry.',
+        cause: err,
       });
     },
   );
@@ -130,10 +146,7 @@ async function resolveOrgByKey(client: ImportApiClient, orgKey: string): Promise
   }
 
   if (org.actions?.admin !== true) {
-    throw new CommandFailedError(
-      `You must be an administrator of organization '${orgKey}' to import repositories.`,
-      { remediationHint: 'Ask an administrator of this organization to run the import instead.' },
-    );
+    throw new OrganizationImportPermissionError(orgKey);
   }
 
   return {
@@ -163,7 +176,10 @@ export async function resolveAlmKey(
     (err) => {
       throw new CommandFailedError(
         `Failed to look up the DevOps platform for organization '${orgKey}': ${err.message}`,
-        { remediationHint: 'Check your network connection and authentication, then retry.' },
+        {
+          remediationHint: 'Check your network connection and authentication, then retry.',
+          cause: err,
+        },
       );
     },
   );
@@ -303,6 +319,7 @@ export interface RepoSource {
   notFoundHint: string;
   almKey: string | undefined;
   onlyPrivateProjects: OnlyPrivateProjects;
+  bitbucketWorkspace?: string;
 }
 
 /**
@@ -346,6 +363,12 @@ export async function resolveRepos(
     });
   }
 
+  const needsBitbucketWorkspace =
+    almKey === 'bitbucket' && opts.repo?.some((slug) => slug.includes('/'));
+  const bitbucketWorkspace = needsBitbucketWorkspace
+    ? await resolveBitbucketWorkspace(client, orgKey)
+    : undefined;
+
   return selectRepos(
     {
       fetchPage: (pageIndex, pageSize) =>
@@ -354,7 +377,10 @@ export async function resolveRepos(
       platformScope: "the selected organization's DevOps platform",
       noRepositoriesHint:
         'The organization may have no repositories visible to its connected DevOps platform, or the platform connection may need to be reconfigured.',
-      notFoundHint: 'Check that the repository slug(s) are correct and visible to the org.',
+      notFoundHint: needsBitbucketWorkspace
+        ? 'Check that the repository slug(s) are correct, visible to the org, and that the workspace matches the linked Bitbucket workspace.'
+        : 'Check that the repository slug(s) are correct and visible to the org.',
+      bitbucketWorkspace,
       almKey,
       onlyPrivateProjects,
     },
@@ -478,11 +504,10 @@ async function resolveOnboardingMode(
   // instead of ending the command, so the user can pick a different mode rather than starting
   // `sonar import` over from scratch.
   for (;;) {
-    const choice = await console.selectPrompt('How do you want to import repositories?', options);
-
-    if (choice === null) {
-      throw new ImportCancelledError('Repository selection cancelled');
-    }
+    const choice = await console
+      .selectPromptResult('How do you want to import repositories?', options)
+      .mapErr(() => new ImportCancelledError('Repository selection cancelled'))
+      .orThrow();
     if (choice === RECOMMENDED) {
       return { kind: 'streaming', collection, regex: undefined };
     }
@@ -508,7 +533,12 @@ async function resolveReposBySlug(
   allowImported: boolean,
 ): Promise<ResolvedRepo[]> {
   const { almKey, onlyPrivateProjects } = source;
-  const matches = await findReposBySlugs(source.fetchPage, slugs);
+  const matches = await findReposBySlugs(
+    source.fetchPage,
+    slugs,
+    almKey,
+    source.bitbucketWorkspace,
+  );
 
   const notFound = slugs.filter((slug) => !matches.has(slug));
   if (notFound.length > 0) {
@@ -557,7 +587,7 @@ async function resolveReposBySlug(
     );
   }
 
-  return slugs.map((slug) => {
+  const repos = slugs.map((slug) => {
     const repo = matches.get(slug);
     if (!repo) {
       throw new CommandFailedError(`Repository '${slug}' not found.`);
@@ -568,6 +598,9 @@ async function resolveReposBySlug(
       boundProjectIds: repo.boundProjectIds,
     };
   });
+  return almKey === 'bitbucket'
+    ? [...new Map(repos.map((repo) => [repo.installationKey, repo])).values()]
+    : repos;
 }
 
 /**
@@ -605,30 +638,6 @@ async function resolveStreamingImport(
   }
 
   return { kind: 'streaming', collection, regex };
-}
-
-/**
- * Fetch an org's repositories page by page, stopping as soon as every requested slug has been
- * matched instead of always scanning the whole org.
- */
-async function findReposBySlugs(
-  fetchPage: FetchPage,
-  slugs: string[],
-): Promise<Map<string, DopRepository>> {
-  const remaining = new Set(slugs);
-  const found = new Map<string, DopRepository>();
-
-  for await (const { repositories } of iterateRepoPages(fetchPage)) {
-    for (const repo of repositories) {
-      if (remaining.has(repo.slug)) {
-        found.set(repo.slug, repo);
-        remaining.delete(repo.slug);
-      }
-    }
-    if (remaining.size === 0) break;
-  }
-
-  return found;
 }
 
 /**

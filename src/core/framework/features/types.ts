@@ -61,6 +61,12 @@ export interface IntegrationInvocation<TOptions = Record<string, unknown>> {
   state: CliState;
 }
 
+export interface InspectInstalledContext {
+  /** Whether CLI state records this feature as installed. */
+  recorded: boolean;
+  console: Console;
+}
+
 export interface FeatureAvailability {
   /** `undefined` means the availability check failed. */
   available: boolean | undefined;
@@ -106,6 +112,7 @@ export interface FeatureApplication<TOptions = Record<string, unknown>> {
   force?: boolean;
   attrs?: Record<string, IntegrationStateAttribute>;
   installed: boolean;
+  removeExternal?: () => Promise<void>;
   available: boolean | undefined;
   unavailableReason?: string;
   subfeatureApplications: SubfeatureApplication<TOptions>[];
@@ -124,6 +131,8 @@ export interface FeatureSelectionResult<TOptions = Record<string, unknown>> {
   toRemove: FeatureApplication<TOptions>[];
   /** Ids of features offered (`ask`) and deliberately declined; feeds telemetry's `features_declined`. */
   declined: string[];
+  /** Declined features recorded in state but no longer present; only their state entry is dropped. */
+  forgotten?: FeatureApplication<TOptions>[];
 }
 
 export type FeaturePreview = string | ((activeSubfeatureIds: readonly string[]) => string);
@@ -136,6 +145,13 @@ export interface FeatureDeclaration<TOptions = Record<string, unknown>> {
   isAvailable?: (invocation: IntegrationInvocation<TOptions>) => MaybePromise<FeatureAvailability>;
   /** Installed whenever available, never prompted. */
   required?: boolean;
+  /** False for one-off actions owned externally, which must not be removed or reconciled by the CLI. */
+  recordInstallation?: boolean;
+  /** Inspect externally owned state only when the user chooses Customize. */
+  inspectInstalled?: (
+    targetRoot: string,
+    context: InspectInstalledContext,
+  ) => MaybePromise<(() => Promise<void>) | null | string | undefined>;
   targetRoot?: FeatureTargetRoot<TOptions>;
   scope?: FeatureScope<TOptions>;
   dependencies?: DependencyDeclaration[];
@@ -152,6 +168,8 @@ export interface FeatureDeclaration<TOptions = Record<string, unknown>> {
    * when this feature is installed.
    */
   postInstallExample?: PostInstallExample;
+  /** Shown at the end of setup when this optional feature fails. */
+  postFailureExample?: PostInstallExample;
 }
 
 /**
@@ -192,12 +210,20 @@ export interface LegacyFeatureDeclaration {
   removable: boolean;
 }
 
+export interface FeatureSkipped {
+  reason: string;
+  instructions?: string[];
+}
+
 export interface FeatureOperation {
   id: string;
   displayName?: string;
   version?: string;
   shouldApply?: (context: IntegrationContext) => MaybePromise<boolean>;
-  apply: (context: IntegrationContext) => MaybePromise<void>;
+  /** Return a FeatureSkipped after an expected failure to report it without recording the feature. */
+  apply: (
+    context: IntegrationContext,
+  ) => MaybePromise<void> | FeatureSkipped | Promise<FeatureSkipped | undefined>;
   undo?: (context: IntegrationContext) => MaybePromise<void>;
 }
 

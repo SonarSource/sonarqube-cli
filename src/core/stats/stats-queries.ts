@@ -23,26 +23,31 @@ import {
   type AggregateRow,
   allTimeAgentHitRate,
   allTimeRuleCounts,
-  allTimeSecretRuleCounts,
   attachRuleMessages,
   buildAllTimeFields,
   buildSecretTypeBreakdown,
   buildWindowFields,
+  byRunsDescending,
   DAY_MS,
   getAggregate,
+  groupRulesByShortKey,
   parseRow,
   rankTopRules,
   type RawRow,
   resolveSinceMs,
+  type RuleMessage,
   windowAgentHitRate,
   windowDaily,
   windowDailyDependencyRisks,
   windowDailySecretsBlocked,
+  windowDailySecretsDetected,
+  windowDailyVortexIssues,
   windowRuleCounts,
-  windowSecretRuleCounts,
   windowStopped,
 } from './stats-aggregation.ts';
+import { SCA_ANALYZER, SECRETS_ANALYZER, VORTEX_ANALYZER } from './stats-constants.ts';
 import type { StatsAllTimeTotals, StatsSinceChoice, StatsSummary } from './stats-summary-types.ts';
+import type { StatsAnalyzer } from './store.ts';
 
 export type {
   StatsAgentHitRate,
@@ -64,25 +69,27 @@ export type {
 function queryRuleMessages(
   db: ReturnType<typeof openStatsDb>,
   ruleKeys: ReadonlySet<string>,
-): Map<string, string> {
+): Map<string, RuleMessage> {
   if (ruleKeys.size === 0) return new Map();
   const placeholders = [...ruleKeys].map(() => '?').join(',');
   const rows = db
-    .prepare<{ rule_key: string; message: string }, string[]>(
-      `SELECT rule_key, message FROM rule_descriptions WHERE rule_key IN (${placeholders})`,
+    .prepare<{ rule_key: string; message: string; last_seen_ms: number }, string[]>(
+      `SELECT rule_key, message, last_seen_ms FROM rule_descriptions WHERE rule_key IN (${placeholders})`,
     )
     .all(...ruleKeys);
-  return new Map(rows.map((r) => [r.rule_key, r.message]));
+  return new Map(rows.map((r) => [r.rule_key, { message: r.message, lastSeenMs: r.last_seen_ms }]));
 }
 
 function computeAllTime(aggregates: readonly AggregateRow[]): StatsAllTimeTotals {
   const globalAgg = getAggregate(aggregates, 'global', '');
-  const scaAgg = getAggregate(aggregates, 'analyzer', 'sca-scanner-cli');
+  const scaAgg = getAggregate(aggregates, 'analyzer', SCA_ANALYZER);
   return {
     totalRuns: globalAgg?.runs ?? 0,
     totalFindings: globalAgg?.findings ?? 0,
     secretsBlockedTotal: globalAgg?.blocked ?? 0,
     dependencyRisksTotal: scaAgg?.findings ?? 0,
+    secretsDetectedTotal: getAggregate(aggregates, 'analyzer', SECRETS_ANALYZER)?.findings ?? 0,
+    vortexIssuesTotal: getAggregate(aggregates, 'analyzer', VORTEX_ANALYZER)?.findings ?? 0,
   };
 }
 
@@ -109,24 +116,26 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
     const agentBreakdown = aggregates
       .filter((a) => a.dimension === 'agent')
       .map((a) => ({ agent: a.key, runs: a.runs, findings: a.findings }))
-      .sort((a, b) => b.findings - a.findings);
+      .sort(byRunsDescending);
     const agentHitRate = isAllTime ? allTimeAgentHitRate(globalAgg) : windowAgentHitRate(rows);
     const firstSeenMs = globalAgg?.first_seen_ms ?? null;
 
-    const ruleCounts = isAllTime ? allTimeRuleCounts(aggregates) : windowRuleCounts(rows);
-    const secretRuleCounts = isAllTime
-      ? allTimeSecretRuleCounts(aggregates)
-      : windowSecretRuleCounts(rows);
-    const rankedRules = rankTopRules(ruleCounts);
+    const ruleCountsOf = (analyzer: StatsAnalyzer): Map<string, number> =>
+      isAllTime ? allTimeRuleCounts(aggregates, analyzer) : windowRuleCounts(rows, analyzer);
+    const secretRuleCounts = ruleCountsOf(SECRETS_ANALYZER);
+    const rankedRules = rankTopRules(groupRulesByShortKey(ruleCountsOf(VORTEX_ANALYZER)));
     const neededRuleKeys = new Set([
-      ...rankedRules.map((r) => r.ruleKey),
+      ...rankedRules.flatMap((r) => r.ruleKeys),
       ...secretRuleCounts.keys(),
     ]);
     const messages = queryRuleMessages(db, neededRuleKeys);
     const topRules = attachRuleMessages(rankedRules, messages);
-    const topSecretTypes = buildSecretTypeBreakdown(secretRuleCounts, messages);
+    const topSecretTypes = buildSecretTypeBreakdown(
+      secretRuleCounts,
+      new Map([...messages].map(([key, entry]) => [key, entry.message])),
+    );
 
-    // No per-stop-point aggregate exists (CLI-1115), so at --since all this only reflects
+    // No per-stop-point aggregate exists (CLI-1115), so in an all-time query this only reflects
     // surviving raw rows and can under-count allTime.secretsBlockedTotal after a purge.
     const stopped = windowStopped(rows);
 
@@ -159,6 +168,8 @@ export function queryStatsSummary(since: StatsSinceChoice): StatsSummary {
       daily: windowDaily(rows, rangeStartDayEpoch, todayDayEpoch),
       dailySecretsBlocked: windowDailySecretsBlocked(rows, rangeStartDayEpoch, todayDayEpoch),
       dailyDependencyRisks: windowDailyDependencyRisks(rows, rangeStartDayEpoch, todayDayEpoch),
+      dailySecretsDetected: windowDailySecretsDetected(rows, rangeStartDayEpoch, todayDayEpoch),
+      dailyVortexIssues: windowDailyVortexIssues(rows, rangeStartDayEpoch, todayDayEpoch),
       firstSeenMs,
     };
   } finally {

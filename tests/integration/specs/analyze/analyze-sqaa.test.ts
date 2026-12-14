@@ -38,7 +38,11 @@ import {
 } from '../../../_common/agent-hint-assertions.js';
 import { readStatsEvents, readStatsRuleDescriptions } from '../../../_common/stats-helpers.ts';
 import type { StoredAnalysisCompletedEvent } from '../../../_common/telemetry-helpers';
-import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers';
+import {
+  readAnalysisEvents,
+  readCommandEvents,
+  readTargetProjectResolvedEvents,
+} from '../../../_common/telemetry-helpers';
 import { type CliResult, TestHarness } from '../../harness';
 import type { SqaaIssueConfig } from '../../harness/fake-sonarqube-server';
 import { commitFile, git, initGitRepo, stageFile } from '../hook/git-test-helpers';
@@ -58,6 +62,9 @@ const TEST_PROJECT = 'my-project';
 const GITHUB_TEST_TOKEN = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef1234';
 const EXIT_CODE_SECRETS_FOUND = 51;
 const HTTP_TOO_MANY_REQUESTS = 429;
+
+// The secrets scan limit is 60s; 15s aborts these tests under parallel CI load.
+const SECRETS_SCAN_TEST_TIMEOUT_MS = 30_000;
 
 describe('analyze (no subcommand)', () => {
   let harness: TestHarness;
@@ -118,7 +125,7 @@ describe('analyze (no subcommand)', () => {
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
       );
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -153,7 +160,7 @@ describe('analyze (no subcommand)', () => {
       expect(report.agentic).not.toBeNull();
       expect(report.agentic?.summary.totalIssues).toBe(0);
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -186,7 +193,7 @@ describe('analyze (no subcommand)', () => {
       expect(report.secrets.summary.totalIssues).toBeGreaterThan(0);
       expect(report.agentic).toBeNull();
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -219,7 +226,7 @@ describe('analyze (no subcommand)', () => {
       expect(report.secrets.summary.totalIssues).toBe(0);
       expect(report.agentic).not.toBeNull();
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -251,7 +258,7 @@ describe('analyze (no subcommand)', () => {
         .filter((r) => r.path === '/a3s-analysis/analyses' || r.path === '/api/v2/a3s/analyses');
       expect(sqaaCalls).toHaveLength(0);
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -281,7 +288,7 @@ describe('analyze (no subcommand)', () => {
         .filter((r) => r.path === '/a3s-analysis/analyses' || r.path === '/api/v2/a3s/analyses');
       expect(sqaaCalls).toHaveLength(1);
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -314,7 +321,7 @@ describe('analyze (no subcommand)', () => {
         .filter((r) => r.path === '/a3s-analysis/analyses' || r.path === '/api/v2/a3s/analyses');
       expect(sqaaCalls).toHaveLength(0);
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -354,7 +361,7 @@ describe('analyze (no subcommand)', () => {
       expect(request.files).toHaveLength(1);
       expect(request.analysisDepth).toBe('DEEP');
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -394,7 +401,7 @@ describe('analyze (no subcommand)', () => {
       const request = JSON.parse(sqaaCalls[0].body ?? '{}') as { projectKey?: string };
       expect(request.projectKey).toBe('explicit-project');
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -474,7 +481,7 @@ describe('analyze (no subcommand)', () => {
       expect(report.agentic?.ignored.length).toBeGreaterThan(0);
       expect(report.agentic?.ignored[0].reason).toBe('binary');
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -539,7 +546,7 @@ describe('analyze (no subcommand)', () => {
       expect(report.agentic).not.toBeNull();
       expect(report.agentic?.summary.totalIssues).toBe(0);
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 });
 
@@ -1290,6 +1297,15 @@ describe('analyze agentic — analysis telemetry', () => {
         analysisEvent.event_payload.invocation_id,
       );
       expect(commandEvent.event_payload.project_uuid).toBe(`AY${TEST_PROJECT}legacy`);
+      expect(commandEvent.event_payload.target_project_count).toBe(1);
+      expect(commandEvent.event_payload.connection_type).not.toBeNull();
+      const targetProjects = readTargetProjectResolvedEvents(harness.sonarUserHome.path);
+      expect(
+        targetProjects.map((targetProject) => targetProject.event_payload.project_uuid),
+      ).toEqual([`AY${TEST_PROJECT}legacy`]);
+      expect(targetProjects[0].event_payload.invocation_id).toBe(
+        commandEvent.event_payload.invocation_id,
+      );
     },
     { timeout: 15000 },
   );
@@ -1344,7 +1360,7 @@ describe('sonar analyze — analysis telemetry', () => {
       expect(secretsEvents[0].event_payload.findings_count).toBe(0);
       expect(sqaaEvents[0].event_payload.findings_count).toBe(0);
     },
-    { timeout: 30000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -1375,7 +1391,7 @@ describe('sonar analyze — analysis telemetry', () => {
       expect(secretsEvents[0].event_payload.caller_command).toBe(SECRETS_CALLER_COMMANDS.analyze);
       expect(sqaaEvents[0].event_payload.caller_command).toBe(SQAA_ANALYZE_CALLER_COMMAND);
     },
-    { timeout: 30000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -1411,7 +1427,7 @@ describe('sonar analyze — analysis telemetry', () => {
       expect(commandEvent.event_payload.command).toBe('analyze');
       expect(commandEvent.event_payload.project_uuid).toBe(`AY${TEST_PROJECT}legacy`);
     },
-    { timeout: 30000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it(
@@ -1440,7 +1456,7 @@ describe('sonar analyze — analysis telemetry', () => {
       expect(commandEvent.event_payload.command).toBe('analyze');
       expect(commandEvent.event_payload.project_uuid).toBe(`AY${TEST_PROJECT}legacy`);
     },
-    { timeout: 30000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 });
 
@@ -1571,6 +1587,52 @@ describe('analyze agentic — change-set mode (no --file)', () => {
       expect(result.exitCode).toBe(0);
       // No files to analyze (ignored file excluded, nothing else changed)
       expect(result.stdout + result.stderr).toContain('no files in the change set');
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'bare analyze exits with code 2 when --staged and --base are combined, before any scan',
+    async () => {
+      const binaries = await harness.newFakeBinariesServer().start();
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      commitFile(harness.cwd.path, 'README.md', 'hello');
+      harness.cwd.writeFile('app.ts', 'const a = 1;');
+
+      const result = await harness.run('analyze --staged --base main');
+
+      expect(binaries.getRecordedRequests()).toHaveLength(0);
+      expect(result.exitCode).toBe(2);
+      expect(result.stdout + result.stderr).toContain(
+        '--staged and --base cannot be used together',
+      );
+      expect(
+        server.getRecordedRequests().filter((r) => /secrets|a3s|analysis|analyses/.test(r.path)),
+      ).toHaveLength(0);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'bare analyze --format json exits with code 2 when --staged and --base are combined',
+    async () => {
+      const binaries = await harness.newFakeBinariesServer().start();
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      commitFile(harness.cwd.path, 'README.md', 'hello');
+      harness.cwd.writeFile('app.ts', 'const a = 1;');
+
+      const result = await harness.run('analyze --staged --base main --format json');
+
+      expect(binaries.getRecordedRequests()).toHaveLength(0);
+      expect(result.exitCode).toBe(2);
+      expect(result.stdout + result.stderr).toContain(
+        '--staged and --base cannot be used together',
+      );
+      expect(
+        server.getRecordedRequests().filter((r) => /secrets|a3s|analysis|analyses/.test(r.path)),
+      ).toHaveLength(0);
     },
     { timeout: 15000 },
   );
@@ -2662,6 +2724,70 @@ describe('analyze agentic — --format json', () => {
   );
 
   it(
+    'outputs an empty JSON report when the change set is empty',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+
+      harness
+        .state()
+        .withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG)
+        .withSqaaFeature(harness.cwd.path, TEST_PROJECT, TEST_ORG, server.baseUrl());
+
+      commitFile(harness.cwd.path, 'README.md', 'hello');
+
+      const result = await harness.run('analyze agentic --format json');
+
+      expect(result.exitCode).toBe(0);
+      const report = JSON.parse(result.stdout) as {
+        files: unknown[];
+        ignored: unknown[];
+        failures: unknown[];
+        summary: { totalIssues: number; totalFailures: number };
+      };
+      expect(report.files).toHaveLength(0);
+      expect(report.ignored).toHaveLength(0);
+      expect(report.failures).toHaveLength(0);
+      expect(report.summary.totalIssues).toBe(0);
+      expect(report.summary.totalFailures).toBe(0);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'outputs a JSON report listing the ignored files when all change-set files are excluded',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+
+      harness
+        .state()
+        .withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG)
+        .withSqaaFeature(harness.cwd.path, TEST_PROJECT, TEST_ORG, server.baseUrl());
+
+      commitFile(harness.cwd.path, 'README.md', 'hello');
+      writeFileSync(join(harness.cwd.path, 'image.bin'), Buffer.alloc(1));
+
+      const result = await harness.run('analyze agentic --format json');
+
+      expect(result.exitCode).toBe(0);
+      const report = JSON.parse(result.stdout) as {
+        files: unknown[];
+        ignored: { path: string; reason: string }[];
+      };
+      expect(report.files).toHaveLength(0);
+      expect(report.ignored).toEqual([{ path: 'image.bin', reason: 'binary' }]);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
     'outputs valid JSON report for change-set mode with ignored files',
     async () => {
       const server = await harness
@@ -3343,6 +3469,8 @@ describe('analyze agentic — monorepo with several mapped projects', () => {
       .newFakeServer()
       .withAuthToken(VALID_TOKEN)
       .withSqaaResponse({ issues: [] })
+      .withProject(PROJECT_A)
+      .withProject(PROJECT_B)
       .start();
     harness.state().withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
     commitFile(
@@ -3434,7 +3562,7 @@ describe('analyze agentic — monorepo with several mapped projects', () => {
         { path: 'docs/readme.md', reason: 'outside-project' },
       ]);
     },
-    { timeout: 15000 },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
   );
 
   it.each(['analyze agentic', 'analyze'])(
@@ -3454,6 +3582,38 @@ describe('analyze agentic — monorepo with several mapped projects', () => {
         [PROJECT_A]: ['src/x.ts'],
         [PROJECT_B]: ['lib/y.ts'],
       });
+    },
+    { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
+  );
+
+  it(
+    'records one CliTargetProjectResolved per analyzed project alongside a single CliCommandExecuted',
+    async () => {
+      await startMonorepoServer();
+      harness.state().withTelemetryEnabled();
+
+      const result = await harness.run(
+        'analyze agentic --file packages/a/src/x.ts --file packages/b/lib/y.ts',
+      );
+
+      expect(result.exitCode).toBe(0);
+      const commands = readCommandEvents(harness.sonarUserHome.path);
+      expect(commands).toHaveLength(1);
+      const [command] = commands;
+      expect(command.event_payload.target_project_count).toBe(2);
+      expect(command.event_payload.project_uuid).toBeNull();
+      expect(command.event_payload.connection_type).not.toBeNull();
+
+      const targetProjects = readTargetProjectResolvedEvents(harness.sonarUserHome.path);
+      expect(
+        targetProjects.map((targetProject) => targetProject.event_payload.project_uuid),
+      ).toEqual([`AY${PROJECT_A}legacy`, `AY${PROJECT_B}legacy`]);
+      for (const { event_payload: targetProject } of targetProjects) {
+        expect(targetProject.invocation_id).toBe(command.event_payload.invocation_id);
+        expect(targetProject.command).toBe('analyze');
+        expect(targetProject.subcommand).toBe('agentic');
+        expect(targetProject.connection_type).not.toBeNull();
+      }
     },
     { timeout: 15000 },
   );

@@ -20,7 +20,7 @@
 
 // TestHarness — main entry point for integration tests
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,14 +35,17 @@ import { applyLoopbackSonarCloudEnvOverrides, inferRecordedCloudRegion } from '.
 import { Dir } from './dir';
 import { EnvironmentBuilder } from './environment-builder.js';
 import { FakeBinariesServer, FakeBinariesServerBuilder } from './fake-binaries-server.js';
+import { FakeGitHubServer, FakeGitHubServerBuilder } from './fake-github-server.js';
 import { FakeGitLabServer, FakeGitLabServerBuilder } from './fake-gitlab-server.js';
 import { FakeSonarQubeServer, FakeSonarQubeServerBuilder } from './fake-sonarqube-server.js';
 import { FakeUpdateScriptServer } from './fake-update-script-server.js';
 import { File } from './file';
 import { type InteractiveSession, startInteractiveSession } from './interactive-session.js';
 import { buildHomeEnv, IS_WINDOWS } from './platform';
+import { installRecordingStub } from './recording-stub.ts';
 import type { CliResult, RunInteractiveOptions, RunOptions } from './types.js';
 
+export { FakeGitHubServer, FakeGitHubServerBuilder } from './fake-github-server.js';
 export { FakeGitLabServer, FakeGitLabServerBuilder } from './fake-gitlab-server.js';
 export { FakeSonarQubeServer, FakeSonarQubeServerBuilder } from './fake-sonarqube-server.js';
 export { InteractiveSession } from './interactive-session.js';
@@ -50,6 +53,28 @@ export { hookScriptName, hookScriptPath, IS_WINDOWS, normalizePath } from './pla
 export type { CliResult, RecordedRequest, RunInteractiveOptions } from './types.js';
 
 const RM_BUDGET_MS = 2_000;
+let agentCliStubDir: string | undefined;
+
+function getAgentCliStubDir(): string {
+  if (agentCliStubDir) return agentCliStubDir;
+  const binDir = mkdtempSync(join(tmpdir(), 'sonar-agent-cli-stubs-'));
+  // Reuse linked binaries across harnesses: copying Bun runtimes per test overwhelms Windows I/O.
+  for (const command of ['claude', 'codex', 'copilot', 'agy', 'devin', 'pi', 'opencode']) {
+    installRecordingStub(
+      join(binDir, IS_WINDOWS ? `${command}.exe` : command),
+      {
+        invocationsFile: join(binDir, `${command}-invocations.jsonl`),
+        agent: command,
+      },
+      { linkBinary: true },
+    );
+  }
+  process.on('exit', () => {
+    rmSync(binDir, { recursive: true, force: true, maxRetries: 2 });
+  });
+  agentCliStubDir = binDir;
+  return binDir;
+}
 
 export class TestHarness {
   public readonly cwd: Dir;
@@ -62,6 +87,7 @@ export class TestHarness {
   private readonly servers: FakeSonarQubeServer[] = [];
   private readonly binariesServers: FakeBinariesServer[] = [];
   private readonly gitlabServers: FakeGitLabServer[] = [];
+  private readonly githubServers: FakeGitHubServer[] = [];
   private readonly updateScriptServers: FakeUpdateScriptServer[] = [];
   private _envBuilder?: EnvironmentBuilder;
   private systemEnvVars: Record<string, string> = {};
@@ -79,6 +105,8 @@ export class TestHarness {
       const val = process.env[key];
       if (val !== undefined) this.systemEnvVars[key] = val;
     }
+    // The CLI's git reaches local repositories only, never a real remote such as github.com.
+    this.systemEnvVars['GIT_ALLOW_PROTOCOL'] = 'file';
   }
 
   static create(options: { homeName?: string } = {}): Promise<TestHarness> {
@@ -93,7 +121,13 @@ export class TestHarness {
     //     `.native` expands it to the long form (`runneradmin`) that `git` and
     //     `process.cwd()` report, so seeded/expected paths match the CLI's.
     const tempDir = canonicalizePath(rawDir);
-    return Promise.resolve(new TestHarness(tempDir, options.homeName ?? 'home'));
+    const harness = new TestHarness(tempDir, options.homeName ?? 'home');
+    // Integration tests must never invoke real agent plugin installers from the host PATH.
+    harness.systemEnvVars.PATH = harness.pathWith(
+      [getAgentCliStubDir()],
+      harness.systemEnvVars.PATH,
+    );
+    return Promise.resolve(harness);
   }
 
   /**
@@ -195,6 +229,17 @@ export class TestHarness {
     builder.start = async () => {
       const server = await originalStart();
       this.gitlabServers.push(server);
+      return server;
+    };
+    return builder;
+  }
+
+  newFakeGitHubServer(): FakeGitHubServerBuilder {
+    const builder = new FakeGitHubServerBuilder();
+    const originalStart = builder.start.bind(builder);
+    builder.start = async () => {
+      const server = await originalStart();
+      this.githubServers.push(server);
       return server;
     };
     return builder;
@@ -385,10 +430,11 @@ export class TestHarness {
     await Promise.all(this.sessions.map((session) => session.waitFinish().catch(() => undefined)));
 
     await Promise.all(
-      [...this.servers, ...this.binariesServers, ...this.gitlabServers].map((s) =>
-        s.stop().catch(() => {
-          /* ignore stop errors */
-        }),
+      [...this.servers, ...this.binariesServers, ...this.gitlabServers, ...this.githubServers].map(
+        (s) =>
+          s.stop().catch(() => {
+            /* ignore stop errors */
+          }),
       ),
     );
     await Promise.all(this.updateScriptServers.map((s) => s.stop().catch(() => {})));

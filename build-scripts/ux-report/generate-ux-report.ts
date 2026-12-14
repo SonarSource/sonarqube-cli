@@ -754,11 +754,11 @@ uxDescribe('Integrate Commands', () => {
     }),
   );
 
-  uxIt('integrate copilot --global', () =>
+  uxIt('integrate copilot', () =>
     withHarness(async (h) => {
       const server = await h.newFakeServer().withAuthToken(TOKEN).start();
       h.state().withAuth(server.baseUrl(), TOKEN).withSecretsBinaryInstalled();
-      return h.run('integrate copilot --global');
+      return h.run('integrate copilot');
     }),
   );
 });

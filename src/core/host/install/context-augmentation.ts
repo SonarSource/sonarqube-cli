@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
@@ -41,8 +41,9 @@ import {
 } from '@/core/host/install/sonarsource-releases.ts';
 import { extractFileFromTarGz } from '@/core/io/tar.ts';
 import { recordInstalledDependency } from '@/core/state/state-manager.ts';
-import type { Console } from '@/core/ui/console.ts';
+import type { Console, OutputChannel } from '@/core/ui/console.ts';
 
+import { cleanupStagingDirectory, publishBinary } from './binary.ts';
 import {
   cleanupOldVersionBinaries,
   ensureBinDirectory,
@@ -54,6 +55,7 @@ export interface ContextAugmentationInstallOptions {
   console: Console;
   force?: boolean;
   binDir?: string;
+  channel?: OutputChannel;
 }
 
 export interface ContextAugmentationInstallResult {
@@ -73,10 +75,11 @@ export function buildLocalCagBinaryName(platform: PlatformInfo): string {
 
 /**
  * Install sonar-context-augmentation when not already present. Returns the
- * binary path.
+ * binary path. Progress goes to stderr because this can run implicitly (e.g. post-update before
+ * any command), and stdout must stay clean for the command's own output.
  */
 export async function installContextAugmentationBinary(console: Console): Promise<string> {
-  const { binaryPath } = await resolveContextAugmentationBinary({ console });
+  const { binaryPath } = await resolveContextAugmentationBinary({ console, channel: 'stderr' });
   return binaryPath;
 }
 
@@ -106,49 +109,60 @@ export async function resolveContextAugmentationBinary(
     return { binaryPath, freshlyInstalled: false };
   }
 
-  const { console } = options;
-  console.text(`     Installing sonar-context-augmentation ${SONAR_CONTEXT_AUGMENTATION_VERSION}`);
-  console.text(`     Platform: ${platform.os}-${platform.arch}`);
+  const { console, channel } = options;
+  console.text(
+    `     Installing sonar-context-augmentation ${SONAR_CONTEXT_AUGMENTATION_VERSION}`,
+    undefined,
+    channel,
+  );
+  console.text(`     Platform: ${platform.os}-${platform.arch}`, undefined, channel);
 
-  const archivePath = `${binaryPath}.tar.gz`;
+  const stagingDir = mkdtempSync(join(resolvedBinDir, '.install-'));
+  const stagedPath = join(stagingDir, localName);
+  const archivePath = `${stagedPath}.tar.gz`;
   const ascPath = `${archivePath}.asc`;
   const archiveUrl = buildCagDownloadUrl(SONAR_CONTEXT_AUGMENTATION_VERSION, platform);
   const ascUrl = `${archiveUrl}.asc`;
 
-  await console.withSpinner(
-    `Downloading sonar-context-augmentation ${SONAR_CONTEXT_AUGMENTATION_VERSION}`,
-    () => Promise.all([downloadBinary(archiveUrl, archivePath), downloadBinary(ascUrl, ascPath)]),
-  );
-
-  const archiveBytes = readFileSync(archivePath);
-  const armoredSignature = readFileSync(ascPath, 'utf-8');
-
+  let published: boolean;
   try {
-    await console.withSpinner('Verifying signature', () =>
-      verifySignatureForPlatform(archiveBytes, armoredSignature, platform),
+    await console.withSpinner(
+      `Downloading sonar-context-augmentation ${SONAR_CONTEXT_AUGMENTATION_VERSION}`,
+      async () => {
+        // Wait for both writers before removing their staging directory on failure.
+        const downloads = await Promise.allSettled([
+          downloadBinary(archiveUrl, archivePath),
+          downloadBinary(ascUrl, ascPath),
+        ]);
+        for (const download of downloads) {
+          if (download.status === 'rejected') throw download.reason;
+        }
+      },
+      channel,
     );
-  } catch (err) {
-    rmSync(archivePath, { force: true });
-    rmSync(ascPath, { force: true });
-    throw err;
-  }
 
-  try {
-    extractCagBinary(archiveBytes, binaryPath, platform);
+    const archiveBytes = readFileSync(archivePath);
+    const armoredSignature = readFileSync(ascPath, 'utf-8');
+    await console.withSpinner(
+      'Verifying signature',
+      () => verifySignatureForPlatform(archiveBytes, armoredSignature, platform),
+      channel,
+    );
+    extractCagBinary(archiveBytes, stagedPath, platform);
+    if (platform.os !== 'windows') {
+      await makeExecutable(stagedPath);
+    }
+    await console.withSpinner(
+      'Verifying installation',
+      () => verifyInstallation(stagedPath),
+      channel,
+    );
+    published = publishBinary(stagedPath, binaryPath, options.force ?? false);
   } finally {
-    rmSync(archivePath, { force: true });
-    rmSync(ascPath, { force: true });
+    cleanupStagingDirectory(stagingDir);
   }
-
-  if (platform.os !== 'windows') {
-    await makeExecutable(binaryPath);
-  }
-
-  try {
-    await console.withSpinner('Verifying installation', () => verifyInstallation(binaryPath));
-  } catch (err) {
-    rmSync(binaryPath, { force: true });
-    throw err;
+  if (!published) {
+    return { binaryPath, freshlyInstalled: false };
   }
 
   recordInstalledDependency(

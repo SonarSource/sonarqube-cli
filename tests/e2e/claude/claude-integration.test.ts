@@ -124,7 +124,7 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
 
             expect(blocked.exitCode, blocked.diagnostic).toBe(0);
             expect(blocked.output.num_turns).toBe(0);
-            expect(blocked.output.result).toContain('Sonar detected secrets in prompt');
+            expect(blocked.output.result).toContain('SonarQube detected secrets in prompt');
             expect(blocked.output.result.toLowerCase()).toContain('blocked by hook');
           },
           { timeout: 180_000 },
@@ -282,7 +282,13 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
 
       expect(login.exitCode, login.stderr).toBe(0);
       expect(integrate.exitCode, integrate.stderr).toBe(0);
-      expect(integrate.stdout).toContain('Setup complete!');
+      const installed = integrate.stdout.split('Installed\n')[1]?.split('Not installed')[0] ?? '';
+      expect(installed).toContain('secrets detection');
+      expect(installed).toContain('MCP server');
+      if (!integrate.stdout.includes('Setup complete!')) {
+        expect(integrate.stdout).toContain('Not installed');
+        expect(integrate.stderr).toContain('SonarQube plugin could not be installed');
+      }
     }
 
     function claudeInstallEnv(

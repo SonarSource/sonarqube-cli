@@ -20,6 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 
+import * as agentPlugin from '@/commands/integrate/_common/agent-plugin.ts';
 import * as vortex from '@/commands/integrate/_common/vortex.ts';
 import { integrateCodex } from '@/commands/integrate/codex';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
@@ -50,6 +51,7 @@ describe('integrateCodex', () => {
   let checkTokenStatusSpy: Mock<
     Extract<(typeof token)['checkTokenStatus'], (...args: never[]) => unknown>
   >;
+  let ensureAgentPluginSpy: Mock<typeof agentPlugin.ensureAgentPlugin>;
   let installIntegrationSpy: Mock<
     Extract<(typeof registry)['installIntegration'], (...args: never[]) => unknown>
   >;
@@ -66,6 +68,7 @@ describe('integrateCodex', () => {
   beforeEach(() => {
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
     installIntegrationSpy = spyOn(registry, 'installIntegration').mockResolvedValue([]);
+    ensureAgentPluginSpy = spyOn(agentPlugin, 'ensureAgentPlugin').mockResolvedValue(true);
     hasVortexEntitlementSpy = spyOn(
       VortexEntitlementClient.prototype,
       'hasVortexEntitlement',
@@ -78,6 +81,7 @@ describe('integrateCodex', () => {
   afterEach(() => {
     checkTokenStatusSpy.mockRestore();
     installIntegrationSpy.mockRestore();
+    ensureAgentPluginSpy.mockRestore();
     hasVortexEntitlementSpy.mockRestore();
     resolveVortexSetupSpy.mockRestore();
   });
@@ -88,6 +92,7 @@ describe('integrateCodex', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateCodex({}, SERVER_CTX)).rejects.toThrow('Token is invalid.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('aborts when server is unreachable', async () => {
@@ -96,11 +101,13 @@ describe('integrateCodex', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(integrateCodex({}, SERVER_CTX)).rejects.toThrow('Server is unreachable.');
     expect(installIntegrationSpy).not.toHaveBeenCalled();
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 
   it('validates token against the auth server URL before installing', async () => {
     await integrateCodex({}, SERVER_CTX);
 
     expect(checkTokenStatusSpy).toHaveBeenCalledWith(SERVER_AUTH.serverUrl, SERVER_AUTH.token);
+    expect(ensureAgentPluginSpy).not.toHaveBeenCalled();
   });
 });

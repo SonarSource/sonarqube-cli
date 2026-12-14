@@ -26,8 +26,6 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { ALPHA_ENV_VAR } from '@/core/commands/stage.ts';
-
 import { version as CURRENT_VERSION } from '../../../../package.json';
 import { TestHarness } from '../../harness';
 
@@ -102,10 +100,7 @@ describe('update notification', () => {
     async () => {
       await harness.newFakeBinariesServer().withStableVersion('99.0.0').start();
 
-      // `stats` is an Alpha command, so it needs ALPHA_ENV_VAR to be available.
-      const result = await harness.run('stats', {
-        extraEnv: { ...INTERACTIVE_ENV, [ALPHA_ENV_VAR]: 'true' },
-      });
+      const result = await harness.run('stats', { extraEnv: INTERACTIVE_ENV });
 
       expect(result.exitCode).toBe(0);
       expect(result.stderr).not.toContain(NOTICE_TEXT);

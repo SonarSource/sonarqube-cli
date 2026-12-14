@@ -20,6 +20,8 @@
 
 import { rm } from 'node:fs/promises';
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
+
 import type { AppliedResource, IntegrationContext, MaybePromise } from '../features/types.ts';
 import {
   type BaseResourceOptions,
@@ -141,31 +143,51 @@ export class TextSnippet implements ResourceDeclaration {
 /**
  * Removes every managed block delimited by `startMarker`..`endMarker`, dropping the one adjacent line
  * ending on each side that was inserted with the block. A block whose start marker is present but
- * whose end marker is missing — older fragments were appended without one — is removed from the start
- * marker to the end of the content. Returns the content unchanged when the start marker is absent.
+ * whose end marker is missing can be removed to the end of the content for older integrations
+ * that wrote fragments without closing markers.
  */
 function removeManagedBlocks(
   content: string,
   startMarker: string,
   endMarker: string,
   eol: string,
+  requireEndMarker: boolean,
 ): string {
   let result = content;
   let startIndex = result.indexOf(startMarker);
   while (startIndex >= 0) {
-    const endIndex = result.indexOf(endMarker, startIndex + startMarker.length);
+    const bodyStart = startIndex + startMarker.length;
+    const endIndex = result.indexOf(endMarker, bodyStart);
+    if (requireEndMarker) {
+      if (endIndex < 0) break;
+      const nextStart = result.indexOf(startMarker, bodyStart);
+      if (nextStart >= 0 && nextStart < endIndex) {
+        startIndex = nextStart;
+        continue;
+      }
+    }
     const blockEnd = endIndex >= 0 ? endIndex + endMarker.length : result.length;
 
-    const before = sliceBefore(result, startIndex, eol);
-    const after = sliceAfter(result, blockEnd, eol);
-    const separator =
-      before.length > 0 && after.length > 0 && !before.endsWith(eol) && !after.startsWith(eol)
-        ? eol
-        : '';
-    result = before + separator + after;
-    startIndex = result.indexOf(startMarker);
+    const removed = removeBlock(result, startIndex, blockEnd, eol);
+    result = removed.content;
+    startIndex = result.indexOf(startMarker, requireEndMarker ? removed.resumeAt : 0);
   }
   return result;
+}
+
+function removeBlock(
+  content: string,
+  start: number,
+  end: number,
+  eol: string,
+): { content: string; resumeAt: number } {
+  const before = sliceBefore(content, start, eol);
+  const after = sliceAfter(content, end, eol);
+  const separator =
+    before.length > 0 && after.length > 0 && !before.endsWith(eol) && !after.startsWith(eol)
+      ? eol
+      : '';
+  return { content: before + separator + after, resumeAt: before.length + separator.length };
 }
 
 /** Slices `[0, index)`, dropping one trailing `eol` if present immediately before `index`. */
@@ -211,23 +233,32 @@ class TextSnippetRemover implements RemovableResource {
 
   async remove(context: IntegrationContext): Promise<void> {
     const path = await resolvePath(context, this.options.targetPath);
-    const existing = await readTextFile(path);
-    if (existing === undefined) {
-      return;
-    }
-    const eol = detectEol(existing);
-    const updated = removeManagedBlocks(
-      existing,
-      this.options.startMarker,
-      this.options.endMarker,
-      eol,
-    );
-    if (updated !== existing) {
-      if (updated.trim().length === 0) {
-        await rm(path);
-      } else {
-        await writeFileIfChanged(path, updated);
-      }
+    await removeTextSnippet(path, this.options.startMarker, this.options.endMarker, {
+      requireEndMarker: false,
+    });
+  }
+}
+
+export async function removeTextSnippet(
+  path: string,
+  startMarker: string,
+  endMarker: string,
+  { requireEndMarker = true } = {},
+): Promise<void> {
+  if (!startMarker || !endMarker) {
+    throw new CommandFailedError('Text snippet start and end markers must not be empty.');
+  }
+  const existing = await readTextFile(path);
+  if (existing === undefined) {
+    return;
+  }
+  const eol = detectEol(existing);
+  const updated = removeManagedBlocks(existing, startMarker, endMarker, eol, requireEndMarker);
+  if (updated !== existing) {
+    if (updated.trim().length === 0) {
+      await rm(path);
+    } else {
+      await writeFileIfChanged(path, updated);
     }
   }
 }

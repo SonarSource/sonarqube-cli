@@ -40,6 +40,9 @@ Examples:
   # List favorite projects
   $ sonar api get "/api/favorites/search"
 
+  # List all V1 API endpoints
+  $ sonar api get "/api/webservices/list"
+
   # Search for rules in an organization
   $ sonar api get "/api/rules/search?organization=org-name"
 
@@ -71,6 +74,7 @@ V1 and V2 routing:
 API Usage Documentation:
   SonarQube Cloud:  ${CLOUD_API_DOCS_URL}
   SonarQube Server: ${SERVER_API_DOCS_URL}
+  V1 endpoints can be listed with "sonar api get /api/webservices/list" on both SonarQube Cloud and Server.
 `;
 }
 

@@ -21,10 +21,11 @@
 // Integration tests for post-update migration (runPostUpdateActions)
 
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { COMPLETION_ANALYSIS_HOOK_FEATURE_ID } from '@/commands/integrate/_common/features/completion-analysis-hook-feature.ts';
 import { CONTEXT_AUGMENTATION_FEATURE_ID } from '@/commands/integrate/_common/features/context-augmentation-feature.ts';
 import { MCP_CONFIG_RESOURCE_ID } from '@/commands/integrate/_common/features/mcp-server-feature.ts';
 import {
@@ -51,6 +52,7 @@ import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.j
 import { hookScriptName, IS_WINDOWS, TestHarness } from '../../harness';
 import { expectVortexHookInstalled, readCagInvocations } from '../../harness/cag-helpers';
 import type { Dir } from '../../harness/dir';
+import { installRecordingStub } from '../../harness/recording-stub.ts';
 
 const CAG_HOOK_ALLOWED_ORG_KEY = 'denis-troller-sonar';
 
@@ -125,7 +127,7 @@ describe('post-update migration', () => {
       (feature) => feature.featureId === CLAUDE_VORTEX_FEATURE_ID,
     );
     expect(vortex?.subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-      SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+      COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
       CONTEXT_AUGMENTATION_FEATURE_ID,
       CONTEXT_AUGMENTATION_HOOK_FEATURE_ID,
       'sqaa-posttooluse',
@@ -136,7 +138,8 @@ describe('post-update migration', () => {
       expect.objectContaining({ matcher: 'Edit|Write|Bash|PowerShell|Monitor|Read' }),
     ]);
     const claudeMdPath = scope === 'global' ? ['.claude', 'CLAUDE.md'] : ['CLAUDE.md'];
-    expect(root.file(...claudeMdPath).asText()).toContain('# Vortex analysis protocol');
+    expect(root.file(...claudeMdPath).exists()).toBe(false);
+    expect(root.file('.claude', 'settings.json').asJson().hooks?.Stop).toHaveLength(1);
     expectVortexHookInstalled(root, 'claude', scope);
     return vortex;
   }
@@ -447,6 +450,61 @@ describe('post-update migration', () => {
   );
 
   it(
+    'keeps a recorded SonarQube plugin without running the agent CLI after an update',
+    async () => {
+      const now = new Date().toISOString();
+      const binDir = harness.userHome.dir('bin').path;
+      const invocations = join(binDir, 'claude-invocations.jsonl');
+      installRecordingStub(join(binDir, IS_WINDOWS ? 'claude.exe' : 'claude'), {
+        invocationsFile: invocations,
+      });
+      harness.withExtraEnv({ PATH: [binDir, process.env.PATH].join(delimiter) });
+      const plugin = {
+        featureId: 'agent-plugin',
+        scope: 'global',
+        targetRoot: harness.userHome.path,
+        installedByCliVersion: '0.5.0',
+        installedAt: now,
+        updatedByCliVersion: '0.5.0',
+        updatedAt: now,
+        dependencies: [],
+        resources: [],
+        operations: [{ id: 'install-agent-plugin' }],
+      };
+      harness.state().withRawState(
+        JSON.stringify({
+          ...getDefaultState('0.5.0'),
+          integrations: {
+            installed: [
+              {
+                id: randomUUID(),
+                integrationId: 'claude-code',
+                installedByCliVersion: '0.5.0',
+                installedAt: now,
+                updatedByCliVersion: '0.5.0',
+                updatedAt: now,
+                features: [plugin],
+              },
+            ],
+          },
+        }),
+      );
+
+      const result = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+
+      expect(result.exitCode).toBe(0);
+      expect(harness.userHome.exists('bin', 'claude-invocations.jsonl')).toBe(false);
+      const state = harness.stateJsonFile.asJson() as CliState;
+      expect(state.config.cliVersion).toBe(CURRENT_VERSION);
+      const claude = state.integrations.installed.find(
+        (integration) => integration.integrationId === 'claude-code',
+      );
+      expect(claude?.features.map((feature) => feature.featureId)).toEqual(['agent-plugin']);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
     'excludes the CAG PostToolUse and PostToolUseFailure hooks when migrating for a non-allowlisted org',
     async () => {
       seedPreUnificationFeatures('claude-code', [
@@ -467,7 +525,7 @@ describe('post-update migration', () => {
         (feature) => feature.featureId === CLAUDE_VORTEX_FEATURE_ID,
       );
       expect(vortex?.subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
         'sqaa-posttooluse',
       ]);
@@ -500,7 +558,7 @@ describe('post-update migration', () => {
         (feature) => feature.featureId === CLAUDE_VORTEX_FEATURE_ID,
       );
       expect(vortex?.subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
         CONTEXT_AUGMENTATION_HOOK_FEATURE_ID,
         'sqaa-posttooluse',
@@ -527,7 +585,7 @@ describe('post-update migration', () => {
         (feature) => feature.featureId === CLAUDE_VORTEX_FEATURE_ID,
       );
       expect(vortex?.subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
         CONTEXT_AUGMENTATION_HOOK_FEATURE_ID,
         'sqaa-posttooluse',
@@ -631,6 +689,47 @@ describe('post-update migration', () => {
     { timeout: 30000 },
   );
 
+  describe('completion analysis hook migrations', () => {
+    it('replaces managed completion instructions in an existing Claude Vortex container', async () => {
+      seedContainerizedLegacyVortexFeatures({ scope: 'global' });
+      harness.state().withContextAugmentationBinaryInstalled();
+      harness.env();
+      const state = harness.stateJsonFile.asJson() as CliState;
+      const features = state.integrations.installed[0].features;
+      features[0].featureId = CLAUDE_VORTEX_FEATURE_ID;
+      features[0].subfeatures!.push(...features[1].subfeatures!);
+      features.splice(1);
+      harness.state().withRawState(JSON.stringify(state));
+      harness.userHome.writeFile(
+        '.claude/CLAUDE.md',
+        'User instructions\n\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nOld DEEP instructions\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
+      harness.userHome.writeFile(
+        '.claude/settings.json',
+        JSON.stringify({
+          hooks: { Stop: [{ hooks: [{ type: 'command', command: 'user-stop' }] }] },
+        }),
+      );
+
+      const result = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+
+      expect(result.exitCode).toBe(0);
+      expect(harness.userHome.file('.claude', 'CLAUDE.md').asText().trim()).toBe(
+        'User instructions',
+      );
+      const settings = harness.userHome.file('.claude', 'settings.json').asJson();
+      expect(settings.hooks.Stop).toHaveLength(2);
+      expect(settings.hooks.Stop[0].hooks[0].command).toBe('user-stop');
+      expect(settings.hooks.Stop[1].hooks[0].command).toContain('sonar-stop');
+      expect(settings.hooks.SubagentStop).toBeUndefined();
+      expect(settings.hooks.PostToolUse).toBeDefined();
+      const updated = harness.stateJsonFile.asJson() as CliState;
+      expect(
+        updated.integrations.installed[0].features[0].subfeatures?.map((s) => s.featureId),
+      ).not.toContain(SQAA_INSTRUCTIONS_SUBFEATURE_ID);
+    });
+  });
+
   it(
     'merges two already-containerized legacy Vortex records at global scope',
     async () => {
@@ -662,7 +761,7 @@ describe('post-update migration', () => {
         (feature) => feature.featureId === CLAUDE_VORTEX_FEATURE_ID,
       );
       expect(vortex?.subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
         'sqaa-posttooluse',
       ]);
@@ -712,12 +811,15 @@ describe('post-update migration', () => {
       );
       expect(copilot?.features.map((feature) => feature.featureId)).toEqual([VORTEX_FEATURE_ID]);
       expect(copilot?.features[0].subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
       ]);
-      expect(
-        harness.cwd.file('.github', 'instructions', 'sonarqube.instructions.md').asText(),
-      ).toContain('# Vortex analysis protocol');
+      const hooks = harness.cwd.file('.github', 'hooks', 'hooks.json').asJson().hooks;
+      expect(hooks.agentStop).toEqual([
+        expect.objectContaining({
+          [IS_WINDOWS ? 'powershell' : 'bash']: expect.stringContaining('sonar-stop'),
+        }),
+      ]);
       expectVortexHookInstalled(harness.cwd, 'copilot');
     },
     { timeout: 30000 },
@@ -741,12 +843,16 @@ describe('post-update migration', () => {
       );
       expect(cursor?.features.map((feature) => feature.featureId)).toEqual([VORTEX_FEATURE_ID]);
       expect(cursor?.features[0].subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
       ]);
-      expect(harness.cwd.file('.cursor', 'rules', 'sonar-agentic-analysis.mdc').asText()).toContain(
-        '# Vortex analysis protocol',
+      expect(harness.cwd.file('.cursor', 'rules', 'sonar-agentic-analysis.mdc').exists()).toBe(
+        false,
       );
+      const hooks = harness.cwd.file('.cursor', 'hooks.json').asJson().hooks;
+      expect(hooks.stop).toEqual([
+        expect.objectContaining({ command: expect.stringContaining('sonar-stop') }),
+      ]);
       expectVortexHookInstalled(harness.cwd, 'cursor');
     },
     { timeout: 30000 },
@@ -801,13 +907,12 @@ describe('post-update migration', () => {
       expect(codex?.features.map((feature) => feature.featureId)).toEqual([VORTEX_FEATURE_ID]);
       expect(codex?.features[0].subfeatures?.map((subfeature) => subfeature.featureId)).toEqual([
         SQAA_HOOK_FEATURE_ID,
-        SQAA_INSTRUCTIONS_SUBFEATURE_ID,
+        COMPLETION_ANALYSIS_HOOK_FEATURE_ID,
         CONTEXT_AUGMENTATION_FEATURE_ID,
       ]);
       expect(harness.cwd.file('.codex', 'hooks.json').asJson().hooks?.PostToolUse).toBeDefined();
-      expect(harness.cwd.file('AGENTS.md').asText()).toContain(
-        '<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->',
-      );
+      expect(harness.cwd.file('.codex', 'hooks.json').asJson().hooks?.Stop).toBeDefined();
+      expect(harness.cwd.file('AGENTS.md').exists()).toBe(false);
       expectVortexHookInstalled(harness.cwd, 'codex');
     },
     { timeout: 30000 },
@@ -850,18 +955,12 @@ describe('post-update migration', () => {
       const pretoolScriptRel = `.claude/hooks/sonar-secrets/build-scripts/${hookScriptName('pretool-secrets')}`;
       const promptScriptRel = `.claude/hooks/sonar-secrets/build-scripts/${hookScriptName('prompt-secrets')}`;
       const settingsRel = '.claude/settings.json';
-      // Project scope anchors the path to Claude Code's ${CLAUDE_PROJECT_DIR} placeholder
-      // (cwd-independent) and shell-quotes it so it survives spaces/metacharacters. Double-quoted
-      // on both platforms — single-quoting on Unix would suppress the shell's `${var}` expansion
-      // and leave the placeholder unexpanded.
-      const pretoolCommandPath = '${CLAUDE_PROJECT_DIR}/' + pretoolScriptRel;
-      const promptCommandPath = '${CLAUDE_PROJECT_DIR}/' + promptScriptRel;
       const expectedPretoolCommand = IS_WINDOWS
-        ? `powershell -NoProfile -ExecutionPolicy Bypass -File "${pretoolCommandPath}"`
-        : `"${pretoolCommandPath}"`;
+        ? `powershell -NoProfile -ExecutionPolicy Bypass -File "${pretoolScriptRel}"`
+        : `'${pretoolScriptRel}'`;
       const expectedPromptCommand = IS_WINDOWS
-        ? `powershell -NoProfile -ExecutionPolicy Bypass -File "${promptCommandPath}"`
-        : `"${promptCommandPath}"`;
+        ? `powershell -NoProfile -ExecutionPolicy Bypass -File "${promptScriptRel}"`
+        : `'${promptScriptRel}'`;
 
       harness.cwd.writeFile(
         pretoolScriptRel,

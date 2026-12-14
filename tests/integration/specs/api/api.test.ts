@@ -264,4 +264,14 @@ describe('api', () => {
     );
     expect(result.stdout).toContain('without JSON parsing');
   });
+
+  it('lists the V1 endpoints example in help', async () => {
+    const result = await harness.run('api --help');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('sonar api get "/api/webservices/list"');
+    expect(result.stdout).toContain(
+      'V1 endpoints can be listed with "sonar api get /api/webservices/list" on both SonarQube Cloud and Server.',
+    );
+  });
 });

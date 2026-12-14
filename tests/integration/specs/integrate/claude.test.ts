@@ -25,7 +25,6 @@ import { isAbsolute } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { SQAA_INSTRUCTIONS_SUBFEATURE_ID } from '@/commands/integrate/_common/features/sqaa-instructions-feature.ts';
 import { CLAUDE_VORTEX_FEATURE_ID } from '@/commands/integrate/_common/vortex.ts';
 import { claudeIntegration } from '@/commands/integrate/claude/declaration.ts';
 import { detectPlatform } from '@/core/host/environment/platform-detector.ts';
@@ -43,7 +42,7 @@ import {
   normalizePath,
   TestHarness,
 } from '../../harness';
-import { chooseCustomize } from './integrate-test-helpers';
+import { chooseCustomize, skipPluginChange } from './integrate-test-helpers';
 import { findInstalledFeature, getInstalledIntegration } from './state-helpers';
 
 function findClaudeFeature(harness: TestHarness, featureId: string, scope?: string) {
@@ -152,7 +151,7 @@ describe('integrate claude', () => {
         claudeIntegration.features
           .map((feature: { featureId: string }) => feature.featureId)
           .sort(),
-      ).toEqual(['mcp-server', 'secrets-detection']);
+      ).toEqual(['agent-plugin', 'mcp-server', 'secrets-detection']);
 
       const secretsHooksFeature = claudeIntegration.features.find(
         (feature: { featureId: string }) => feature.featureId === 'secrets-detection',
@@ -643,9 +642,23 @@ describe('integrate claude — Vortex entitlement guard', () => {
           .file('.claude', 'hooks', 'sonar-sqaa', 'build-scripts', hookScriptName('posttool-sqaa'))
           .asText(),
       ).toContain('sonar hook claude-post-tool-use');
-      const instructions = harness.userHome.file('.claude', 'CLAUDE.md').asText();
-      expect(instructions).toContain('# Vortex analysis protocol');
-      expect(instructions).not.toContain('--project');
+      expect(harness.userHome.exists('.claude', 'CLAUDE.md')).toBe(false);
+      expect(settings.hooks?.Stop).toBeDefined();
+      expect(settings.hooks?.SubagentStop).toBeUndefined();
+      expect(
+        harness.userHome.exists(
+          '.claude',
+          'hooks',
+          'sonar-stop',
+          'build-scripts',
+          hookScriptName('stop'),
+        ),
+      ).toBe(true);
+      expect(
+        harness.userHome
+          .file('.claude', 'hooks', 'sonar-stop', 'build-scripts', hookScriptName('stop'))
+          .asText(),
+      ).toContain('sonar hook agent-stop --agent claude');
       expect(findClaudeFeature(harness, CLAUDE_VORTEX_FEATURE_ID)?.scope).toBe('global');
     },
     { timeout: 30000 },
@@ -863,8 +876,6 @@ describe('integrate claude — Vortex entitlement guard', () => {
       });
 
       expect(result.exitCode).toBe(0);
-      const instructions = harness.userHome.file('.claude', 'CLAUDE.md').asText();
-      expect(instructions).toContain('# Vortex analysis protocol');
       expect(harness.cwd.exists('CLAUDE.md')).toBe(false);
 
       expect(
@@ -874,6 +885,12 @@ describe('integrate claude — Vortex entitlement guard', () => {
       ).toContain('sonar hook claude-post-tool-use');
       const settings = harness.userHome.file('.claude', 'settings.json').asJson();
       expect(settings.hooks?.PostToolUse).toBeDefined();
+      expect(settings.hooks?.Stop).toBeDefined();
+      expect(
+        harness.userHome
+          .file('.claude', 'hooks', 'sonar-stop', 'build-scripts', hookScriptName('stop'))
+          .asText(),
+      ).toContain('sonar hook agent-stop --agent claude');
 
       expect(findClaudeFeature(harness, CLAUDE_VORTEX_FEATURE_ID)?.scope).toBe('global');
     },
@@ -1356,6 +1373,7 @@ describe('integrate claude — interactive feature selection', () => {
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1407,6 +1425,7 @@ describe('integrate claude — interactive feature selection', () => {
         await chooseCustomize(session);
         await session.accept('Install secrets detection?');
         await session.accept('Install MCP server?');
+        await skipPluginChange(session);
         result = await session.waitFinish();
       } else {
         result = await harness.run('integrate claude --non-interactive', { extraEnv });
@@ -1437,6 +1456,7 @@ describe('integrate claude — interactive feature selection', () => {
       await chooseCustomize(session);
       await session.decline('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1491,6 +1511,7 @@ ${result.stderr}`;
       await chooseCustomize(session);
       await session.decline('Install secrets detection?');
       await session.decline('Install MCP server?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(1);
@@ -1566,13 +1587,23 @@ ${result.stderr}`).toContain('Installation cancelled');
       await session.accept('Install secrets detection?');
       await session.accept('Install Vortex?');
       await session.accept('Install MCP server?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
       const output = `${result.stdout}\n${result.stderr}`;
       expect(output).toContain('Install Vortex?');
 
-      // Accepting installs the PostToolUse SQAA hook script and SQAA instructions.
+      // Accepting installs the analysis hooks.
+      expect(
+        harness.userHome.exists(
+          '.claude',
+          'hooks',
+          'sonar-stop',
+          'build-scripts',
+          hookScriptName('stop'),
+        ),
+      ).toBe(true);
       expect(
         harness.userHome.exists(
           '.claude',
@@ -1583,12 +1614,6 @@ ${result.stderr}`).toContain('Installation cancelled');
         ),
       ).toBe(true);
       expect(findClaudeFeature(harness, CLAUDE_VORTEX_FEATURE_ID)).toBeDefined();
-      expect(harness.userHome.file('.claude', 'CLAUDE.md').asText()).toContain(
-        '# Vortex analysis protocol',
-      );
-      expect(
-        findClaudeFeature(harness, CLAUDE_VORTEX_FEATURE_ID)?.subfeatures?.map((s) => s.featureId),
-      ).toContain(SQAA_INSTRUCTIONS_SUBFEATURE_ID);
     },
     { timeout: 30000 },
   );
@@ -1620,6 +1645,7 @@ ${result.stderr}`).toContain('Installation cancelled');
       await chooseCustomize(session);
       await session.accept('Install secrets detection?');
       await session.accept('Install MCP server?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1679,6 +1705,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1711,6 +1738,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.decline('Proceed with removal?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1736,6 +1764,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.decline('secrets detection (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1782,6 +1811,7 @@ describe('integrate claude — keep/remove already-installed features', () => {
       await session.decline('secrets detection (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1876,6 +1906,7 @@ ${result.stderr}`).not.toContain('Keep?');
       await session.accept('Proceed with removal?');
       await session.decline('MCP server (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1907,41 +1938,40 @@ ${result.stderr}`).not.toContain('Keep?');
         .start();
       const serverUrl = server.baseUrl();
       harness.withAuth(serverUrl, 'cloud-token', 'my-org');
-      // The container's five subfeatures (SQAA instructions/hook, CAG
-      // session-start/hook) install and remove together as one unit.
-      harness
-        .state()
-        .withInstalledIntegrationFeature(
-          claudeIntegration,
-          'secrets-detection',
-          'global',
-          harness.userHome.path,
-        )
-        .withInstalledIntegrationFeature(
-          claudeIntegration,
-          CLAUDE_VORTEX_FEATURE_ID,
-          'global',
-          harness.userHome.path,
-        )
-        .withInstalledIntegrationFeature(
-          claudeIntegration,
-          'mcp-server',
-          'global',
-          harness.userHome.path,
-        );
       harness.cwd.writeFile('sonar-project.properties', 'sonar.projectKey=my-project');
 
+      const extraEnv = {
+        SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+        SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
+      };
+      const installed = await harness.run('integrate claude --non-interactive', { extraEnv });
+      expect(installed.exitCode).toBe(0);
+      // The harness rewrites state before each command, so retain the actual installation.
+      harness.state().withRawState(harness.stateJsonFile.asText());
+      const settingsFile = harness.userHome.file('.claude', 'settings.json');
+      const settings = settingsFile.asJson();
+      expect(settings.hooks.Stop).toBeDefined();
+      const stopScript = harness.userHome.file(
+        '.claude',
+        'hooks',
+        'sonar-stop',
+        'build-scripts',
+        hookScriptName('stop'),
+      );
+      expect(stopScript.exists()).toBe(true);
+      const userStopHook = { hooks: [{ type: 'command', command: 'echo user-stop' }] };
+      settings.hooks.Stop.push(userStopHook);
+      harness.userHome.writeFile('.claude/settings.json', JSON.stringify(settings));
+
       const session = harness.runInteractive('integrate claude', {
-        extraEnv: {
-          SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
-          SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
-        },
+        extraEnv,
       });
       await chooseCustomize(session);
       await session.accept('secrets detection (currently installed)  Keep?');
       await session.decline('Vortex (currently installed)  Keep?');
       await session.accept('Proceed with removal?');
       await session.accept('MCP server (currently installed)  Keep?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);
@@ -1954,6 +1984,8 @@ ${result.stderr}`).not.toContain('Keep?');
 
       // The single merged container — and everything nested under it — is gone.
       expect(findClaudeFeature(harness, CLAUDE_VORTEX_FEATURE_ID)).toBeUndefined();
+      expect(settingsFile.asJson().hooks.Stop).toEqual([userStopHook]);
+      expect(stopScript.exists()).toBe(false);
     },
     { timeout: 30000 },
   );
@@ -1982,6 +2014,7 @@ ${result.stderr}`).not.toContain('Keep?');
       await session.accept('Install secrets detection?');
       await session.decline('Install Vortex?');
       await session.accept('Install MCP server?');
+      await skipPluginChange(session);
       const result = await session.waitFinish();
 
       expect(result.exitCode).toBe(0);

@@ -133,3 +133,26 @@ export function backdateStatsEvents(sonarUserHome: string, timestampMs: number):
     db.close();
   }
 }
+
+/** Appends an analyzer event to an existing ledger (created by an earlier CLI run); aggregates stay untouched. */
+export function insertAnalyzerStatsEvent(
+  sonarUserHome: string,
+  event: { timestampMs: number; analyzer: string; findingsCount: number },
+): void {
+  const db = new Database(statsDbPath(sonarUserHome));
+  try {
+    db.prepare(
+      `INSERT INTO stats_events (timestamp_ms, event_class, caller_command, exit_code, caller_agent, run_trigger, details)
+       VALUES (?, 'analyzer', 'analyze', 0, 'unidentified', 'manual', ?)`,
+    ).run(
+      event.timestampMs,
+      JSON.stringify({
+        eventClass: 'analyzer',
+        analyzer: event.analyzer,
+        findingsCount: event.findingsCount,
+      }),
+    );
+  } finally {
+    db.close();
+  }
+}

@@ -36,7 +36,11 @@ import {
   updateState,
 } from '../state/state-repository.ts';
 import { isNewerVersion } from '../version.ts';
-import { updateScaScannerBinaryIfNeeded, updateSecretsBinaryIfNeeded } from './binary-refresh.ts';
+import {
+  updateContextAugmentationBinaryIfNeeded,
+  updateScaScannerBinaryIfNeeded,
+  updateSecretsBinaryIfNeeded,
+} from './binary-refresh.ts';
 import { migrateAgentIntegrationsToGlobalScope } from './global-integrations-migration.ts';
 import { migrateKnownServerKeyMappingsForProjectLevelFeatures } from './known-project-mappings-migration.ts';
 import { migrateLegacyStateConfig } from './legacy-config-migration.ts';
@@ -129,6 +133,7 @@ async function runActions(deps: PostUpdateDependencies): Promise<void> {
   await migrateDeclarativeIntegrations(deps.supportedIntegrations, deps.console);
   await updateSecretsBinaryIfNeeded(deps.console);
   await updateScaScannerBinaryIfNeeded(deps.console);
+  await updateContextAugmentationBinaryIfNeeded(deps.console);
 }
 
 /**

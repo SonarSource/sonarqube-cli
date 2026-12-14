@@ -18,40 +18,188 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
-import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { CLI_COMMAND_NAME, VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
+import { SCA_ANALYZER, UNIDENTIFIED_AGENT } from '@/core/stats/stats-constants.ts';
 import type {
-  StatsSinceChoice,
-  StatsStoppedBreakdown,
+  StatsAnalyzerTotal,
   StatsStopPoint,
-  StatsSummary,
+  StatsTopRule,
 } from '@/core/stats/stats-queries.ts';
+import type { StatsAnalyzer } from '@/core/stats/store.ts';
 import { bold, dim, softBlue } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { columnFormatting } from '@/core/ui/formatter/column-formatting.ts';
 
-import { resolveStatsEntitlement, type StatsEntitlement } from './entitlement.ts';
+import {
+  type BarListRow,
+  BASE_COLUMN_GAP_WIDTH,
+  renderBarList,
+  sparkline,
+} from './text-report-helpers.ts';
+import {
+  type PopulatedStatsViewModel,
+  type StatsAgentRow,
+  type StatsAgentsViewModel,
+  type StatsMetric,
+  type StatsStoppedViewModel,
+  type StatsViewModel,
+} from './view-model.ts';
 
-export async function renderTextSummary(
-  summary: StatsSummary,
-  since: StatsSinceChoice,
-  ctx: CommandInvocationContext,
-): Promise<void> {
-  const { console } = ctx;
-  if (summary.allTime.totalRuns === 0) {
+export interface StatsTextOptions {
+  /** Show the full view: every ranked rule, the By day chart, the totals since install and the runs by source, without the hint for the full view. */
+  full?: boolean;
+}
+
+export const SHORT_VIEW_TOP_RULES_ROWS = 3;
+
+const ROW_INDENT = '    ';
+
+export function renderTextSummary(
+  viewModel: StatsViewModel,
+  console: Console,
+  options: StatsTextOptions = {},
+): void {
+  if (!viewModel.hasHistory) {
     printEmptyState(console);
     return;
   }
 
-  const entitlement = await resolveStatsEntitlement(ctx);
+  const full = options.full === true;
+  const { stopped, agents, topRules } = viewModel;
+  printSummaryBox(viewModel, console);
+  if (stopped) {
+    printStoppedSection(stopped, console);
+  }
+  if (topRules) {
+    printTopRulesSection(full ? topRules : topRules.slice(0, SHORT_VIEW_TOP_RULES_ROWS), console);
+  }
+  if (full) {
+    printByDaySection(viewModel, console);
+    printSinceInstalledSection(viewModel, console);
+  }
+  if (full && agents) {
+    printRunsBySourceSection(agents, console);
+  }
+  printNextStepHints(console, full);
+}
 
-  printSummaryCard(summary, since, entitlement, console);
-  printAnalyzerBreakdownSection(summary, console);
-  printStoppedSection(summary, console);
-  printAgentBreakdownSection(summary, console);
-  printCallerCommandSection(summary, console);
-  printTopRulesSection(summary, console);
-  printTriggerLine(summary, console);
+const LIST_ISSUES_COMMAND = `${CLI_COMMAND_NAME} list issues`;
+const FULL_VIEW_COMMAND = `${CLI_COMMAND_NAME} stats --full`;
+
+function formatHint(label: string, value: string): string {
+  return `${dim(label)} ${softBlue(value)}`;
+}
+
+function printNextStepHints(console: Console, full: boolean): void {
+  console.blank();
+  console.print(`  ${formatHint('→ See open issues in this project:', LIST_ISSUES_COMMAND)}`);
+  if (!full) {
+    console.print(`  ${formatHint('→ More detail:', FULL_VIEW_COMMAND)}`);
+  }
+}
+
+type Plural = readonly [singular: string, plural: string];
+
+interface SummaryAnalyzer {
+  analyzer: StatsAnalyzer;
+  label: string;
+  runs: Plural;
+  outcome: Plural;
+}
+
+// Fixed order keeps rows stable when an analyzer has no runs in the window.
+const SUMMARY_ANALYZERS: readonly SummaryAnalyzer[] = [
+  {
+    analyzer: 'sonar-secrets',
+    label: 'Secrets',
+    runs: ['scan', 'scans'],
+    outcome: ['unique secret detected', 'unique secrets detected'],
+  },
+  {
+    analyzer: 'sqaa',
+    label: 'Vortex',
+    runs: ['analysis', 'analyses'],
+    outcome: ['issue found', 'issues found'],
+  },
+  {
+    analyzer: SCA_ANALYZER,
+    label: 'Dependencies',
+    runs: ['scan', 'scans'],
+    outcome: ['newly introduced risk', 'newly introduced risks'],
+  },
+];
+
+const SUMMARY_COLUMN_GAP = '   ';
+const NO_ACTIVITY = { runs: 0, findings: 0 };
+
+type SummaryCounts = Pick<StatsAnalyzerTotal, 'runs' | 'findings'>;
+
+function unavailableMessage(
+  entry: SummaryAnalyzer,
+  entitlement: PopulatedStatsViewModel['entitlement'],
+): string | null {
+  if (entry.analyzer === 'sqaa' && entitlement.vortex === 'not_entitled') {
+    return 'not available on this plan';
+  }
+  if (entry.analyzer === SCA_ANALYZER && entitlement.sca === 'not_enabled') {
+    return 'not enabled for this organization';
+  }
+  return null;
+}
+
+function placeholderMessage(
+  entry: SummaryAnalyzer,
+  model: PopulatedStatsViewModel,
+  counts: SummaryCounts,
+): string | null {
+  const unavailable = unavailableMessage(entry, model.entitlement);
+  if (unavailable) {
+    return unavailable;
+  }
+  return counts.runs === 0 ? `no data in the last ${model.window.days} days` : null;
+}
+
+function printSummaryBox(model: PopulatedStatsViewModel, console: Console): void {
+  const { window, entitlement, analyzers } = model;
+  const countsOf = (entry: SummaryAnalyzer): SummaryCounts =>
+    analyzers?.rows.find((row) => row.analyzer === entry.analyzer) ?? NO_ACTIVITY;
+  const placeholderOf = (entry: SummaryAnalyzer): string | null =>
+    placeholderMessage(entry, model, countsOf(entry));
+  const available = SUMMARY_ANALYZERS.filter((entry) => !placeholderOf(entry));
+  const [labelWidth] = columnFormatting([SUMMARY_ANALYZERS.map((entry) => entry.label)]);
+  const [runsWidth] = columnFormatting([
+    available.map((entry) => formatCount(countsOf(entry).runs)),
+  ]);
+  const [findingsWidth] = columnFormatting([
+    available.map((entry) => formatCount(countsOf(entry).findings)),
+  ]);
+  const [unitWidth] = columnFormatting([
+    available.map((entry) => pluralize(countsOf(entry).runs, entry.runs)),
+  ]);
+
+  const lines = SUMMARY_ANALYZERS.map((entry) => {
+    const label = entry.label.padEnd(labelWidth) + SUMMARY_COLUMN_GAP;
+    const placeholder = placeholderOf(entry);
+    if (placeholder) {
+      return label + dim(placeholder);
+    }
+    const { runs, findings } = countsOf(entry);
+    const unit = pluralize(runs, entry.runs).padEnd(unitWidth);
+    return `${label}${formatCount(runs).padStart(runsWidth)} ${unit} → ${formatCount(findings).padStart(findingsWidth)} ${pluralize(findings, entry.outcome)}`;
+  });
+  if (entitlement.vortex === 'not_entitled') {
+    lines.push('', formatHint('→ Learn more:', VORTEX_PRODUCT_URL));
+  }
+
+  console.note([bold(`◆ sonar stats · last ${window.days} days`), '', ...lines]);
+}
+
+function formatCount(count: number): string {
+  return count.toLocaleString('en-US');
+}
+
+function pluralize(count: number, [singular, plural]: Plural): string {
+  return count === 1 ? singular : plural;
 }
 
 function printEmptyState(console: Console): void {
@@ -60,443 +208,141 @@ function printEmptyState(console: Console): void {
   console.print(dim('  stats shows what the CLI catches while you work.'));
   console.print(dim('  Install the hooks and it starts counting from your next commit.'));
   console.blank();
-  console.print(`  ${dim('→ Install them:')} ${softBlue('sonar integrate')}`);
+  console.print(`  ${formatHint('→ Install them:', 'sonar integrate')}`);
 }
 
-const SPARKLINE_BLOCKS = '▁▂▃▄▅▆▇█';
-const SPARKLINE_MAX_LEVEL = SPARKLINE_BLOCKS.length - 2;
-
-function sparkline(values: readonly number[]): string {
-  if (values.length === 0) return '';
-  const max = Math.max(...values);
-  if (max === 0) return softBlue(SPARKLINE_BLOCKS[0].repeat(values.length));
-  const line = values
-    .map((v) => SPARKLINE_BLOCKS[Math.round((v / max) * SPARKLINE_MAX_LEVEL)])
-    .join('');
-  return softBlue(line);
-}
-
-const MAX_SPARKLINE_COLUMNS = 30;
-
-function resolveBucketDays(totalDays: number): number {
-  return totalDays > MAX_SPARKLINE_COLUMNS ? Math.ceil(totalDays / MAX_SPARKLINE_COLUMNS) : 1;
-}
-
-function downsampleSum(values: readonly number[], bucketDays: number): number[] {
-  if (bucketDays <= 1) return [...values];
-  const buckets: number[] = [];
-  for (let i = 0; i < values.length; i += bucketDays) {
-    buckets.push(values.slice(i, i + bucketDays).reduce((sum, v) => sum + v, 0));
-  }
-  return buckets;
-}
-
-const BAR_WIDTH = 18;
-const BAR_FILLED = '▓';
-const BAR_EMPTY = '░';
-
-function bar(fraction: number): string {
-  const filled = Math.round(Math.min(Math.max(fraction, 0), 1) * BAR_WIDTH);
-  return softBlue(BAR_FILLED.repeat(filled)) + dim(BAR_EMPTY.repeat(BAR_WIDTH - filled));
-}
-
-const PERCENT_MULTIPLIER = 100;
-const SHARE_PERCENT_WIDTH = 3;
-
-function percentOf(count: number, total: number): number {
-  return total > 0 ? Math.round((count / total) * PERCENT_MULTIPLIER) : 0;
-}
-
-const CARD_METRIC_LABELS = ['Analyses run', 'Issues caught'] as const;
-const CARD_TOTAL_LABELS = ['Secrets blocked', 'Dependency risks'] as const;
-
-const VORTEX_NOT_ENTITLED_LABEL = 'vortex analysis';
-const VORTEX_NOT_ENTITLED_MESSAGE = 'not available on this plan';
-const DEPENDENCY_RISKS_NOT_ENABLED_LABEL = 'dependency risks';
-const DEPENDENCY_RISKS_NOT_ENABLED_MESSAGE = 'not enabled for this organization';
-
-interface StatsMetricRow {
-  label: string;
-  windowValue: number;
-  dailySeries: readonly number[];
-  allTimeValue: number;
-}
-
-interface StatsPlaceholderRow {
-  label: string;
-  message: string;
-  ctaUrl?: string;
-}
-
-function buildPlaceholderRows(entitlement: StatsEntitlement): StatsPlaceholderRow[] {
-  const rows: StatsPlaceholderRow[] = [];
-  if (entitlement.vortex === 'not_entitled') {
-    rows.push({
-      label: VORTEX_NOT_ENTITLED_LABEL,
-      message: VORTEX_NOT_ENTITLED_MESSAGE,
-      ctaUrl: VORTEX_PRODUCT_URL,
-    });
-  }
-  if (entitlement.sca === 'not_enabled') {
-    rows.push({
-      label: DEPENDENCY_RISKS_NOT_ENABLED_LABEL,
-      message: DEPENDENCY_RISKS_NOT_ENABLED_MESSAGE,
-    });
-  }
-  return rows;
-}
-
-const PLACEHOLDER_CTA_INDENT = '  ';
-const PLACEHOLDER_CTA_ACTION = 'Learn more:';
-
-function formatPlaceholderLines(row: StatsPlaceholderRow, labelWidth: number): string[] {
-  const base = `${row.label.padEnd(labelWidth)}  ${dim('-')}  ${dim(row.message)}`;
-  if (!row.ctaUrl) return [base];
-  const ctaLabel = dim(`→ ${PLACEHOLDER_CTA_ACTION}`);
-  return [base, `${PLACEHOLDER_CTA_INDENT}${ctaLabel} ${softBlue(row.ctaUrl)}`];
-}
-
-function formatDate(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
-const SINCE_WINDOW_DAYS: Record<Exclude<StatsSinceChoice, 'all'>, number> = {
-  '7d': 7,
-  '14d': 14,
-  '30d': 30,
+// Partial so a stop point added to the ledger before its label falls back to the raw key.
+const STOP_POINT_LABELS: Partial<Record<StatsStopPoint, string>> = {
+  commit: 'at commit',
+  prompt: 'at a prompt',
+  'file-read': 'at a file read',
+  push: 'at push',
 };
 
-const HEADER_COLUMN_GAP_WIDTH = 12;
+const STOPPED_NOTE = 'a block can stop more than one secret';
 
-function printSummaryCard(
-  summary: StatsSummary,
-  since: StatsSinceChoice,
-  entitlement: StatsEntitlement,
-  console: Console,
-): void {
-  const secretsBlockedTotal =
-    since === 'all'
-      ? summary.allTime.secretsBlockedTotal
-      : summary.stopped.reduce((sum, entry) => sum + entry.count, 0);
-  const dependencyRisksTotal =
-    summary.analyzers.find((a) => a.analyzer === 'sca-scanner-cli')?.findings ?? 0;
-
-  const dailyRuns = summary.daily.map((d) => d.runs);
-  const dailyFindings = summary.daily.map((d) => d.findings);
-  const dailySecretsBlocked = summary.dailySecretsBlocked.map((d) => d.count);
-  const dailyDependencyRisks = summary.dailyDependencyRisks.map((d) => d.count);
-
-  const bucketDays = resolveBucketDays(dailyRuns.length);
-  const columnLabel = bucketDays === 1 ? 'day' : `${bucketDays} days`;
-
-  const metricRows: StatsMetricRow[] = [
-    {
-      label: CARD_METRIC_LABELS[0],
-      windowValue: summary.totalRuns,
-      dailySeries: dailyRuns,
-      allTimeValue: summary.allTime.totalRuns,
-    },
-    {
-      label: CARD_METRIC_LABELS[1],
-      windowValue: summary.totalFindings,
-      dailySeries: dailyFindings,
-      allTimeValue: summary.allTime.totalFindings,
-    },
-    {
-      label: CARD_TOTAL_LABELS[0],
-      windowValue: secretsBlockedTotal,
-      dailySeries: dailySecretsBlocked,
-      allTimeValue: summary.allTime.secretsBlockedTotal,
-    },
-    ...(entitlement.sca === 'not_enabled'
-      ? []
-      : [
-          {
-            label: CARD_TOTAL_LABELS[1],
-            windowValue: dependencyRisksTotal,
-            dailySeries: dailyDependencyRisks,
-            allTimeValue: summary.allTime.dependencyRisksTotal,
-          },
-        ]),
-  ];
-  const placeholderRows = buildPlaceholderRows(entitlement);
-
-  const [labelWidth] = columnFormatting([
-    [...metricRows.map((row) => row.label), ...placeholderRows.map((row) => row.label)],
-  ]);
-  const [numberWidth] = columnFormatting([metricRows.map((row) => String(row.windowValue))]);
-
-  if (since === 'all') {
-    console.note([
-      `◆ sonar stats · since ${formatDate(summary.firstSeenMs ?? Date.now())}`,
-      `                one column per ${columnLabel}`,
-      '',
-      ...metricRows.map(
-        (row) =>
-          `${row.label.padEnd(labelWidth)}  ${String(row.windowValue).padStart(numberWidth)}  ${sparkline(downsampleSum(row.dailySeries, bucketDays))}`,
-      ),
-      ...placeholderRows.flatMap((row) => formatPlaceholderLines(row, labelWidth)),
-    ]);
-    return;
-  }
-
-  const windowDaysLabel = `last ${SINCE_WINDOW_DAYS[since]} days`;
-  const ALL_TIME_LABEL = 'all time';
-
-  const allTimeFormatted = metricRows.map((row) => row.allTimeValue.toLocaleString('en-US'));
-  const [allTimeWidth] = columnFormatting([[ALL_TIME_LABEL, ...allTimeFormatted]]);
-
-  const secondLinePrefix = `${windowDaysLabel} · one column per ${columnLabel}`;
-  const secondLineIndent = ' '.repeat(labelWidth);
-  const columnsShown = Math.ceil(dailyRuns.length / bucketDays);
-
-  const rowPrefixVisibleLength = labelWidth + 2 + numberWidth + 2 + columnsShown;
-  const header2PrefixVisibleLength = labelWidth + secondLinePrefix.length;
-  const allTimeColumnStart =
-    Math.max(rowPrefixVisibleLength, header2PrefixVisibleLength) + HEADER_COLUMN_GAP_WIDTH;
-
-  function metricLine(row: StatsMetricRow, allTimeFormattedValue: string): string {
-    const gap = allTimeColumnStart - rowPrefixVisibleLength;
-    return `${row.label.padEnd(labelWidth)}  ${String(row.windowValue).padStart(numberWidth)}  ${sparkline(downsampleSum(row.dailySeries, bucketDays))}${' '.repeat(gap)}${allTimeFormattedValue.padStart(allTimeWidth)}`;
-  }
-
-  const header2Gap = allTimeColumnStart - header2PrefixVisibleLength;
-  console.note([
-    `◆ sonar stats · since ${formatDate(summary.firstSeenMs ?? Date.now())}`,
-    `${secondLineIndent}${secondLinePrefix}${' '.repeat(header2Gap)}${ALL_TIME_LABEL.padStart(allTimeWidth)}`,
-    '',
-    ...metricRows.map((row, i) => metricLine(row, allTimeFormatted[i])),
-    ...placeholderRows.flatMap((row) => formatPlaceholderLines(row, labelWidth)),
-  ]);
-}
-
-const MIN_HEADING_GAP_WIDTH = 2;
-const ANALYZER_DISPLAY_LABELS: Partial<Record<string, string>> = {
-  'sonar-secrets': 'secrets',
-  sqaa: 'vortex analysis',
-  'sca-scanner-cli': 'dependency risks',
-};
-
-function analyzerDisplayLabel(analyzer: string): string {
-  return ANALYZER_DISPLAY_LABELS[analyzer] ?? analyzer;
-}
-
-const BASE_COLUMN_GAP_WIDTH = 3;
-
-interface AlignedTotalsLayout {
-  headingLine: string;
-  rowGap: string;
-}
-
-function computeAlignedTotalsLayout(
-  heading: string,
-  totalCount: number,
-  naturalRowEndColumn: number,
-): AlignedTotalsLayout {
-  const numberLabel = totalCount.toLocaleString('en-US');
-  const desiredRowEndColumn = Math.max(
-    naturalRowEndColumn,
-    heading.length + MIN_HEADING_GAP_WIDTH + numberLabel.length,
-  );
-  const headingGapWidth = desiredRowEndColumn - heading.length - numberLabel.length;
-  const rowGapWidth = BASE_COLUMN_GAP_WIDTH + (desiredRowEndColumn - naturalRowEndColumn);
-  return {
-    headingLine: `${bold(heading)}${' '.repeat(headingGapWidth)}${numberLabel} total`,
-    rowGap: ' '.repeat(rowGapWidth),
-  };
-}
-
-function printAnalyzerBreakdownSection(summary: StatsSummary, console: Console): void {
-  if (summary.analyzers.length === 0) return;
-
-  const totalRuns = summary.analyzers.reduce((sum, a) => sum + a.runs, 0);
-  const sorted = [...summary.analyzers].sort((a, b) => b.runs - a.runs);
-
-  const [labelWidth] = columnFormatting([[...sorted.map((a) => analyzerDisplayLabel(a.analyzer))]]);
-  const [runsWidth] = columnFormatting([[...sorted.map((a) => String(a.runs))]]);
-  const naturalRowEndColumn = 4 + labelWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
-  const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    'Analyses run by scanner',
-    totalRuns,
-    naturalRowEndColumn,
-  );
+function printStoppedSection(stopped: StatsStoppedViewModel, console: Console): void {
+  const { total, entries, topSecretTypes } = stopped;
+  const rows = entries.map((entry) => ({
+    label: STOP_POINT_LABELS[entry.point] ?? entry.point,
+    count: entry.count,
+  }));
 
   console.blank();
-  console.print(headingLine);
-  for (const a of sorted) {
-    console.print(
-      `    ${analyzerDisplayLabel(a.analyzer).padEnd(labelWidth)}${rowGap}${String(a.runs).padStart(runsWidth)}`,
-    );
-  }
-}
-
-const STOP_POINT_ORDER: readonly StatsStopPoint[] = ['commit', 'prompt', 'file-read', 'push'];
-
-const STOP_POINT_COPY: Record<StatsStopPoint, { label: string; detail: string }> = {
-  commit: { label: 'at commit', detail: 'secrets in staged files' },
-  prompt: { label: 'at a prompt', detail: 'secrets in prompt text' },
-  'file-read': { label: 'at a file read', detail: 'an agent tried to read it' },
-  push: { label: 'at push', detail: 'secrets in unpushed commits' },
-};
-
-function orderStoppedEntries(entries: readonly StatsStoppedBreakdown[]): StatsStoppedBreakdown[] {
-  const byPoint = new Map(entries.map((entry) => [entry.point, entry]));
-  return STOP_POINT_ORDER.map((point) => byPoint.get(point)).filter(
-    (entry): entry is StatsStoppedBreakdown => entry !== undefined,
-  );
-}
-
-function printStoppedSection(summary: StatsSummary, console: Console): void {
-  if (summary.stopped.length === 0) return;
-  const ordered = orderStoppedEntries(summary.stopped);
-  const total = ordered.reduce((sum, entry) => sum + entry.count, 0);
-
-  console.blank();
-  console.print(bold(`Secrets blocked · ${total} total`));
-
-  const [pointWidth] = columnFormatting([
-    [...ordered.map((entry) => STOP_POINT_COPY[entry.point].label)],
-  ]);
-  const [countWidth] = columnFormatting([[...ordered.map((entry) => String(entry.count))]]);
-
-  for (const entry of ordered) {
-    const { label, detail } = STOP_POINT_COPY[entry.point];
-    console.print(
-      `    ${label.padEnd(pointWidth)}   ${String(entry.count).padStart(countWidth)}   ${detail}`,
-    );
+  for (const line of renderBarList(rows, total, { title: 'Secrets blocked', note: STOPPED_NOTE })) {
+    console.print(line);
   }
 
-  if (summary.topSecretTypes.length > 0) {
-    const line = summary.topSecretTypes.map((t) => `${t.count} ${t.label}`).join(' · ');
+  if (topSecretTypes.length > 0) {
+    const line = topSecretTypes.map((t) => `${t.count} ${t.label}`).join(' · ');
     console.print(`    ${line}`);
   }
 }
 
-const SHARE_BAR_GAP = '  ';
-const UNIDENTIFIED_AGENT_LABEL = 'unidentified';
-const NO_AGENT_DISPLAY_LABEL = 'no agent';
-const NO_AGENT_EXPLANATION = 'no agent: run manually, via a script, or by an unrecognized agent';
+const NOT_DETECTED_LABEL = 'not detected';
+const RUNS_BY_SOURCE_NOTE = 'runs · all time';
 
-function agentDisplayLabel(agent: string): string {
-  return agent === UNIDENTIFIED_AGENT_LABEL ? NO_AGENT_DISPLAY_LABEL : agent;
+function sourceDisplayLabel(agent: string): string {
+  return agent === UNIDENTIFIED_AGENT ? NOT_DETECTED_LABEL : agent;
 }
 
-function printAgentBreakdownSection(summary: StatsSummary, console: Console): void {
-  if (summary.agentBreakdown.length === 0) return;
+function toSourceRow({ agent, runs, runsSharePercent }: StatsAgentRow): BarListRow {
+  return { label: sourceDisplayLabel(agent), count: runs, percent: runsSharePercent };
+}
 
-  const totalFindings = summary.agentBreakdown.reduce((sum, agent) => sum + agent.findings, 0);
+function printRunsBySourceSection(agents: StatsAgentsViewModel, console: Console): void {
+  const rows = agents.rows.map(toSourceRow);
 
-  const [agentWidth] = columnFormatting([
-    [...summary.agentBreakdown.map((agent) => agentDisplayLabel(agent.agent))],
+  console.blank();
+  const heading = { title: 'Runs by source', note: RUNS_BY_SOURCE_NOTE };
+  for (const line of renderBarList(rows, agents.totalRuns, heading, { percent: true })) {
+    console.print(line);
+  }
+}
+
+const TOP_RULES_FOUND_HEADER = 'found';
+const TOP_RULES_RULE_HEADER = 'rule';
+const TOP_RULES_EXAMPLE_HEADER = 'example';
+const MIN_EXAMPLE_WIDTH = 20;
+
+function printTopRulesSection(shown: StatsTopRule[], console: Console): void {
+  if (shown.length === 0) return;
+  const foundCells = shown.map((rule) => formatCount(rule.count));
+  const ruleCells = shown.map((rule) => rule.ruleKey);
+  const [foundWidth, ruleWidth] = columnFormatting([
+    [TOP_RULES_FOUND_HEADER, ...foundCells],
+    [TOP_RULES_RULE_HEADER, ...ruleCells],
   ]);
-  const [issuesWidth] = columnFormatting([
-    [...summary.agentBreakdown.map((agent) => String(agent.findings))],
-  ]);
-  const percentWidth = SHARE_PERCENT_WIDTH + 1;
-  const naturalRowEndColumn =
-    4 +
-    agentWidth +
-    BASE_COLUMN_GAP_WIDTH +
-    BAR_WIDTH +
-    SHARE_BAR_GAP.length +
-    percentWidth +
-    BASE_COLUMN_GAP_WIDTH +
-    issuesWidth;
-  const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    'Issues by agent',
-    totalFindings,
-    naturalRowEndColumn,
+  const prefixWidth =
+    ROW_INDENT.length + foundWidth + BASE_COLUMN_GAP_WIDTH + ruleWidth + BASE_COLUMN_GAP_WIDTH;
+  const exampleWidth = Math.max(MIN_EXAMPLE_WIDTH, console.width() - prefixWidth);
+  const continuationIndent = ' '.repeat(prefixWidth);
+  const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
+
+  console.blank();
+  console.print(bold('Rules you keep hitting · found by Vortex'));
+  console.print(
+    dim(
+      `${ROW_INDENT}${TOP_RULES_FOUND_HEADER.padStart(foundWidth)}${gap}${TOP_RULES_RULE_HEADER.padEnd(ruleWidth)}${gap}${TOP_RULES_EXAMPLE_HEADER}`,
+    ),
   );
-
-  console.blank();
-  console.print(headingLine);
-
-  for (const agent of summary.agentBreakdown) {
-    const share = percentOf(agent.findings, totalFindings);
-    const percentCell = `${share}%`.padStart(percentWidth);
+  shown.forEach((rule, i) => {
+    const [first, ...rest] = Bun.wrapAnsi(rule.message ?? '', exampleWidth, { hard: true }).split(
+      '\n',
+    );
     console.print(
-      `    ${agentDisplayLabel(agent.agent).padEnd(agentWidth)}   ${bar(share / PERCENT_MULTIPLIER)}${SHARE_BAR_GAP}${percentCell}${rowGap}${String(agent.findings).padStart(issuesWidth)}`,
+      `${ROW_INDENT}${foundCells[i].padStart(foundWidth)}${gap}${ruleCells[i].padEnd(ruleWidth)}${gap}${first}`.trimEnd(),
     );
-  }
-
-  if (summary.agentHitRate) {
-    const hitPercent = percentOf(
-      summary.agentHitRate.runsWithFindings,
-      summary.agentHitRate.totalRuns,
-    );
-    console.print(`    ${hitPercent}% of all runs surfaced an issue`);
-  }
-
-  if (summary.agentBreakdown.some((agent) => agent.agent === UNIDENTIFIED_AGENT_LABEL)) {
-    console.print(dim(`    ${NO_AGENT_EXPLANATION}`));
-  }
-}
-
-function printCallerCommandSection(summary: StatsSummary, console: Console): void {
-  if (summary.callerCommandBreakdown.length === 0) return;
-
-  const totalRuns = summary.callerCommandBreakdown.reduce((sum, c) => sum + c.runs, 0);
-
-  const [commandWidth] = columnFormatting([
-    [...summary.callerCommandBreakdown.map((c) => c.command)],
-  ]);
-  const [runsWidth] = columnFormatting([
-    [...summary.callerCommandBreakdown.map((c) => String(c.runs))],
-  ]);
-  const naturalRowEndColumn = 4 + commandWidth + BASE_COLUMN_GAP_WIDTH + runsWidth;
-  const { headingLine, rowGap } = computeAlignedTotalsLayout(
-    'Runs by command',
-    totalRuns,
-    naturalRowEndColumn,
-  );
-
-  console.blank();
-  console.print(headingLine);
-  for (const c of summary.callerCommandBreakdown) {
-    console.print(
-      `    ${c.command.padEnd(commandWidth)}${rowGap}${String(c.runs).padStart(runsWidth)}`,
-    );
-  }
-}
-
-const MAX_MESSAGE_LINE_LENGTH = 42;
-const WRAP_CONTINUATION_EXTRA_INDENT = '  ';
-
-function wrapMessage(message: string): [string, string | null] {
-  if (message.length <= MAX_MESSAGE_LINE_LENGTH) return [message, null];
-  const lastSpace = message.lastIndexOf(' ', MAX_MESSAGE_LINE_LENGTH);
-  if (lastSpace > 0) return [message.slice(0, lastSpace), message.slice(lastSpace + 1)];
-  return [message.slice(0, MAX_MESSAGE_LINE_LENGTH), message.slice(MAX_MESSAGE_LINE_LENGTH)];
-}
-
-function printTopRulesSection(summary: StatsSummary, console: Console): void {
-  if (summary.topRules.length === 0) return;
-  console.blank();
-  console.print(bold('You keep hitting these issues'));
-
-  const wrapped = summary.topRules.map((rule) => wrapMessage(rule.message ?? ''));
-  const [ruleWidth] = columnFormatting([[...summary.topRules.map((rule) => rule.ruleKey)]]);
-  const [countWidth] = columnFormatting([[...summary.topRules.map((rule) => String(rule.count))]]);
-
-  summary.topRules.forEach((rule, i) => {
-    const [firstLine, continuation] = wrapped[i];
-    console.print(
-      `    ${firstLine.padEnd(MAX_MESSAGE_LINE_LENGTH)}   ${rule.ruleKey.padEnd(ruleWidth)}   ${String(rule.count).padStart(countWidth)}`,
-    );
-    if (continuation) {
-      console.print(`    ${WRAP_CONTINUATION_EXTRA_INDENT}${continuation}`);
+    for (const line of rest) {
+      console.print(`${continuationIndent}${line}`);
     }
   });
 }
 
-function printTriggerLine(summary: StatsSummary, console: Console): void {
-  const hooksRuns = summary.triggers.find((t) => t.trigger === 'hooks')?.runs ?? 0;
-  const manualRuns = summary.triggers.find((t) => t.trigger === 'manual')?.runs ?? 0;
-  const total = hooksRuns + manualRuns;
-  if (total === 0) return;
+const BY_DAY_ROWS: readonly { metric: StatsMetric; label: string }[] = [
+  { metric: 'secrets-detected', label: 'secrets detected' },
+  { metric: 'vortex-issues-found', label: 'Vortex issues found' },
+  { metric: 'dependency-risks', label: 'dependency risks' },
+];
+
+const SINCE_INSTALLED_TOTALS: readonly { metric: StatsMetric; unit: Plural }[] = [
+  { metric: 'secrets-detected', unit: ['secret detected', 'secrets detected'] },
+  { metric: 'vortex-issues-found', unit: ['code issue', 'code issues'] },
+  { metric: 'dependency-risks', unit: ['dependency risk', 'dependency risks'] },
+];
+
+const ISO_DATE_LENGTH = 'YYYY-MM-DD'.length;
+
+// Daily buckets are UTC, so the first-run date is too.
+function printSinceInstalledSection(model: PopulatedStatsViewModel, console: Console): void {
+  if (model.firstSeenMs === null) return;
+  const firstSeenDate = new Date(model.firstSeenMs).toISOString().slice(0, ISO_DATE_LENGTH);
+  const totals = SINCE_INSTALLED_TOTALS.map(({ metric, unit }) => {
+    const count = model.metrics.find((row) => row.metric === metric)?.allTimeValue ?? 0;
+    return `${formatCount(count)} ${pluralize(count, unit)}`;
+  });
+
+  const note = dim(` · ${firstSeenDate}`);
 
   console.blank();
-  console.print(
-    `    ${percentOf(hooksRuns, total)}% ran from hooks  ·  ${percentOf(manualRuns, total)}% ran directly`,
-  );
+  console.print(`${bold('Since you installed')}${note}`);
+  console.print(`${ROW_INDENT}${totals.join('  ·  ')}`);
+}
+
+function printByDaySection(model: PopulatedStatsViewModel, console: Console): void {
+  const { days } = model.window;
+  const [labelWidth] = columnFormatting([BY_DAY_ROWS.map((row) => row.label)]);
+  const gap = ' '.repeat(BASE_COLUMN_GAP_WIDTH);
+
+  console.blank();
+  const note = dim(` · last ${days} days, one bar per day`);
+  console.print(`${bold('By day')}${note}`);
+  for (const { metric, label } of BY_DAY_ROWS) {
+    const daily = model.metrics.find((row) => row.metric === metric)?.daily ?? [];
+    const bars = sparkline(
+      daily.map((day) => day.value),
+      days,
+    );
+    console.print(`${ROW_INDENT}${label.padEnd(labelWidth)}${gap}${bars}`);
+  }
 }

@@ -19,6 +19,8 @@
  */
 
 import type { ColorFn, NoteOptions, StepStatus } from './colors.ts';
+import type { PromptResult } from './prompt-result.ts';
+import type { TreePromptOptions } from './tree/tree-source.ts';
 
 export type OutputChannel = 'stdout' | 'stderr';
 
@@ -119,6 +121,21 @@ export interface Console {
    * Does not gate any prompt itself.
    */
   canPrompt(): boolean;
+
+  /** Columns of the terminal: `COLUMNS`, else the stdout width, else 80. Always positive. */
+  width(): number;
+
+  /** Time spent waiting on the user so far, in whole milliseconds: prompts and `measureWait` steps. */
+  userWaitMs(): number;
+
+  /** Counts the time `wait` takes as time spent waiting on the user, for a wait that is not a prompt. */
+  measureWait<T>(wait: () => Promise<T>): Promise<T>;
+
+  /**
+   * The same console, but nothing it waits for counts as time spent waiting on the user. For code
+   * that already measures the wait it prompts during, so the time is not counted twice.
+   */
+  unmeasured(): Console;
 
   /**
    * Informational line with a cyan `ℹ` prefix.
@@ -224,6 +241,18 @@ export interface Console {
   searchPrompt<T>(message: string, options: SearchPromptOptions<T>): Promise<T | null>;
 
   /**
+   * Single select over a tree whose nodes expand (→) and collapse (←) in place, loading children
+   * lazily. Returns the chosen value, or `null` if cancelled (Esc or Ctrl+C).
+   */
+  treePrompt<T>(message: string, options: TreePromptOptions<T>): Promise<T | null>;
+
+  /**
+   * {@link treePrompt} where Tab ticks any number of nodes at any depth and Enter confirms.
+   * Returns the ticked values (never empty), or `null` if cancelled (Esc or Ctrl+C).
+   */
+  treeMultiSelectPrompt<T>(message: string, options: TreePromptOptions<T>): Promise<T[] | null>;
+
+  /**
    * Multi-select prompt. Space toggles, Enter confirms. Returns the selected values
    * (may be empty) or `null` if cancelled (Ctrl+C or `q`). Default cap is 20
    * (`loadMoreOpts.maxSelected`; pass `Infinity` for no cap). Disabled options are
@@ -247,6 +276,35 @@ export interface Console {
     isValid: (value: string) => boolean,
     errorMessage: string,
   ): Promise<string | null>;
+
+  // The `…Result` prompts are the same prompts, with a cancellation as an error instead of `null`.
+  // A caller that ends on cancel names it: `.onCancellation('Login cancelled').orThrow()`.
+
+  textPromptResult(message: string): PromptResult<string>;
+
+  passwordPromptResult(message: string): PromptResult<string>;
+
+  confirmPromptResult(message: string, defaultValue: boolean): PromptResult<boolean>;
+
+  selectPromptResult<T>(message: string, options: SelectOption<T>[]): PromptResult<T>;
+
+  searchPromptResult<T>(message: string, options: SearchPromptOptions<T>): PromptResult<T>;
+
+  treePromptResult<T>(message: string, options: TreePromptOptions<T>): PromptResult<T>;
+
+  treeMultiSelectPromptResult<T>(message: string, options: TreePromptOptions<T>): PromptResult<T[]>;
+
+  multiSelectPromptResult<T>(
+    message: string,
+    options: MultiSelectOption<T>[],
+    loadMoreOpts?: MultiSelectPromptOptions<T>,
+  ): PromptResult<T[]>;
+
+  promptUntilValidResult(
+    message: string,
+    isValid: (value: string) => boolean,
+    errorMessage: string,
+  ): PromptResult<string>;
 
   /**
    * Press-Enter-to-continue. Skipped in CI or when stdin is not a TTY.

@@ -20,7 +20,6 @@
 
 import {
   assertOrganizationMember,
-  type OnNoMemberships,
   organizationMembershipError,
   validateOrSelectOrganization,
 } from '@/commands/components/organization/select.ts';
@@ -39,7 +38,11 @@ import {
   generateTokenViaBrowser,
   readTokenFromStdin,
 } from '@/core/auth/token.ts';
-import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
+import {
+  CancelledByUserError,
+  CommandFailedError,
+  InvalidOptionError,
+} from '@/core/commands/command-error.ts';
 import { type CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { getToken as getKeystoreToken, normalizeServerUrl } from '@/core/host/keychain.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
@@ -51,6 +54,7 @@ import { loadState } from '@/core/state/state-repository.ts';
 import { NOTE_STYLES } from '@/core/ui/colors.ts';
 import type { Console } from '@/core/ui/console.ts';
 
+import type { OrganizationSetupProgress } from './organization.ts';
 import {
   assertNoCleartextTokenDowngrade,
   isSameServer,
@@ -74,7 +78,7 @@ type LoginStep =
 export async function authLogin(
   options: AuthLoginOptions,
   ctx: CommandInvocationContext,
-  hooks?: AuthLoginHooks,
+  progress?: OrganizationSetupProgress,
 ): Promise<void> {
   const { console } = ctx;
   validateLoginOptions(options);
@@ -88,11 +92,12 @@ export async function authLogin(
   }
   const invocationAuth = authResult.value;
   await warnIfEnvAuthPresent(ctx, invocationAuth);
-  const server = await resolveServer(options.server, console);
+  const resolved = await resolveServer(options.server, console);
+  const server = resolved.server;
   assertNoCleartextTokenDowngrade(server);
   const isCloud = isSonarQubeCloud(server);
   if (!isCloud) {
-    await confirmServerTrust(server, console);
+    await confirmServerTrust(server, console, resolved.configFile);
   }
 
   // SonarQube Server has no organizations, so --org cannot mean anything there. Dropping it here
@@ -113,7 +118,7 @@ export async function authLogin(
       orgOption,
       console,
       invocationAuth?.orgKey,
-      hooks?.onNoMemberships,
+      progress,
     );
 
     if (step.tokenSaved && invocationAuth?.comesFromEnv()) {
@@ -197,28 +202,14 @@ async function executeLoginStep(
   orgOption: string | undefined,
   console: Console,
   invocationOrgKey: string | undefined,
-  onNoMemberships: OnNoMemberships | undefined,
+  progress: OrganizationSetupProgress | undefined,
 ): Promise<void> {
   switch (step.kind) {
     case 'new_login':
-      await loginWithNewToken(
-        server,
-        isCloud,
-        orgOption,
-        console,
-        invocationOrgKey,
-        onNoMemberships,
-      );
+      await loginWithNewToken(server, isCloud, orgOption, console, invocationOrgKey, progress);
       break;
     case 'stored_login':
-      await loginWithStoredToken(
-        server,
-        isCloud,
-        step.auth,
-        console,
-        invocationOrgKey,
-        onNoMemberships,
-      );
+      await loginWithStoredToken(server, isCloud, step.auth, console, invocationOrgKey, progress);
       break;
     case 'switch_organization':
       await switchStoredLoginOrganization(server, step.org, step.auth, console);
@@ -255,7 +246,7 @@ async function loginWithStoredToken(
   auth: BrowserAuthResult,
   console: Console,
   activeOrgKey: string | undefined,
-  onNoMemberships: OnNoMemberships | undefined,
+  progress: OrganizationSetupProgress | undefined,
 ): Promise<void> {
   const org = await resolveOrganization(
     server,
@@ -264,7 +255,7 @@ async function loginWithStoredToken(
     auth,
     console,
     activeOrgKey,
-    onNoMemberships,
+    progress,
   );
   await completeLogin(server, isCloud, org, auth, console);
 }
@@ -281,7 +272,7 @@ async function loginWithNewToken(
   orgOption: string | undefined,
   console: Console,
   activeOrgKey: string | undefined,
-  onNoMemberships: OnNoMemberships | undefined,
+  progress: OrganizationSetupProgress | undefined,
 ): Promise<void> {
   const auth = await generateToken(server, console);
 
@@ -294,7 +285,7 @@ async function loginWithNewToken(
       auth,
       console,
       activeOrgKey,
-      onNoMemberships,
+      progress,
     );
   } catch (error) {
     await discardGeneratedToken(server, auth.token, auth.tokenName, console);
@@ -409,7 +400,7 @@ async function warnIfEnvAuthPresent(
     false,
   );
   if (!proceed) {
-    throw new CommandFailedError('Login cancelled');
+    throw new CancelledByUserError('Login cancelled');
   }
 }
 
@@ -423,7 +414,7 @@ async function resolveOrganization(
   auth: BrowserAuthResult,
   console: Console,
   activeOrgKey: string | undefined,
-  onNoMemberships: OnNoMemberships | undefined,
+  progress: OrganizationSetupProgress | undefined,
 ): Promise<string | undefined> {
   if (!isCloud) {
     return undefined;
@@ -434,7 +425,7 @@ async function resolveOrganization(
     orgOption,
     console,
     activeOrgKey,
-    onNoMemberships,
+    progress,
   );
 }
 
@@ -517,12 +508,6 @@ function validateLoginOptions(options: AuthLoginOptions): void {
       'Use --org <organization-key>.',
     );
   }
-}
-
-/** Callbacks a caller such as `sonar init` passes to `authLogin`; never a Commander option. */
-export interface AuthLoginHooks {
-  /** Supplies an organization key when the account has no membership; a throw aborts the login. */
-  onNoMemberships?: OnNoMemberships;
 }
 
 export interface AuthLoginOptions {

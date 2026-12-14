@@ -38,15 +38,19 @@ export {
   VALID_FORMATS,
 } from './sqaa-types.ts';
 
+export function assertNoStagedWithBase(options: { staged?: boolean; base?: string }): void {
+  if (options.staged && options.base !== undefined) {
+    throw new InvalidOptionError('--staged and --base cannot be used together');
+  }
+}
+
 export async function analyzeSqaa(
   options: AnalyzeSqaaOptions,
   ctx: CommandAuthenticatedInvocationContext,
   runOptions: AnalyzeSqaaRunOptions = {},
 ): Promise<void> {
   const format = resolveFormatOption(options.format, VALID_FORMATS, 'text');
-  if (options.staged && options.base !== undefined) {
-    throw new InvalidOptionError('--staged and --base cannot be used together');
-  }
+  assertNoStagedWithBase(options);
   const telemetryCtx = runOptions.telemetryCtx ?? ctx;
   const { console } = telemetryCtx;
   const execution = {
@@ -59,7 +63,7 @@ export async function analyzeSqaa(
   const run = await runSqaaAnalysis({ ...options, format }, ctx.connection, execution);
   if (!run) return;
   const { prepared, tally } = run;
-  if (prepared.files.displayPaths.length === 0) {
+  if (format !== 'json' && prepared.files.displayPaths.length === 0) {
     console.text(
       prepared.ignored.length === 0
         ? 'Vortex analysis: no files in the change set to analyze.'

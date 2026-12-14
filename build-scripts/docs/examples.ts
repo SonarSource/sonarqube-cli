@@ -100,19 +100,15 @@ export const EXAMPLES: Record<string, Example[]> = {
   'sonar integrate git': [
     {
       command: 'sonar integrate git',
-      description: 'Install a pre-commit hook that scans staged files for secrets (interactive)',
+      description:
+        'Install a global pre-commit hook that scans staged files for secrets (interactive)',
     },
     {
       command: 'sonar integrate git --hook pre-push',
       description: 'Install a pre-push hook that scans committed files for secrets before pushing',
     },
     {
-      command: 'sonar integrate git --global',
-      description:
-        'Install a staged-file secrets hook globally for all repositories (sets git config --global core.hooksPath)',
-    },
-    {
-      command: 'sonar integrate git --hook pre-push --global --non-interactive',
+      command: 'sonar integrate git --hook pre-push --non-interactive',
       description: 'Non-interactive: install a pre-push secrets hook globally for all repositories',
     },
   ],

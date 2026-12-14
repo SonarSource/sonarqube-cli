@@ -29,6 +29,8 @@ import type {
   SearchPromptOptions,
   SelectOption,
 } from '@/core/ui/console.ts';
+import { PromptResult } from '@/core/ui/prompt-result.ts';
+import type { TreeNode, TreePromptOptions } from '@/core/ui/tree/tree-source.ts';
 
 export interface UiCall {
   method: string;
@@ -48,17 +50,114 @@ function findUiCall(
 /** What a test types and picks in `searchPrompt`; `null` cancels, `pick` defaults to the first result. */
 export type FakeSearchAnswer = { query: string; pick?: unknown } | null;
 
+/** Labels from a root down to the node a test picks in `treePrompt`; `[]` picks the first root, `null` cancels. */
+export type FakeTreeAnswer = { labels: string[] } | null;
+
+/** One label path per node a test ticks in `treeMultiSelectPrompt`; `null` cancels. */
+export type FakeTreeMultiAnswer = { paths: string[][] } | null;
+
+async function walkTree<T>(options: TreePromptOptions<T>, path: string[]): Promise<T> {
+  let level: TreeNode<T>[] = options.roots;
+  let chosen: TreeNode<T> | undefined = options.roots.at(0);
+  for (const [i, label] of path.entries()) {
+    if (i > 0 && chosen) {
+      level = chosen.children ?? (await options.loadChildren(chosen.value));
+    }
+    chosen = level.find((node) => node.label === label);
+    if (chosen === undefined) {
+      const labels = level.map((node) => node.label).join(', ');
+      throw new Error(`No tree node labelled '${label}' among: ${labels}`);
+    }
+  }
+  if (chosen === undefined) {
+    throw new Error('The tree has no nodes to pick');
+  }
+  return chosen.value;
+}
+
 export class FakeConsole implements Console {
   readonly calls: UiCall[] = [];
   private readonly responses: unknown[] = [];
   private promptable = true;
 
+  private columns = 80;
+
+  setWidth(value: number): void {
+    this.columns = value;
+  }
+
+  width(): number {
+    return this.columns;
+  }
+
   setCanPrompt(value: boolean): void {
     this.promptable = value;
   }
 
+  textPromptResult(message: string): PromptResult<string> {
+    return PromptResult.fromAnswer(this.textPrompt(message));
+  }
+
+  passwordPromptResult(message: string): PromptResult<string> {
+    return PromptResult.fromAnswer(this.passwordPrompt(message));
+  }
+
+  confirmPromptResult(message: string, defaultValue: boolean): PromptResult<boolean> {
+    return PromptResult.fromAnswer(this.confirmPrompt(message, defaultValue));
+  }
+
+  selectPromptResult<T>(message: string, options: SelectOption<T>[]): PromptResult<T> {
+    return PromptResult.fromAnswer(this.selectPrompt(message, options));
+  }
+
+  searchPromptResult<T>(message: string, options: SearchPromptOptions<T>): PromptResult<T> {
+    return PromptResult.fromAnswer(this.searchPrompt(message, options));
+  }
+
+  treePromptResult<T>(message: string, options: TreePromptOptions<T>): PromptResult<T> {
+    return PromptResult.fromAnswer(this.treePrompt(message, options));
+  }
+
+  treeMultiSelectPromptResult<T>(
+    message: string,
+    options: TreePromptOptions<T>,
+  ): PromptResult<T[]> {
+    return PromptResult.fromAnswer(this.treeMultiSelectPrompt(message, options));
+  }
+
+  multiSelectPromptResult<T>(
+    message: string,
+    options: MultiSelectOption<T>[],
+    loadMoreOpts?: MultiSelectPromptOptions<T>,
+  ): PromptResult<T[]> {
+    return PromptResult.fromAnswer(this.multiSelectPrompt(message, options, loadMoreOpts));
+  }
+
+  promptUntilValidResult(
+    message: string,
+    isValid: (value: string) => boolean,
+    errorMessage: string,
+  ): PromptResult<string> {
+    return PromptResult.fromAnswer(this.promptUntilValid(message, isValid, errorMessage));
+  }
+
   canPrompt(): boolean {
     return this.promptable;
+  }
+
+  unmeasured(): Console {
+    return this;
+  }
+
+  /** What `userWaitMs()` reports; tests set it instead of waiting. */
+  waitedMs = 0;
+
+  userWaitMs(): number {
+    return this.waitedMs;
+  }
+
+  measureWait<T>(wait: () => Promise<T>): Promise<T> {
+    return wait();
   }
 
   /** Record a call under an arbitrary method name (progress widgets, etc.). */
@@ -174,6 +273,33 @@ export class FakeConsole implements Console {
       return answer.pick as T;
     }
     return found.length > 0 ? found[0].value : null;
+  }
+
+  /** Walks the queued label path from the roots, loading children through the real `loadChildren`. */
+  async treePrompt<T>(message: string, options: TreePromptOptions<T>): Promise<T | null> {
+    const answer = this.dequeue<FakeTreeAnswer>({ labels: [] });
+    this.record('treePrompt', message, answer);
+    if (answer === null) {
+      return null;
+    }
+    return walkTree(options, answer.labels);
+  }
+
+  /** Walks each queued label path like {@link treePrompt} and returns every node reached. */
+  async treeMultiSelectPrompt<T>(
+    message: string,
+    options: TreePromptOptions<T>,
+  ): Promise<T[] | null> {
+    const answer = this.dequeue<FakeTreeMultiAnswer>({ paths: [[]] });
+    this.record('treeMultiSelectPrompt', message, answer);
+    if (answer === null) {
+      return null;
+    }
+    const values: T[] = [];
+    for (const labels of answer.paths) {
+      values.push(await walkTree(options, labels));
+    }
+    return values;
   }
 
   multiSelectPrompt<T>(

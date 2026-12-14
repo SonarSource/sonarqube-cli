@@ -36,11 +36,6 @@ import {
 import type { AuthConnection, ServerType, TelemetryConnectionType } from '../state/state.ts';
 
 export type { TelemetryIdentity } from '@/core/telemetry/identity-fetch.ts';
-export {
-  activeConnectionForIdentitySeed,
-  identityFromConnection,
-  isIdentityCompleteForConnection,
-} from '@/core/telemetry/identity-fetch.ts';
 
 function toTelemetryConnectionType(type: ServerType): Exclude<TelemetryConnectionType, null> {
   return type === 'cloud' ? 'sqc' : 'sqs';
@@ -60,9 +55,14 @@ export function resolveStoreEventTelemetryIdentity(conn: AuthConnection | undefi
   };
 }
 
+export type CommandTelemetryIdentity = {
+  connectionType: TelemetryConnectionType;
+  identity: TelemetryIdentity;
+};
+
 export async function resolveCommandTelemetryIdentity(
   auth: ResolvedAuth | null,
-): Promise<{ connectionType: TelemetryConnectionType; identity: TelemetryIdentity }> {
+): Promise<CommandTelemetryIdentity> {
   if (!auth) {
     return { connectionType: null, identity: EMPTY_IDENTITY };
   }

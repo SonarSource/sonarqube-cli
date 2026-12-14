@@ -23,7 +23,8 @@ import type {
   ResourceDeclaration,
   SubfeatureDeclaration,
 } from '@/core/framework/features';
-import { textSnippet, wholeFile } from '@/core/framework/features';
+import { textSnippet, textSnippetRemover, wholeFile } from '@/core/framework/features';
+import type { RemovableResource, ResourceIdentity } from '@/core/framework/resources';
 import type { IntegrationScope } from '@/core/state/state.ts';
 
 import { sonarBeginMarker, sonarEndMarker } from '../instructions-templates.ts';
@@ -33,6 +34,7 @@ export const SQAA_HOOK_FEATURE_ID = 'sonar-sqaa-hook';
 export const SQAA_INSTRUCTIONS_SUBFEATURE_ID = 'sqaa-instructions';
 export const SQAA_INSTRUCTIONS_GLOBAL_SUBFEATURE_ID = 'sqaa-instructions-global';
 const SQAA_INSTRUCTIONS_MARKER = 'sonarqube-agentic-analysis-protocol';
+const SQAA_INSTRUCTIONS_RESOURCE_ID = 'sqaa-instructions-file';
 
 export const SQAA_INSTRUCTIONS_BODY = `# Vortex analysis protocol
 
@@ -54,7 +56,7 @@ sonar analyze agentic --depth DEEP
 
 Per-edit hooks use faster STANDARD analysis. The end-of-turn check uses DEEP depth, including when only one file changed.
 
-In a repository with several Sonar projects (a monorepo), the directory you run the command from decides what is analyzed. From the monorepo root, one command analyzes every changed file against the project that owns it. From inside one project, only that project is analyzed: a \`--file\` path outside the current directory is rejected, and changes in other projects are listed as not analyzed. Run the command from a directory that contains every file changed this turn, usually the monorepo root. Files owned by no project are skipped in the change-set report and rejected as \`--file\` paths; leave them out rather than retrying.
+In a repository with several SonarQube projects (a monorepo), the directory you run the command from decides what is analyzed. From the monorepo root, one command analyzes every changed file against the project that owns it. From inside one project, only that project is analyzed: a \`--file\` path outside the current directory is rejected, and changes in other projects are listed as not analyzed. Run the command from a directory that contains every file changed this turn, usually the monorepo root. Files owned by no project are skipped in the change-set report and rejected as \`--file\` paths; leave them out rather than retrying.
 
 After the analysis:
 
@@ -87,12 +89,23 @@ export function createSqaaInstructionsSnippet(
   targetPath: (context: IntegrationContext) => string,
 ): ResourceDeclaration {
   return textSnippet({
-    id: 'sqaa-instructions-file',
+    id: SQAA_INSTRUCTIONS_RESOURCE_ID,
     displayName: 'Vortex analysis instructions',
     targetPath,
     startMarker: sonarBeginMarker(SQAA_INSTRUCTIONS_MARKER),
     endMarker: sonarEndMarker(SQAA_INSTRUCTIONS_MARKER),
     content: SQAA_INSTRUCTIONS_BODY,
+  });
+}
+
+export function createSqaaInstructionsRemover(
+  targetPath: (context: IntegrationContext) => string,
+): ResourceIdentity & RemovableResource {
+  return textSnippetRemover({
+    id: SQAA_INSTRUCTIONS_RESOURCE_ID,
+    targetPath,
+    startMarker: sonarBeginMarker(SQAA_INSTRUCTIONS_MARKER),
+    endMarker: sonarEndMarker(SQAA_INSTRUCTIONS_MARKER),
   });
 }
 

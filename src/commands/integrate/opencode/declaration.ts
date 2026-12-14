@@ -28,13 +28,17 @@ import type {
 } from '@/core/framework/features';
 import { wholeFile } from '@/core/framework/features';
 
+import {
+  createAgentPluginFeature,
+  isAgentPluginRecorded,
+} from '../_common/features/agent-plugin-feature.ts';
 import { createContextAugmentationSkillSubfeature } from '../_common/features/context-augmentation-feature.ts';
 import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
 import {
-  createSqaaInstructionsSnippet,
-  createSqaaInstructionsSubfeature,
+  createSqaaInstructionsRemover,
   SQAA_HOOK_FEATURE_ID,
+  SQAA_INSTRUCTIONS_SUBFEATURE_ID,
 } from '../_common/features/sqaa-instructions-feature.ts';
 import type { IntegrateAgentOptions } from '../_common/types.ts';
 import { createVortexFeature } from '../_common/vortex.ts';
@@ -57,7 +61,9 @@ const CONFIG_FILE = 'opencode.json';
 export const OPENCODE_INTEGRATION_ID = 'opencode';
 const OPENCODE_DISPLAY_NAME = 'OpenCode';
 
-export type OpenCodeIntegrationOptions = IntegrateAgentOptions;
+export interface OpenCodeIntegrationOptions extends IntegrateAgentOptions {
+  pluginInstallerAvailable?: boolean;
+}
 
 function resolvePluginFilePath(context: IntegrationContext, fileName: string): string {
   return context.scope === 'global'
@@ -108,6 +114,21 @@ export function resolveOpenCodeMcpConfigPath(context: IntegrationContext): strin
     : join(context.targetRoot, CONFIG_FILE);
 }
 
+function createOpenCodeVortexFeature() {
+  const feature = createVortexFeature<OpenCodeIntegrationOptions>([
+    createSqaaPluginSubfeature(),
+    createContextAugmentationSkillSubfeature<OpenCodeIntegrationOptions>({
+      targetPath: resolveOpenCodeCagSkillPath,
+      instructionsTargetPath: resolveOpenCodeAgentsMdPath,
+    }),
+  ]);
+  return {
+    ...feature,
+    replacedIds: [...(feature.replacedIds ?? []), SQAA_INSTRUCTIONS_SUBFEATURE_ID],
+    legacyCleanups: [createSqaaInstructionsRemover(resolveOpenCodeAgentsMdPath)],
+  };
+}
+
 export const openCodeIntegration: IntegrationDeclaration<OpenCodeIntegrationOptions> = {
   id: OPENCODE_INTEGRATION_ID,
   displayName: OPENCODE_DISPLAY_NAME,
@@ -115,20 +136,21 @@ export const openCodeIntegration: IntegrationDeclaration<OpenCodeIntegrationOpti
     createSecretsDetectionFeature<OpenCodeIntegrationOptions>({
       resources: createOpenCodeSecretsDetectionResources(),
     }),
-    createVortexFeature<OpenCodeIntegrationOptions>([
-      createSqaaPluginSubfeature(),
-      createSqaaInstructionsSubfeature<OpenCodeIntegrationOptions>([
-        createSqaaInstructionsSnippet(resolveOpenCodeAgentsMdPath),
-      ]),
-      createContextAugmentationSkillSubfeature<OpenCodeIntegrationOptions>({
-        targetPath: resolveOpenCodeCagSkillPath,
-        instructionsTargetPath: resolveOpenCodeAgentsMdPath,
-      }),
-    ]),
+    createOpenCodeVortexFeature(),
     createMcpServerFeature<OpenCodeIntegrationOptions>({
       resolveConfigPath: resolveOpenCodeMcpConfigPath,
       format: 'opencode',
     }),
+    {
+      ...createAgentPluginFeature<OpenCodeIntegrationOptions>(OPENCODE_INTEGRATION_ID),
+      // An undetermined version is unknown only when it could drop a recorded plugin; otherwise the
+      // feature is simply unavailable and the manual note explains why.
+      isAvailable: ({ options, state }) => ({
+        available:
+          options.pluginInstallerAvailable ??
+          (isAgentPluginRecorded(state, OPENCODE_INTEGRATION_ID) ? undefined : false),
+      }),
+    },
   ],
 };
 
