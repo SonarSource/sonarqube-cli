@@ -34,7 +34,9 @@ This release adds container image scanning, opens the `sonar stats` Beta and exp
 ## Bug Fixes
 
 - **Windows browser authorization**: `sonar init --bind` and `sonar import` now continue after the browser opens.
-- **Context Augmentation**: `sonar context` works again after a CLI update without an active integration, and a failed refresh no longer removes a working binary.
+- **Context Augmentation**: Fixed two problems with `sonar context`.
+  - It works again after a CLI update without an active integration.
+  - A failed refresh no longer removes a working binary.
 
 ## Removed
 
