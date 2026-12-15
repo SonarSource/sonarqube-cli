@@ -984,7 +984,7 @@ describe('sonar init', () => {
   describe('sonar integrate prompt', () => {
     async function startLinkedInit() {
       harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
-      const serverUrl = await signInToCloud(() => {});
+      const serverUrl = await signInToCloud((server) => server.withProject('mapped'));
       initGitRepo(harness.cwd.path);
       writeSonarConfig(serverUrl);
       return harness.runInteractive('init');
