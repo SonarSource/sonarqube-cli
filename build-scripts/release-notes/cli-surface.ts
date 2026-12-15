@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { ClidocCommand, ClidocOption } from '../docs/generate-docs.ts';
 import { describeError } from './describe-error.ts';
 
 interface SurfaceEntry {
@@ -35,17 +36,11 @@ interface SurfaceEntry {
 
 type PublicSurface = Map<string, SurfaceEntry>;
 
-interface DocsCommand {
-  fullName: string;
-  stage: string;
-  deprecation?: { replacement: string | null };
-  options: {
-    flags: string;
-    long: string;
-    stage?: string;
-    deprecation?: { replacement: string | null };
-  }[];
-}
+// Only the fields that the surface diff reads.
+type DocsOption = Pick<ClidocOption, 'flags' | 'long' | 'stage' | 'deprecation'>;
+type DocsCommand = Pick<ClidocCommand, 'fullName' | 'stage' | 'deprecation'> & {
+  options: DocsOption[];
+};
 
 const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
 

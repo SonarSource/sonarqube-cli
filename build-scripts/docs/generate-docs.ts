@@ -66,14 +66,14 @@ interface ClidocArgument {
   variadic: boolean;
 }
 
-interface ClidocDeprecation {
+export interface ClidocDeprecation {
   sinceVersion: string;
   replacement: string | null;
 }
 
 type PublicStage = Exclude<StageName, 'alpha'>;
 
-interface ClidocOption {
+export interface ClidocOption {
   flags: string;
   long: string;
   short: string | undefined;
@@ -110,8 +110,8 @@ function formatClidocDeprecation(subject: string, deprecation: ClidocDeprecation
   return `${subject} ${deprecationDetails(deprecation.sinceVersion, deprecation.replacement)}`;
 }
 
-// build-scripts/release-notes/cli-surface.ts validates and diffs commands.json between releases; keep it in sync.
-interface ClidocCommand {
+// build-scripts/release-notes/cli-surface.ts also reads this format from past releases; keep changes backward compatible.
+export interface ClidocCommand {
   id: string;
   name: string;
   fullName: string;
