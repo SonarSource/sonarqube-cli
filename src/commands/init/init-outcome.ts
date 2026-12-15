@@ -19,6 +19,7 @@
  */
 
 import type { ResolvedOrg } from '@/commands/import/resolve-options.ts';
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 
 import type { LinkedProjectIssue, LinkedProjectProblem } from './steps/linked-projects.ts';
 import type { InitFailureReason } from './telemetry/init-telemetry.ts';
@@ -170,3 +171,11 @@ export type InitOutcome =
 export type LinkExistingPath = Extract<InitPath, { path: 'link-existing' }>;
 export type BoundNewPath = Extract<InitPath, { path: 'bound-new' }>;
 export type NoProjectPath = Extract<InitPath, { path: 'no-project' }>;
+
+export interface InitRunResult {
+  outcome: InitOutcome;
+  auth?: ResolvedAuth;
+  /** This run signed the user in, rather than reusing a login. */
+  signedIn?: boolean;
+  login?: string | null;
+}

@@ -52,13 +52,7 @@ export function renderSingleProjectOutcome(
     outcome.kind === 'bound' &&
     outcome.automaticAnalysis === true &&
     auth.connectionType === 'cloud';
-  const server = auth.connectionType === 'on-premise';
-  const cloudAnalysis = outcome.kind === 'linked' ? PUSH_ANALYSIS : CI_ANALYSIS;
-  const analysis = changes.pipeline
-    ? `CI analysis is configured in ${changes.pipeline}. Add a SonarQube analysis token as SONAR_TOKEN in your CI settings, then review, commit and push the file.`
-    : server
-      ? SERVER_ANALYSIS
-      : cloudAnalysis;
+  const analysis = analysisGuidance(outcome, auth, changes.pipeline);
   console.phase('Analysis', [
     {
       text: automatic ? 'Automatic analysis started on SonarQube Cloud' : analysis,
@@ -71,21 +65,34 @@ export function renderSingleProjectOutcome(
     changes.agents === 'success' || changes.agents === 'already_done'
       ? ''
       : ' Run sonar integrate to set up coding agents.';
+  const pipelineFile = changes.pipeline ? ' and ' + changes.pipeline : '';
   console.note(
-    [
-      `Commit .sonar-config.json${changes.pipeline ? ` and ${changes.pipeline}` : ''}.${integrate}`,
-      ...(automatic ? [] : [analysis]),
-    ],
+    [`Commit .sonar-config.json${pipelineFile}.${integrate}`, ...(automatic ? [] : [analysis])],
     "What's next",
   );
-  console.outro(
-    automatic
-      ? 'Setup complete. Results in a few minutes.'
-      : outcome.kind === 'bound'
-        ? `Setup complete. Created project ${outcome.projectKey}.`
-        : `Setup complete. Linked to ${outcome.projectKey}.`,
-  );
+  console.outro(completionMessage(outcome, automatic));
   return true;
+}
+
+function analysisGuidance(
+  outcome: Extract<InitOutcome, { kind: 'linked' | 'bound' }>,
+  auth: ResolvedAuth,
+  pipeline: string | undefined,
+): string {
+  if (pipeline) {
+    return `CI analysis is configured in ${pipeline}. Add a SonarQube analysis token as SONAR_TOKEN in your CI settings, then review, commit and push the file.`;
+  }
+  if (auth.connectionType === 'on-premise') return SERVER_ANALYSIS;
+  return outcome.kind === 'linked' ? PUSH_ANALYSIS : CI_ANALYSIS;
+}
+
+function completionMessage(
+  outcome: Extract<InitOutcome, { kind: 'linked' | 'bound' }>,
+  automatic: boolean,
+): string {
+  if (automatic) return 'Setup complete. Results in a few minutes.';
+  if (outcome.kind === 'bound') return `Setup complete. Created project ${outcome.projectKey}.`;
+  return `Setup complete. Linked to ${outcome.projectKey}.`;
 }
 
 function renderComplete(

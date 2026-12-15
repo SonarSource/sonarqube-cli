@@ -36,7 +36,7 @@ import type { Console } from '@/core/ui/console.ts';
 
 import { OnboardingCancelledError } from './answer.ts';
 import { describeSetupTarget, InitGuide } from './guide.ts';
-import type { InitOutcome, InitPath, NoProjectPath } from './init-outcome.ts';
+import type { InitOutcome, InitPath, InitRunResult, NoProjectPath } from './init-outcome.ts';
 import {
   type InitIntent,
   MISSING_PROJECT_HINT,
@@ -261,14 +261,6 @@ interface RunSettings {
   session: { auth?: ResolvedAuth };
 }
 
-interface RunResult {
-  outcome: InitOutcome;
-  auth?: ResolvedAuth;
-  /** This run signed the user in, rather than reusing a login. */
-  signedIn?: boolean;
-  login?: string | null;
-}
-
 async function assertExplicitProject(
   key: string | undefined,
   http: SonarHttpClient,
@@ -284,7 +276,7 @@ async function run(
   ctx: CommandInvocationContext,
   console: Console,
   settings: RunSettings,
-): Promise<RunResult> {
+): Promise<InitRunResult> {
   const { interactive, dryRun, intent, monorepo, monorepoRoots, telemetry } = settings;
   let auth: ResolvedAuth;
   let signedIn: boolean;
