@@ -1525,9 +1525,10 @@ describe('sonar init', () => {
 
         const session = harness.runInteractive('init --bind');
         await session.decline('Authorize it in the browser');
+        await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
+        expect(result.exitCode).toBe(0);
         expect(provisionRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
@@ -1698,9 +1699,10 @@ describe('sonar init', () => {
 
         const session = harness.runInteractive('init --bind');
         await session.decline('Authorize it in the browser');
+        await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
+        expect(result.exitCode).toBe(0);
         expect(provisionRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
