@@ -175,6 +175,7 @@
     "typescript-eslint": "8.75.0"
   },
   "overrides": {
+    "@typescript-eslint/utils": "8.75.0",
     "cross-spawn": "7.1.2",
     "flatted": "3.6.1",
     "follow-redirects": "1.16.3",
