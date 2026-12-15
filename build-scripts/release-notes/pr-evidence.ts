@@ -21,6 +21,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import { describeError } from './describe-error.ts';
+
 const gh = promisify(execFile);
 const PR_BATCH_SIZE = 20;
 const PR_BODY_LIMIT = 1600;
@@ -85,9 +87,8 @@ async function lookupPRs(
     ));
   } catch (error) {
     // gh exits nonzero for a failed alias even when other lookups succeeded.
-    const failure = error as { stdout?: string; stderr?: string; message: string };
-    console.error(`GitHub PR lookup: ${failure.stderr?.trim() || failure.message}`);
-    stdout = failure.stdout || '';
+    console.error(`GitHub PR lookup: ${outputOf(error, 'stderr').trim() || describeError(error)}`);
+    stdout = outputOf(error, 'stdout');
   }
   if (!stdout) return null;
   try {
@@ -98,6 +99,12 @@ async function lookupPRs(
   } catch {
     return null;
   }
+}
+
+function outputOf(error: unknown, stream: 'stdout' | 'stderr'): string {
+  if (typeof error !== 'object' || error === null) return '';
+  const output: unknown = Reflect.get(error, stream);
+  return typeof output === 'string' ? output : '';
 }
 
 function releaseSection(body: string): string {
