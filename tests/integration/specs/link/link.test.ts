@@ -80,6 +80,14 @@ describe('sonar link', () => {
     },
   );
 
+  it('rejects the removed options before sign-in, so a logged-out run gets the hint too', async () => {
+    const result = await harness.run('link --path services/api');
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--path and --monorepo are no longer supported.');
+    expect(result.stderr).not.toContain('Not authenticated');
+  });
+
   describe('inside a git repository', () => {
     beforeEach(() => {
       // resolveGitRepoRoot() shells out to `git rev-parse --show-toplevel`, so a real repo is required.

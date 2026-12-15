@@ -24,7 +24,8 @@ import { isValidProjectKey } from '@/core/project-key.ts';
 
 /** Options `sonar link` no longer supports; they are declared only to be rejected with a hint. */
 export interface RemovedLinkOptions {
-  path?: string;
+  /** `--path` takes an optional value, so a bare `--path` arrives as `true`. */
+  path?: string | boolean;
   monorepo?: boolean;
 }
 

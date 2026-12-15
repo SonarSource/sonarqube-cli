@@ -54,6 +54,12 @@ import { TreeFolderPicker } from './folder-picker.ts';
 /** The removed `--path` and `--monorepo`, still parsed so they fail with a hint. */
 export type LinkOptions = RemovedLinkOptions;
 
+/** Rejects a malformed request before login, a prompt, a server call or a write. */
+export function validateLinkRequest(args: readonly string[], options: LinkOptions): LinkRequest {
+  rejectRemovedLinkOptions(options);
+  return parseLinkArguments(args);
+}
+
 function assertLinkable(request: LinkRequest, ctx: CommandAuthenticatedInvocationContext): void {
   if (ctx.auth.connectionType === 'cloud') {
     requireCloudOrganization(ctx.auth);
@@ -179,8 +185,7 @@ export async function linkProject(
   options: LinkOptions,
   ctx: CommandAuthenticatedInvocationContext,
 ): Promise<void> {
-  rejectRemovedLinkOptions(options);
-  const request = parseLinkArguments(args);
+  const request = validateLinkRequest(args, options);
   assertLinkable(request, ctx);
   const target = await resolveConfigTarget(ctx);
   // Read once: the prompts show these links, and the write applies the user's choices to them.

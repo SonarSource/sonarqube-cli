@@ -20,6 +20,8 @@
 
 import { Argument, type Command, Help, InvalidArgumentError } from 'commander';
 
+import type { Severity } from '@/commands/analyze/severity.ts';
+import { SEVERITIES } from '@/commands/analyze/severity.ts';
 import type { CliRuntime } from '@/core/commands/cli-runtime.ts';
 import { createCliRuntime } from '@/core/commands/cli-runtime.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
@@ -87,8 +89,6 @@ import {
   DEFAULT_CONTAINER_FAIL_ON,
   DEFAULT_CONTAINER_TIMEOUT_SECS,
 } from './analyze/container-scanner-runner.ts';
-import type { Severity } from './analyze/dependency-risk-helpers/sca-scanner.ts';
-import { SEVERITIES } from './analyze/dependency-risk-helpers/view-model/build/severity.ts';
 import {
   analyzeDependencyRisks,
   type AnalyzeDependencyRisksOptions,
@@ -184,6 +184,7 @@ import {
   type LinkOptions,
   listLinks,
   MAX_LINK_LIST_PAGE_SIZE,
+  validateLinkRequest,
 } from './link';
 import {
   DEFAULT_STATUSES,
@@ -1031,7 +1032,9 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .addOption(new SonarOption('--path [path]').hideHelp())
     .addOption(new SonarOption('--monorepo').hideHelp())
     .addHelpText('after', linkExtraHelp)
-    .authenticatedAction((ctx, args: string[], options: LinkOptions) => link(args, options, ctx));
+    .authenticatedAction((ctx, args: string[], options: LinkOptions) => link(args, options, ctx), {
+      validate: (args: string[], options: LinkOptions) => validateLinkRequest(args, options),
+    });
 
   linkCommand
     .command('list')

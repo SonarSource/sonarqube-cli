@@ -22,7 +22,7 @@ import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import { shellQuote } from '@/core/host/shell-quote.ts';
-import { canonicalizePath } from '@/core/io/fs-utils.ts';
+import { pathComparisonKey } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
 import {
   linkItem,
@@ -95,7 +95,8 @@ export async function linkCommandFor(
   // Folder arguments are relative to the current directory, so they run from the repository root.
   const needsCd =
     linkRoot !== targetDir ||
-    (usesFolderArgument(path, monorepo) && canonicalizePath(process.cwd()) !== targetDir);
+    (usesFolderArgument(path, monorepo) &&
+      pathComparisonKey(process.cwd()) !== pathComparisonKey(targetDir));
   return linkCommand(projectKey, path, needsCd ? targetDir : undefined, monorepo);
 }
 

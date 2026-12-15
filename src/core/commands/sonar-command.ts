@@ -532,10 +532,13 @@ export class SonarCommand extends Command {
   authenticatedAction<TArgs extends CommandArgs>(
     this: this & { __commandArgs?: TArgs },
     fn: (ctx: CommandAuthenticatedInvocationContext, ...args: TArgs) => AuthenticatedCommandResult,
+    /** `validate` rejects malformed arguments before sign-in, so they fail the same way when logged out. */
+    { validate }: { validate?: (...args: TArgs) => void } = {},
   ): this {
     this._requiresAuth = true;
     super.action((...args: TArgs) =>
       this.runCommand(async () => {
+        validate?.(...args);
         const ctx = this.createCommandInvocationContext();
         const authResult = await ctx.resolveAuth();
         if (authResult.isErr()) {
