@@ -774,14 +774,13 @@ async function main(): Promise<void> {
     console.error('CLAUDE_CODE_API_KEY is required (use --dry-run to skip the API call).');
     process.exit(2);
   }
-  const model = process.env.ANTHROPIC_MODEL?.trim() ?? '';
-  const effectiveModel = model.length > 0 ? model : DEFAULT_MODEL;
+  const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
 
-  console.error(`Calling Anthropic (${effectiveModel})…`);
-  const draft = await callAnthropic(apiKey, effectiveModel, EDITORIAL_BRIEF, prompt);
+  console.error(`Calling Anthropic (${model})…`);
+  const draft = await callAnthropic(apiKey, model, EDITORIAL_BRIEF, prompt);
   const draftFile = process.env.RELEASE_NOTES_DRAFT_FILE;
   if (draftFile) writeFileSync(draftFile, `${draft}\n`, 'utf-8');
-  const body = await editDraft(apiKey, effectiveModel, draft);
+  const body = await editDraft(apiKey, model, draft);
   const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
 
   process.stdout.write(`${markdown}\n`);
