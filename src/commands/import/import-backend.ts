@@ -28,6 +28,7 @@ import type { ImportPlanOptions } from './types';
 
 /** What happened to one repository, when more than "imported" is worth saying. */
 export interface ImportRepoOutcome {
+  automaticAnalysis?: boolean;
   detail?: string;
   projectKey?: string;
 }

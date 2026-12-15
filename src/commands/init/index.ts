@@ -21,7 +21,6 @@
 import { resolve } from 'node:path';
 
 import { OrganizationCreationDeclined } from '@/commands/auth/organization.ts';
-import { findInstalledIntegrationIds } from '@/commands/integrate/_common/installed-integrations.ts';
 import { FolderSelectionCancelledError } from '@/commands/link/choose-folder.ts';
 import {
   chooseProjectKey,
@@ -56,7 +55,7 @@ import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath } from './steps/detect.ts';
 import { pickMonorepoRoots } from './steps/folder-selection.ts';
-import { offerIntegrate } from './steps/integrate.ts';
+import { offerIntegrateStep } from './steps/integrate.ts';
 import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
 import { runMonorepo } from './steps/monorepo.ts';
@@ -209,7 +208,7 @@ async function onboard(
       telemetry.stopAt('link', 'no_project_available');
     }
   }
-  renderInitOutcome(outcome, auth, console, dryRun);
+
   // Several folders already answer the hint, and a rerun on a set-up repo should not repeat it.
   const hintAnswered = outcome.kind === 'monorepo' || outcome.kind === 'complete';
   if (
@@ -225,29 +224,15 @@ async function onboard(
     await generateCiPipeline(outcome, auth, http, console, dryRun);
   }
   if (dryRun) {
+    renderInitOutcome(outcome, auth, console, dryRun);
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');
     return;
   }
-  await offerIntegrateStep(ctx, auth, interactive, telemetry);
-}
-
-/** Without a session (the user declined to create an organization) there is nothing to integrate with. */
-async function offerIntegrateStep(
-  ctx: CommandInvocationContext,
-  auth: ResolvedAuth | undefined,
-  interactive: boolean,
-  telemetry: InitTelemetryRecorder,
-): Promise<void> {
-  if (!interactive || !auth) {
-    telemetry.record('integrate', 'skipped');
-    return;
-  }
-  if (findInstalledIntegrationIds().length > 0) {
-    telemetry.record('integrate', 'already_done');
-    return;
-  }
-  telemetry.begin('integrate');
-  telemetry.record('integrate', await offerIntegrate(ctx, auth));
+  const agents = await offerIntegrateStep(ctx, auth, interactive, telemetry);
+  renderInitOutcome(outcome, auth, console, false, {
+    agents,
+    signedIn: telemetry.outcome('login') === 'success',
+  });
 }
 
 interface RunSettings {

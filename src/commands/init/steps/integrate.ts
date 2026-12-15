@@ -18,12 +18,14 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { findInstalledIntegrationIds } from '@/commands/integrate/_common/installed-integrations.ts';
 import { integrateBare } from '@/commands/integrate/integrate-bare.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 
 import { requireAnswer } from '../answer.ts';
 import type { InitStepOutcome } from '../telemetry/init-telemetry.ts';
+import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 
 /**
  * Asks whether to set up coding agents now and runs `sonar integrate` when accepted. Onboarding has already succeeded by then, so a failure or an abort
@@ -59,4 +61,31 @@ export async function offerIntegrate(
       ctx.recordStats(() => fact);
     });
   }
+}
+
+/** Without a session (the user declined to create an organization) there is nothing to integrate with. */
+export async function offerIntegrateStep(
+  ctx: CommandInvocationContext,
+  auth: ResolvedAuth | undefined,
+  interactive: boolean,
+  telemetry: InitTelemetryRecorder,
+): Promise<
+  Extract<InitStepOutcome, 'success' | 'already_done' | 'declined' | 'failed' | 'skipped'>
+> {
+  if (!auth) {
+    telemetry.record('integrate', 'skipped');
+    return 'skipped';
+  }
+  if (!interactive) {
+    telemetry.record('integrate', 'skipped');
+    return findInstalledIntegrationIds().length > 0 ? 'already_done' : 'skipped';
+  }
+  if (findInstalledIntegrationIds().length > 0) {
+    telemetry.record('integrate', 'already_done');
+    return 'already_done';
+  }
+  telemetry.begin('integrate');
+  const result = await offerIntegrate(ctx, auth);
+  telemetry.record('integrate', result);
+  return result;
 }

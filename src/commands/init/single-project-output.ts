@@ -1,0 +1,130 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { dim } from '@/core/ui/colors.ts';
+import type { Console, PhaseItem } from '@/core/ui/console.ts';
+
+import type { InitOutcome } from './init-outcome.ts';
+import { projectDashboardUrl } from './steps/mapping.ts';
+
+export interface InitRunChanges {
+  signedIn?: boolean;
+  agents?: 'success' | 'already_done' | 'declined' | 'failed' | 'skipped';
+}
+
+const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
+const CI_ANALYSIS =
+  'This project is analyzed in CI. Add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
+
+/** Several-project and incomplete runs retain their own summary and warnings. */
+export function renderSingleProjectOutcome(
+  outcome: InitOutcome,
+  auth: ResolvedAuth,
+  console: Console,
+  changes: InitRunChanges,
+): boolean {
+  if (outcome.kind === 'complete') return renderComplete(outcome, auth, console, changes);
+  if (outcome.kind !== 'linked' && outcome.kind !== 'bound') return false;
+
+  const automatic =
+    outcome.kind === 'bound' &&
+    outcome.automaticAnalysis === true &&
+    auth.connectionType === 'cloud';
+  const server = auth.connectionType === 'on-premise';
+  const cloudAnalysis = outcome.kind === 'linked' ? PUSH_ANALYSIS : CI_ANALYSIS;
+  const analysis = server
+    ? 'Ask your SonarQube admin to add SonarQube analysis to your CI.'
+    : cloudAnalysis;
+  console.phase('Analysis', [
+    {
+      text: automatic ? 'Automatic analysis started on SonarQube Cloud' : analysis,
+      status: automatic ? 'done' : 'info',
+    },
+  ]);
+  renderSummary(outcome, auth, console, changes);
+  console.print(`Project dashboard: ${projectDashboardUrl(auth, outcome.projectKey)}`);
+  const integrate =
+    changes.agents === 'success' || changes.agents === 'already_done'
+      ? ''
+      : ' Run sonar integrate to set up coding agents.';
+  console.note(
+    [`Commit .sonar-config.json.${integrate}`, ...(automatic ? [] : [analysis])],
+    "What's next",
+  );
+  console.outro(
+    automatic
+      ? 'Setup complete. Results in a few minutes.'
+      : `Setup complete. Linked to ${outcome.projectKey}.`,
+  );
+  return true;
+}
+
+function renderComplete(
+  outcome: Extract<InitOutcome, { kind: 'complete' }>,
+  auth: ResolvedAuth,
+  console: Console,
+  changes: InitRunChanges,
+): boolean {
+  if (outcome.projectKeys.length !== 1 || outcome.issues.length || outcome.unassignedKeys?.length) {
+    return false;
+  }
+  const destination = auth.orgKey ? 'organization ' + auth.orgKey : auth.serverUrl;
+  console.print(`Signed in to ${destination}.`);
+  console.print(
+    `This directory is already linked to the SonarQube project '${outcome.projectKeys[0]}' in .sonar-config.json.`,
+  );
+  console.print(`Project dashboard: ${projectDashboardUrl(auth, outcome.projectKeys[0])}`);
+  console.print(PUSH_ANALYSIS);
+  console.outro(
+    changes.agents === 'success'
+      ? 'Setup complete. Coding agents configured.'
+      : 'Already set up. Nothing changed.',
+  );
+  return true;
+}
+
+function renderSummary(
+  outcome: Extract<InitOutcome, { kind: 'linked' | 'bound' }>,
+  auth: ResolvedAuth,
+  console: Console,
+  changes: InitRunChanges,
+): void {
+  const items: PhaseItem[] = [
+    {
+      text:
+        outcome.kind === 'bound'
+          ? `Created project '${outcome.projectKey}'`
+          : `Linked to existing project '${outcome.projectKey}'`,
+      status: 'done',
+    },
+    { text: 'Saved .sonar-config.json', status: 'done' },
+  ];
+  if (changes.signedIn) items.unshift({ text: 'Signed in to SonarQube', status: 'done' });
+  if (changes.agents === 'success')
+    items.push({ text: 'Configured coding agents', status: 'done' });
+  console.phase('Summary', items);
+  const unchanged = [
+    ...(!changes.signedIn ? ['active sign-in'] : []),
+    ...(auth.orgKey && !changes.signedIn ? [`organization ${auth.orgKey}`] : []),
+    ...(changes.agents === 'already_done' ? ['coding agents'] : []),
+  ];
+  if (unchanged.length) console.text(`Unchanged: ${unchanged.join(', ')}`, dim);
+}

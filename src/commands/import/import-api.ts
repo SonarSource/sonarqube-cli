@@ -142,9 +142,12 @@ export class ImportApiClient {
 
   /**
    * Provision the project for one repository and request its Autoscan eligibility. Resolves to
-   * the new project key; rejects when the server created no project.
+   * the new project key and automatic-analysis status; rejects when the server created no project.
    */
-  async importRepository(organization: string, installationKey: string): Promise<string> {
+  async importRepository(
+    organization: string,
+    installationKey: string,
+  ): Promise<{ projectKey: string; automaticAnalysis: boolean }> {
     const result = await this.provisionProject(organization, installationKey);
     if (result.projects.length === 0) {
       throw new Error(
@@ -153,25 +156,26 @@ export class ImportApiClient {
       );
     }
     const { projectKey } = result.projects[0];
-    await this.requestAutoscanEligibility(projectKey);
-    return projectKey;
+    const automaticAnalysis = await this.requestAutoscanEligibility(projectKey);
+    return { projectKey, automaticAnalysis };
   }
 
   /**
    * Request SonarQube Cloud Autoscan eligibility/auto-enable for a newly provisioned project.
    * Best-effort: swallows failures so a hiccup here never fails the enclosing `sonar import` run.
    */
-  requestAutoscanEligibility(projectKey: string): Promise<void> {
+  requestAutoscanEligibility(projectKey: string): Promise<boolean> {
     return this.client
-      .get('/api/autoscan/eligibility', {
+      .get<{ eligible?: boolean } | undefined>('/api/autoscan/eligibility', {
         autoEnable: true,
         ignoreCache: false,
         projectKey,
       })
       .match(
-        () => undefined,
+        (result) => result?.eligible === true,
         (error) => {
           logger.debug('Failed to request autoscan eligibility', error);
+          return false;
         },
       );
   }

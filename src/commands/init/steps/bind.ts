@@ -20,7 +20,7 @@
 
 import { CloudBackend } from '@/commands/import/cloud-backend.ts';
 import { ImportApiClient } from '@/commands/import/import-api.ts';
-import type { ImportPlan } from '@/commands/import/import-backend.ts';
+import type { ImportPlan, ImportRepoOutcome } from '@/commands/import/import-backend.ts';
 import { resolveAlmKey, type ResolvedOrg, resolveOrg } from '@/commands/import/resolve-options.ts';
 import {
   ServerImportApiClient,
@@ -151,7 +151,7 @@ async function importRepository(
   slug: string,
   org: ResolvedOrg,
   console: Console,
-): Promise<string> {
+): Promise<ImportRepoOutcome & { projectKey: string }> {
   const plan = await new CloudBackend(api, auth.orgKey, auth.serverUrl, org).plan(
     { repo: [slug], nonInteractive: true },
     console,
@@ -159,19 +159,23 @@ async function importRepository(
   return importPlannedRepository(plan, slug);
 }
 
-async function importPlannedRepository(plan: ImportPlan, slug: string): Promise<string> {
+async function importPlannedRepository(
+  plan: ImportPlan,
+  slug: string,
+): Promise<ImportRepoOutcome & { projectKey: string }> {
   if (plan.selection.kind !== 'batch' || plan.selection.repos.length !== 1) {
     const reason = plan.selection.kind === 'batch' ? plan.selection.skipped[0]?.reason : undefined;
     const detail = reason ? `: ${reason}` : '.';
     throw new CommandFailedError(`Repository '${slug}' cannot be imported${detail}`);
   }
-  const projectKey = (await plan.importRepo(plan.selection.repos[0]))?.projectKey;
+  const result = await plan.importRepo(plan.selection.repos[0]);
+  const projectKey = result?.projectKey;
   if (!projectKey) {
     throw new CommandFailedError(
       `Repository '${slug}' was imported, but no project key came back.`,
     );
   }
-  return projectKey;
+  return { ...result, projectKey };
 }
 
 /**
@@ -231,17 +235,18 @@ export async function runBoundNew(
   if (!deps.interactive) {
     console.info(`Organization: ${org.key}`);
   }
-  const projectKey = await console.withSpinner('Creating the project', () =>
+  const result = await console.withSpinner('Creating the project', () =>
     importRepository(api, auth, repositorySlug, { ...org, almKey }, new QuietConsole(console)),
   );
 
-  return finishBoundNew(projectKey, projectRoot, deps);
+  return finishBoundNew(result.projectKey, projectRoot, deps, result.automaticAnalysis);
 }
 
 async function finishBoundNew(
   projectKey: string,
   projectRoot: string,
   deps: DetectDeps,
+  automaticAnalysis = false,
 ): Promise<InitOutcome> {
   const { auth, http, console } = deps;
   const project = deps.telemetry?.project(0);
@@ -255,7 +260,7 @@ async function finishBoundNew(
     console,
     'No analysis results yet: the first analysis of the new project is pending.',
   );
-  return { kind: 'bound', projectKey, projectRoot };
+  return { kind: 'bound', projectKey, projectRoot, automaticAnalysis };
 }
 
 export function createServerBindingBackend({ auth, http, console }: DetectDeps): ServerBackend {
@@ -298,9 +303,9 @@ async function runServerBoundNew(
       };
     }
     const plan = await backend.plan(options, console);
-    projectKey = await console.withSpinner('Creating the project', () =>
+    ({ projectKey } = await console.withSpinner('Creating the project', () =>
       importPlannedRepository(plan, path.repositorySlug),
-    );
+    ));
   } catch (error) {
     if (error instanceof ServerImportDeclinedError) {
       project?.record('create_project', 'declined');

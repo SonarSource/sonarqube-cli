@@ -88,7 +88,37 @@ describe('sonar init', () => {
         .withDopRepositories(ORG, [{ id: 'repo-1', name: 'repository', slug }]);
   }
 
-  /** Every successful run prints the dashboard link exactly once, before any integrate offer. */
+  it.each([true, false])(
+    'shows final blocks using autoscan success %s',
+    async (success) => {
+      await signInToCloud((server) => {
+        withImportableRepo('github', 'example/repository')(server);
+        if (!success) server.withAutoscanEligibilityError(503);
+      });
+      withRemote(GITHUB_REMOTE);
+      const result = await harness.run('init --bind --non-interactive');
+      expect(result.exitCode).toBe(0);
+      const analysis = result.stdout.indexOf('\nAnalysis\n');
+      const summary = result.stdout.indexOf('\nSummary\n');
+      const dashboard = result.stdout.indexOf('Project dashboard:');
+      const next = result.stdout.indexOf("[What's next]");
+      expect(analysis).toBeGreaterThan(-1);
+      expect(summary).toBeGreaterThan(analysis);
+      expect(dashboard).toBeGreaterThan(summary);
+      expect(next).toBeGreaterThan(dashboard);
+      expect(result.stdout).toContain(
+        success
+          ? 'Automatic analysis started on SonarQube Cloud'
+          : 'Add SonarQube analysis to your pipeline',
+      );
+      expect(result.stdout.trim().split('\n').at(-1)).toContain(
+        success ? 'Setup complete. Results in a few minutes.' : 'Setup complete. Linked to',
+      );
+    },
+    TIMEOUT,
+  );
+
+  /** Every successful run prints the dashboard link exactly once, after any integrate offer. */
   function expectDashboardBefore(stdout: string, id: string, integrateMarker: string) {
     expect(stdout.match(/Project dashboard:/g)).toHaveLength(1);
     const dashboardAt = stdout.indexOf(
@@ -97,7 +127,7 @@ describe('sonar init', () => {
     expect(dashboardAt).toBeGreaterThan(-1);
     const markerAt = stdout.indexOf(integrateMarker);
     expect(markerAt).toBeGreaterThan(-1);
-    expect(dashboardAt).toBeLessThan(markerAt);
+    expect(dashboardAt).toBeGreaterThan(markerAt);
   }
 
   /** Keeps the repository root, the default, when asked which folder to link. */
@@ -163,7 +193,7 @@ describe('sonar init', () => {
       );
       expect(result.stderr).toContain("Relink with 'sonar link <project key>'");
       expect(result.stderr).toContain("or delete .sonar-config.json, then run 'sonar init' again");
-      expect(result.stdout).not.toContain('Nothing left to set up');
+      expect(result.stdout).not.toContain('Already set up. Nothing changed.');
       expect(result.stdout).not.toContain("linked to the SonarQube project 'mapped'");
       expect(result.stdout).not.toContain('Created project');
       expect(result.stdout).not.toContain('Project dashboard:');
@@ -253,7 +283,7 @@ describe('sonar init', () => {
 
       expect(result.exitCode).toBe(2);
       expect(result.stderr).toContain(NO_PROJECT);
-      expect(result.stdout).not.toContain('Nothing left to set up');
+      expect(result.stdout).not.toContain('Already set up. Nothing changed.');
     },
     TIMEOUT,
   );
@@ -325,7 +355,7 @@ describe('sonar init', () => {
 
       expect(result.exitCode).toBe(2);
       expect(result.stderr).toContain(NO_PROJECT);
-      expect(result.stdout).not.toContain('Nothing left to set up');
+      expect(result.stdout).not.toContain('Already set up. Nothing changed.');
     },
     TIMEOUT,
   );
@@ -2017,7 +2047,7 @@ describe('sonar init', () => {
           'Project dashboard: https://sonarcloud.io/project/overview?id=',
         );
         expect(result.stdout.match(/Project dashboard:/g)).toHaveLength(1);
-        expect(result.stdout.indexOf('Project dashboard:')).toBeLessThan(
+        expect(result.stdout.indexOf('Project dashboard:')).toBeGreaterThan(
           result.stdout.indexOf(INTEGRATE_PROMPT),
         );
         const config = harness.cwd.file('.sonar-config.json').asText();
@@ -2089,7 +2119,7 @@ describe('sonar init', () => {
     );
 
     it(
-      'prints the project dashboard once, before the integrate prompt',
+      'prints the project dashboard once, after the integrate prompt',
       async () => {
         await signInToCloud(withImportableRepo('github', 'example/repository'));
         withRemote(GITHUB_REMOTE);
@@ -2105,7 +2135,7 @@ describe('sonar init', () => {
         const dashboardAt = result.stdout.indexOf('Project dashboard:');
         const integratePromptAt = result.stdout.indexOf(INTEGRATE_PROMPT);
         expect(dashboardAt).toBeGreaterThan(-1);
-        expect(integratePromptAt).toBeGreaterThan(dashboardAt);
+        expect(integratePromptAt).toBeLessThan(dashboardAt);
       },
       TIMEOUT,
     );
@@ -2884,7 +2914,7 @@ describe('sonar init', () => {
         const result = await session.waitFinish();
 
         expect(result.stdout).not.toContain('Onboard it as a monorepo');
-        expect(result.stdout).toContain('Nothing left to set up');
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
         expect(result.stdout).not.toContain('Monorepo onboarding summary:');
       },
       TIMEOUT,

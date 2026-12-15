@@ -157,7 +157,7 @@ export type InitOutcome =
   /** The directory `projectRoot` was mapped to a project that already existed on the server. */
   | { kind: 'linked'; projectKey: string; projectRoot: string }
   /** A project bound to the repository was created and mapped to the directory `projectRoot`. */
-  | { kind: 'bound'; projectKey: string; projectRoot: string }
+  | { kind: 'bound'; projectKey: string; projectRoot: string; automaticAnalysis?: boolean }
   /** Nothing was linked or created: the user declined, or no project could be found or created. */
   | { kind: 'declined' }
   /** The account has no organization and the user declined to create one: nothing was created. */
