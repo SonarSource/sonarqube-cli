@@ -125,10 +125,10 @@ const EDITOR_BRIEF = readFileSync(
 const PRESERVED_SECTIONS = ['## Upgrade notes', '## Removed', '## Deprecated'];
 const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
 
-/** A release extracted from git: its public surface and, when readable, its Alpha commands. */
+/** A release extracted from git: its public surface and its Alpha commands. */
 interface ReleaseSnapshot {
   surface: PublicSurface;
-  alpha?: string[];
+  alpha: string[];
 }
 
 const PUBLIC_STAGES = new Set(['stable', 'beta', 'deprecated']);
@@ -397,19 +397,6 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
   return results.filter((t): t is JiraTicket => t !== null);
 }
 
-function runListAlpha(cwd: string, script: string): string[] {
-  const output = execFileSync('bun', ['run', script], {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  const entries: unknown = JSON.parse(output);
-  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string')) {
-    throw new Error('list-alpha.ts did not print a JSON array of strings');
-  }
-  return entries;
-}
-
 /** Extracts `ref` and reads its public surface (via its own docs generator) and its Alpha commands. */
 function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
   const dir = mkdtempSync(join(tmpdir(), 'release-notes-surface-'));
@@ -418,9 +405,9 @@ function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
     execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: QUIET });
     execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: QUIET });
     execFileSync('bun', ['ci'], { cwd: dir, stdio: QUIET });
-    return { surface: readPublicSurface(dir, ref), alpha: readAlpha(dir, ref) };
+    return { surface: readPublicSurface(dir, ref), alpha: readAlpha(dir) };
   } catch (err) {
-    throw new Error(`Could not read the CLI surface of ${ref}: ${describeError(err)}`);
+    throw new Error(`Could not read the CLI commands of ${ref}: ${describeError(err)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -432,15 +419,19 @@ function readPublicSurface(dir: string, ref: string): PublicSurface {
   return toPublicSurface(parseDocsCommands(raw, ref));
 }
 
-function readAlpha(dir: string, ref: string): string[] | undefined {
-  try {
-    const script = 'release-notes-list-alpha.ts';
-    copyFileSync(LIST_ALPHA_SCRIPT, join(dir, script));
-    return runListAlpha(dir, script);
-  } catch (err) {
-    console.error(`Could not list Alpha commands at ${ref}: ${describeError(err)}`);
-    return undefined;
+function readAlpha(dir: string): string[] {
+  const script = 'release-notes-list-alpha.ts';
+  copyFileSync(LIST_ALPHA_SCRIPT, join(dir, script));
+  const output = execFileSync('bun', ['run', script], {
+    cwd: dir,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const entries: unknown = JSON.parse(output);
+  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string')) {
+    throw new Error('list-alpha.ts did not print a JSON array of strings');
   }
+  return entries;
 }
 
 function parseDocsCommands(raw: unknown, ref: string): DocsCommand[] {
@@ -751,12 +742,7 @@ async function main(): Promise<void> {
 
   console.error(`Reading the CLI surface of ${upper}…`);
   const release = loadReleaseSnapshot(upper);
-  let alphaSurface = release.alpha;
-  if (alphaSurface === undefined) {
-    console.error('Falling back to the Alpha commands of the current checkout.');
-    alphaSurface = runListAlpha(process.cwd(), LIST_ALPHA_SCRIPT);
-  }
-  console.error(`Found ${alphaSurface.length} Alpha command(s)/option(s) to exclude.`);
+  console.error(`Found ${release.alpha.length} Alpha command(s)/option(s) to exclude.`);
 
   let surfaceChanges: string[] | undefined;
   if (previousTag) {
@@ -771,7 +757,7 @@ async function main(): Promise<void> {
     commits,
     jiraTickets,
     evidence,
-    alphaSurface,
+    release.alpha,
     surfaceChanges,
   );
 
