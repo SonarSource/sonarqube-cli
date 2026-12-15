@@ -157,7 +157,8 @@ cd your-repo && sonar init
 ```
 
 `sonar init` logs you in, helps you select an organization, links or creates a SonarQube project for your repository, and offers coding-agent setup.
-See the [command reference](https://sonarsource.com/sonarqube/cli/commands.html#sonar-init) for `--non-interactive`, `--monorepo`, and `--dry-run` options.
+To set up several projects, pass their folders as arguments: `sonar init services/api services/web`.
+See the [command reference](https://sonarsource.com/sonarqube/cli/commands.html#sonar-init) for `--non-interactive` and `--dry-run` options.
 
 ### Manual / step-by-step path
 
