@@ -18,10 +18,13 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { findInstalledIntegrationIds } from '@/commands/integrate/_common/installed-integrations.ts';
 import { integrateBare } from '@/commands/integrate/integrate-bare.ts';
+import { AGENT_INTEGRATION_HANDLERS } from '@/commands/integrate/integration-handlers.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolveLookupPaths } from '@/core/host/git/lookup-path-resolver.ts';
+import { selectFeatureForLookupPaths } from '@/core/host/recorded-feature-resolver.ts';
+import { tryLoadState } from '@/core/state/state-repository.ts';
 
 import { requireAnswer } from '../answer.ts';
 import type { InitStepOutcome } from '../telemetry/init-telemetry.ts';
@@ -34,6 +37,7 @@ import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder
 export async function offerIntegrate(
   ctx: CommandInvocationContext,
   auth: ResolvedAuth,
+  projectRoot = process.cwd(),
 ): Promise<Extract<InitStepOutcome, 'success' | 'declined' | 'failed'>> {
   const { console } = ctx;
   const accepted = requireAnswer(
@@ -46,7 +50,9 @@ export async function offerIntegrate(
   const integrateCtx = ctx.withAuth(auth);
   try {
     await integrateBare(integrateCtx, {});
-    return 'success';
+    if (await hasCodingAgents(projectRoot)) return 'success';
+    console.warn("No coding-agent setup was recorded. Run 'sonar integrate' to try again.");
+    return 'failed';
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(
@@ -69,6 +75,7 @@ export async function offerIntegrateStep(
   auth: ResolvedAuth | undefined,
   interactive: boolean,
   telemetry: InitTelemetryRecorder,
+  projectRoot = process.cwd(),
 ): Promise<
   Extract<InitStepOutcome, 'success' | 'already_done' | 'declined' | 'failed' | 'skipped'>
 > {
@@ -76,16 +83,38 @@ export async function offerIntegrateStep(
     telemetry.record('integrate', 'skipped');
     return 'skipped';
   }
+  const configured = await hasCodingAgents(projectRoot);
   if (!interactive) {
     telemetry.record('integrate', 'skipped');
-    return findInstalledIntegrationIds().length > 0 ? 'already_done' : 'skipped';
+    return configured ? 'already_done' : 'skipped';
   }
-  if (findInstalledIntegrationIds().length > 0) {
+  if (configured) {
     telemetry.record('integrate', 'already_done');
     return 'already_done';
   }
   telemetry.begin('integrate');
-  const result = await offerIntegrate(ctx, auth);
+  const result = await offerIntegrate(ctx, auth, projectRoot);
   telemetry.record('integrate', result);
   return result;
+}
+
+/** Global agent features apply everywhere; legacy project features use the shared worktree lookup. */
+async function hasCodingAgents(projectRoot: string): Promise<boolean> {
+  const features = (tryLoadState()?.integrations.installed ?? [])
+    .filter((integration) => Object.hasOwn(AGENT_INTEGRATION_HANDLERS, integration.integrationId))
+    .flatMap((integration) => integration.features);
+  if (features.some((feature) => feature.scope === 'global')) return true;
+  const candidates = features
+    .filter((feature) => feature.scope === 'project')
+    .map((feature) => ({
+      feature,
+      targetRoot: feature.targetRoot,
+      repoRoot: typeof feature.attrs?.repoRoot === 'string' ? feature.attrs.repoRoot : undefined,
+    }));
+  if (!candidates.length) return false;
+  const paths = await resolveLookupPaths(
+    projectRoot,
+    candidates.map((candidate) => candidate.targetRoot),
+  );
+  return selectFeatureForLookupPaths(candidates, paths) !== undefined;
 }

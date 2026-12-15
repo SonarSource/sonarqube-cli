@@ -228,7 +228,7 @@ async function onboard(
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');
     return;
   }
-  const agents = await offerIntegrateStep(ctx, auth, interactive, telemetry);
+  const agents = await offerIntegrateStep(ctx, auth, interactive, telemetry, projectRoot);
   renderInitOutcome(outcome, auth, console, false, {
     agents,
     signedIn: telemetry.outcome('login') === 'success',
