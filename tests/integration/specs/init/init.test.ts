@@ -1851,6 +1851,56 @@ describe('sonar init', () => {
     );
 
     it(
+      'links nothing when the user abandons the --link project picker',
+      async () => {
+        await signInToCloud((server) =>
+          server.withProject('other_project', (p) => p.withProjectStatus('OK')),
+        );
+        withRemote(GITHUB_REMOTE);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+
+        const session = harness.runInteractive('init --link');
+        await session.waitText('Choose a project');
+        session.keyCtrlC();
+        await session.waitText('Abandon linking a project');
+        session.write('y');
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).not.toContain('Linked this directory');
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'links nothing when the folder choice is cancelled after picking a --link project',
+      async () => {
+        await signInToCloud((server) =>
+          server.withProject('other_project', (p) => p.withProjectStatus('OK')),
+        );
+        withRemote(GITHUB_REMOTE);
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+
+        const session = harness.runInteractive('init --link');
+        await session.waitText('Choose a project');
+        session.write('other');
+        await session.waitText('1 match');
+        session.keyEnter();
+        await session.waitText('Choose the folder to link');
+        session.keyCtrlC();
+        await session.decline(INTEGRATE_PROMPT);
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).not.toContain('Linked this directory');
+        expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
       'says why --bind is unavailable, creating nothing',
       async () => {
         const server = await newCloudServer().start();
