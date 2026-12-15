@@ -21,7 +21,7 @@
       },
       "devDependencies": {
         "@ninoseki/eslint-plugin-neverthrow": "0.4.0",
-        "@sentry/cli": "3.8.3",
+        "@sentry/cli": "3.8.4",
         "@sonar/scan": "5.1.0",
         "@types/istanbul-lib-coverage": "2.0.6",
         "@types/istanbul-lib-instrument": "1.7.8",
@@ -191,23 +191,23 @@
 
     "@sentry/bundler-plugins": ["@sentry/bundler-plugins@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/bundler-plugins/-/bundler-plugins-11.25.0.tgz", { "dependencies": { "@sentry/core": "11.25.0", "glob": "^14.0.6", "magic-string": "~0.30.8 || ^1.0.0", "oxc-parser": "^0.152.0", "sentry": "^0.50.0" }, "peerDependencies": { "rollup": ">=3.2.0", "webpack": ">=5.1.0" }, "optionalPeers": ["rollup", "webpack"] }, "sha512-M+X7D09S1SDJ66iV52mCGHjFaF7YQ0xmZHgM3C507mhFur2ODS81xLyQ/cZVxNdD35gNLbXi7KcZNrifGREi9Q=="],
 
-    "@sentry/cli": ["@sentry/cli@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli/-/cli-3.8.3.tgz", { "dependencies": { "progress": "^2.0.3", "proxy-from-env": "^1.1.0", "undici": "^6.22.0", "which": "^2.0.2" }, "optionalDependencies": { "@sentry/cli-darwin": "3.8.3", "@sentry/cli-linux-arm": "3.8.3", "@sentry/cli-linux-arm64": "3.8.3", "@sentry/cli-linux-i686": "3.8.3", "@sentry/cli-linux-x64": "3.8.3", "@sentry/cli-win32-arm64": "3.8.3", "@sentry/cli-win32-i686": "3.8.3", "@sentry/cli-win32-x64": "3.8.3" }, "bin": { "sentry-cli": "bin/sentry-cli" } }, "sha512-zLv41uguBNFouzbV8rvHL35HW0q+0h7H8OC3FGb/f1+20s9uet4FLFjphMbk1Ay5TTijEuyNprytI3+1BexAMg=="],
+    "@sentry/cli": ["@sentry/cli@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli/-/cli-3.8.4.tgz", { "dependencies": { "progress": "^2.0.3", "proxy-from-env": "^1.1.0", "undici": "^6.22.0", "which": "^2.0.2" }, "optionalDependencies": { "@sentry/cli-darwin": "3.8.4", "@sentry/cli-linux-arm": "3.8.4", "@sentry/cli-linux-arm64": "3.8.4", "@sentry/cli-linux-i686": "3.8.4", "@sentry/cli-linux-x64": "3.8.4", "@sentry/cli-win32-arm64": "3.8.4", "@sentry/cli-win32-i686": "3.8.4", "@sentry/cli-win32-x64": "3.8.4" }, "hasInstallScript": true, "bin": { "sentry-cli": "bin/sentry-cli" } }, "sha512-fKA79pWpN+okwFlfIaQPEAtCz/3UbW7YSYZ8ECB4M8Kf6gbt+jTe2HI/1oa+5tSkL5MZ7lTdpnSQFLWTxFR9Og=="],
 
-    "@sentry/cli-darwin": ["@sentry/cli-darwin@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-darwin/-/cli-darwin-3.8.3.tgz", { "os": "darwin" }, "sha512-UR961QxmUlSMTCaHX+PN8VPdAREAhnQTqN/WJ24iAinGvuzYanIE66cpdV0qMDuBIoVrOm8zyhfabKQ1/GSzuQ=="],
+    "@sentry/cli-darwin": ["@sentry/cli-darwin@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-darwin/-/cli-darwin-3.8.4.tgz", { "os": "darwin" }, "sha512-qY+bgWa85aCHrQrxMgG+V/N4jq1OZmKZ93Ht2HeSx3ph3THmCZA4IfP68wV/sKyzy2tfTcVjWavaDnkWoPmcdQ=="],
 
-    "@sentry/cli-linux-arm": ["@sentry/cli-linux-arm@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-arm/-/cli-linux-arm-3.8.3.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "arm" }, "sha512-G2gRpLKn1BOrVaWH9k/eO8h36knuJqrPFFfDmLGdMgTxdDrAkI9r8wTADb4JZk2DMDTA9jFd7bwwfDbTUr5g4Q=="],
+    "@sentry/cli-linux-arm": ["@sentry/cli-linux-arm@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-arm/-/cli-linux-arm-3.8.4.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "arm" }, "sha512-9dT3chlDN0Phcej67JCk0UtazAC63gVhRXfjQq9egyLDNGojTxf5TNzCTTPzONYeWplTG0i/GAUQ8S+/RkezQQ=="],
 
-    "@sentry/cli-linux-arm64": ["@sentry/cli-linux-arm64@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-arm64/-/cli-linux-arm64-3.8.3.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "arm64" }, "sha512-CiMDU5Ub/jaBqUONP7R8r9B+ct7pXGu67kq4O4x2pYC4ws+iaSBctjAWVPzvNuC1qQgY6k0aIxp2/Tx2lk7LEQ=="],
+    "@sentry/cli-linux-arm64": ["@sentry/cli-linux-arm64@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-arm64/-/cli-linux-arm64-3.8.4.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "arm64" }, "sha512-RnAIpZsVbzMbCMTls6HllE/16SctjRrrUqDmPePTyyvOFI46yMWK5Y62FlsWk6k9LHTCvrHeY34F7xCUyvOS7w=="],
 
-    "@sentry/cli-linux-i686": ["@sentry/cli-linux-i686@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-i686/-/cli-linux-i686-3.8.3.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "ia32" }, "sha512-pFlp0ipJOpsixZkr16BjnM3h/S3IS+QqResn4o198RW+1cbRdaxOu9s2ZZpv8uiNxqTGWkCRhGj5VAg8fESqpQ=="],
+    "@sentry/cli-linux-i686": ["@sentry/cli-linux-i686@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-i686/-/cli-linux-i686-3.8.4.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "ia32" }, "sha512-DpyT8V5iyhShGxx5WSbceTfSS0C8mhKC4ZDLn73grwkqTuHFgs3SUwpD6K18cWzfnkxFgn/LojEVRJTzbf6zZw=="],
 
-    "@sentry/cli-linux-x64": ["@sentry/cli-linux-x64@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-x64/-/cli-linux-x64-3.8.3.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "x64" }, "sha512-2i9npv+Db+3ko34jPtlEkXqRxWWKDpPlb7nyswUe7uWn8FFVqwFPNjgDQKstrVv5xTFITmI/uWqWA2l7I0/Gww=="],
+    "@sentry/cli-linux-x64": ["@sentry/cli-linux-x64@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-linux-x64/-/cli-linux-x64-3.8.4.tgz", { "os": [ "linux", "android", "freebsd", ], "cpu": "x64" }, "sha512-JDOUSjVLOJ5UtL02K8B9/QxP3xLFxdzHEXiykqGipa3k49ruWqDzHsQHOXfoCtyS9+WyqmBUYR1004p9dlEUFg=="],
 
-    "@sentry/cli-win32-arm64": ["@sentry/cli-win32-arm64@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-win32-arm64/-/cli-win32-arm64-3.8.3.tgz", { "os": "win32", "cpu": "arm64" }, "sha512-fsQZH/NIDL6q4CTj4Xhzk7irS3OWp8mG0rhV2oruQdatj+jw+mYh418a68HaIhRt8WKW1pkbDQXR6Ko7Ntvedg=="],
+    "@sentry/cli-win32-arm64": ["@sentry/cli-win32-arm64@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-win32-arm64/-/cli-win32-arm64-3.8.4.tgz", { "os": "win32", "cpu": "arm64" }, "sha512-d3ByzBqYo1PUp3fE3KkCU2+qYbKiZ8sqFq/mMbn1h4i4tGHssAx5OgPpLCsz5/TVBa6azqXqEJjqRqHDPYayzg=="],
 
-    "@sentry/cli-win32-i686": ["@sentry/cli-win32-i686@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-win32-i686/-/cli-win32-i686-3.8.3.tgz", { "os": "win32", "cpu": "ia32" }, "sha512-0GH8DwPpLMf4mQcNTppKFD6jmDtbO8Tcv68i69lxdAjSFi/wfG0p18076s4rmj/bWxcg+mM7RzpsZdIHJ0rr7w=="],
+    "@sentry/cli-win32-i686": ["@sentry/cli-win32-i686@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-win32-i686/-/cli-win32-i686-3.8.4.tgz", { "os": "win32", "cpu": "ia32" }, "sha512-loGLo45B0+Y6VGfdSQYq/L1+NBdm15wy+d4vJD/u3zGTGdeMzoQ/igA1g6a+9ER+UeQ6FmiNNPZhMIMvkaoaEQ=="],
 
-    "@sentry/cli-win32-x64": ["@sentry/cli-win32-x64@3.8.3", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-win32-x64/-/cli-win32-x64-3.8.3.tgz", { "os": "win32", "cpu": "x64" }, "sha512-VziFKytqmCSNFWMC4CgfGgRQswqWdcREo9jHrsECO2ei919ebRUkdrF6CxzXmjRRfIded+B0Fepvt8P4qD3BRQ=="],
+    "@sentry/cli-win32-x64": ["@sentry/cli-win32-x64@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli-win32-x64/-/cli-win32-x64-3.8.4.tgz", { "os": "win32", "cpu": "x64" }, "sha512-+i0aPdegVWKa0eJFNQP41YQ6hj8sU7rKi3swzXH14rR1zhOIB2pD2oRWl7FhK/fluCfqyoskvPC4fpILs05fGQ=="],
 
     "@sentry/conventions": ["@sentry/conventions@0.38.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/conventions/-/conventions-0.38.0.tgz", {}, "sha512-JMjECG8vRRZUffebxoqx9BVorVd0J0u4t9xJGY3E2VAGce47v/C6JutV+5muoEXHgDrx68OnMFaQA8qNeD/0tw=="],
 
