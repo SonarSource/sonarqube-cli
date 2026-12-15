@@ -35,7 +35,7 @@
  * Alpha commands to exclude and the public CLI surface diffed against the previous release.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, type StdioOptions } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -125,16 +125,15 @@ const EDITOR_BRIEF = readFileSync(
 const PRESERVED_SECTIONS = ['## Upgrade notes', '## Removed', '## Deprecated'];
 const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
 
-/** A release extracted from git: its public surface and its Alpha commands, each when readable. */
+/** A release extracted from git: its public surface and, when readable, its Alpha commands. */
 interface ReleaseSnapshot {
-  surface?: PublicSurface;
+  surface: PublicSurface;
   alpha?: string[];
 }
 
 const PUBLIC_STAGES = new Set(['stable', 'beta', 'deprecated']);
-
-/** `docs/data/commands.json` no longer matches what the surface diff expects; never falls back silently. */
-class DocsFormatError extends Error {}
+// stderr is piped so that a failed command's error message says why it failed.
+const QUIET: StdioOptions = ['ignore', 'ignore', 'pipe'];
 
 interface AnthropicMessagesResponse {
   content?: { type: string; text?: string }[];
@@ -416,31 +415,21 @@ function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
   const dir = mkdtempSync(join(tmpdir(), 'release-notes-surface-'));
   try {
     const archive = join(dir, 'source.tar');
-    execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: 'ignore' });
-    execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: 'ignore' });
-    execFileSync('bun', ['ci'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: QUIET });
+    execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: QUIET });
+    execFileSync('bun', ['ci'], { cwd: dir, stdio: QUIET });
     return { surface: readPublicSurface(dir, ref), alpha: readAlpha(dir, ref) };
   } catch (err) {
-    console.error(`Could not extract ${ref}: ${describeError(err)}`);
-    return {};
+    throw new Error(`Could not read the CLI surface of ${ref}: ${describeError(err)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function readPublicSurface(dir: string, ref: string): PublicSurface | undefined {
-  try {
-    execFileSync('bun', ['run', 'build-scripts/docs/generate-docs.ts'], {
-      cwd: dir,
-      stdio: 'ignore',
-    });
-    const raw: unknown = JSON.parse(readFileSync(join(dir, 'docs/data/commands.json'), 'utf-8'));
-    return toPublicSurface(parseDocsCommands(raw, ref));
-  } catch (err) {
-    if (err instanceof DocsFormatError) throw err;
-    console.error(`Could not read the public CLI surface at ${ref}: ${describeError(err)}`);
-    return undefined;
-  }
+function readPublicSurface(dir: string, ref: string): PublicSurface {
+  execFileSync('bun', ['run', 'build-scripts/docs/generate-docs.ts'], { cwd: dir, stdio: QUIET });
+  const raw: unknown = JSON.parse(readFileSync(join(dir, 'docs/data/commands.json'), 'utf-8'));
+  return toPublicSurface(parseDocsCommands(raw, ref));
 }
 
 function readAlpha(dir: string, ref: string): string[] | undefined {
@@ -456,7 +445,7 @@ function readAlpha(dir: string, ref: string): string[] | undefined {
 
 function parseDocsCommands(raw: unknown, ref: string): DocsCommand[] {
   const fail = (detail: string): never => {
-    throw new DocsFormatError(
+    throw new Error(
       `Unexpected docs/data/commands.json format at ${ref}: ${detail}. Update the surface diff in build-scripts/release-notes/generate-release-notes.ts to match build-scripts/docs/generate-docs.ts.`,
     );
   };
@@ -591,7 +580,7 @@ function buildPrompt(
     alphaSurface.length === 0
       ? '(None.)'
       : alphaSurface.map((entry) => `- \`${entry}\``).join('\n');
-  let surfaceText = '(Unavailable for this release.)';
+  let surfaceText = '(Unavailable: no previous release to compare with.)';
   if (surfaceChanges !== undefined) {
     surfaceText = surfaceChanges.length === 0 ? '(No changes.)' : surfaceChanges.join('\n');
   }
@@ -770,12 +759,10 @@ async function main(): Promise<void> {
   console.error(`Found ${alphaSurface.length} Alpha command(s)/option(s) to exclude.`);
 
   let surfaceChanges: string[] | undefined;
-  if (previousTag && release.surface) {
+  if (previousTag) {
     console.error(`Comparing public CLI surface ${previousTag} → ${upper}…`);
     const previous = loadReleaseSnapshot(previousTag).surface;
-    surfaceChanges = previous && diffPublicSurface(previous, release.surface);
-  }
-  if (surfaceChanges !== undefined) {
+    surfaceChanges = diffPublicSurface(previous, release.surface);
     console.error(`Found ${surfaceChanges.length} public CLI surface change(s).`);
   }
 
