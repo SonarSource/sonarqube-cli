@@ -52,7 +52,7 @@ describe('init help', () => {
     expect(project).toContain('--bind');
     expect(project).not.toContain('--dry-run');
 
-    const options = section(headings[2]);
+    const options = section(headings[2], 'What it does');
     for (const flag of ['--dry-run', '--non-interactive', '--dop-setting <key>', '--help']) {
       expect(options).toContain(flag);
     }
@@ -74,5 +74,70 @@ describe('init help', () => {
     ]) {
       expect(descriptions).toContain(description);
     }
+  });
+
+  it('starts the description with the result, then says init is safe to run again', async () => {
+    const result = await harness.run('init --help', { extraEnv: { COLUMNS: '80' } });
+    expect(result.exitCode).toBe(0);
+
+    const description = result.stdout.replace(/\s+/g, ' ');
+    const lead = 'Connect this repo to SonarQube projects.';
+    const lines = [
+      'Signs you in, picks your organization, and links an existing SonarQube project or creates one bound to your repository.',
+      "Safe to run again: it picks up from what's already set up.",
+    ];
+    expect(description).toContain(`Usage: sonar init [folder...] [options] ${lead} ${lines[0]}`);
+    expect(description).toContain(lines[1]);
+    expect(description).not.toContain('Set up SonarQube for this project');
+  });
+
+  it('says what it does on SonarQube Cloud, including the organization and the Free plan', async () => {
+    harness.withAuth('https://sonarcloud.io', 'init-token', 'my-org');
+
+    const result = await harness.run('init --help', { extraEnv: { COLUMNS: '80' } });
+    expect(result.exitCode).toBe(0);
+
+    const block = result.stdout.slice(result.stdout.indexOf('What it does'));
+    expect(block).toContain('Your machine       Saves your sign-in');
+    expect(block).toContain('SonarQube Cloud    Creates an organization (Free plan) if you');
+    expect(block).toContain('binds it to your repository');
+    expect(block).toContain('This folder        Writes .sonar-config.json');
+    expect(block).not.toContain('SonarQube Server');
+  });
+
+  it('says what it does without an organization or a Free plan on SonarQube Server', async () => {
+    harness.withAuth('https://sonarqube.example.com', 'init-token');
+
+    const result = await harness.run('init --help', { extraEnv: { COLUMNS: '80' } });
+    expect(result.exitCode).toBe(0);
+
+    const block = result.stdout.slice(
+      result.stdout.indexOf('What it does'),
+      result.stdout.indexOf('Examples'),
+    );
+    expect(block).toContain('SonarQube Server   Creates or links a project');
+    expect(block).toContain('This folder        Writes .sonar-config.json');
+    expect(block).not.toContain('SonarQube Cloud');
+    expect(block).not.toMatch(/organization|Free plan/i);
+  });
+
+  it('lists the examples with folder arguments and says =<key> uses an existing project', async () => {
+    const result = await harness.run('init --help', { extraEnv: { COLUMNS: '80' } });
+    expect(result.exitCode).toBe(0);
+
+    const examples = result.stdout.slice(result.stdout.indexOf('Examples'));
+    for (const line of [
+      'sonar init                         Set up this folder, step by step',
+      'sonar init --dry-run               Preview what would change',
+      'sonar init --link                  Use the project found for this repo',
+      "sonar init --bind                  Link or create this repo's project",
+      'sonar init services/api services/web',
+      'One project per folder',
+      'sonar init services/api=acme_api   Use an existing project for a folder',
+      'sonar init --non-interactive       For scripts and coding agents',
+    ]) {
+      expect(examples).toContain(line);
+    }
+    expect(examples).not.toMatch(/--(path|root|monorepo)/);
   });
 });

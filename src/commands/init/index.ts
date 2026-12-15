@@ -36,6 +36,7 @@ import { ProjectsClient } from '@/core/server/projects.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import { OnboardingCancelledError } from './answer.ts';
+import { describeSetupTarget, InitGuide } from './guide.ts';
 import type { InitOutcome, InitPath, NoProjectPath } from './init-outcome.ts';
 import {
   type InitIntent,
@@ -172,7 +173,14 @@ async function onboard(
     console.info('DRY RUN: no changes will be made.');
   }
 
+  const guide = new InitGuide({
+    console,
+    target: describeSetupTarget(projectRoot, folders),
+    enabled: interactive && !dryRun,
+    agentsSetUp: findInstalledIntegrationIds().length > 0,
+  });
   const { outcome, auth } = await run(projectRoot, ctx, console, {
+    guide,
     interactive,
     dryRun,
     intent,
@@ -243,6 +251,7 @@ async function offerIntegrateStep(
 }
 
 interface RunSettings {
+  guide: InitGuide;
   explicitProjectKey?: string;
   interactive: boolean;
   dryRun: boolean;
@@ -280,7 +289,7 @@ async function run(
   const { interactive, dryRun, intent, monorepo, monorepoRoots, telemetry } = settings;
   let auth: ResolvedAuth;
   try {
-    auth = await resolveInitAuth(ctx, interactive, dryRun, telemetry);
+    auth = await resolveInitAuth(ctx, interactive, dryRun, settings.guide, telemetry);
   } catch (error) {
     if (error instanceof OrganizationCreationDeclined) {
       telemetry.stopAt('create_org', 'no_org');
@@ -304,6 +313,7 @@ async function run(
     chooseProject: interactive ? projectChooser(ctx, auth) : undefined,
     offerSeveralProjects: !settings.pathGiven,
   };
+  settings.guide.projectHeader();
   telemetry.begin('detect');
   if (monorepo) {
     const roots = await monorepoRootsToOnboard(projectRoot, monorepoRoots, deps, interactive);

@@ -24,6 +24,7 @@ import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { UsersClient } from '@/core/server/users.ts';
 
+import type { InitGuide } from '../guide.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 
 /**
@@ -35,7 +36,8 @@ import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder
 export async function resolveInitAuth(
   ctx: CommandInvocationContext,
   interactive: boolean,
-  dryRun = false,
+  dryRun: boolean,
+  guide: InitGuide,
   telemetry?: InitTelemetryRecorder,
 ): Promise<ResolvedAuth> {
   telemetry?.begin('login');
@@ -46,6 +48,9 @@ export async function resolveInitAuth(
   if (current.value) {
     await validateActiveConnection(ctx, current.value);
     telemetry?.record('login', 'already_done');
+    if (guide.enabled) {
+      guide.signedInAlready(current.value, await currentLogin(ctx, current.value));
+    }
     return current.value;
   }
 
@@ -67,12 +72,26 @@ export async function resolveInitAuth(
     });
   }
 
-  await authLogin({}, ctx, telemetry);
+  await authLogin({}, ctx, telemetry, (server, asked) => {
+    guide.connectionChosen(server, asked);
+  });
   const fresh = await resolveFreshAuth();
   if (telemetry && !telemetry.has('login')) {
     telemetry.record('login', 'success');
   }
+  if (guide.enabled) {
+    guide.signedIn(fresh, await currentLogin(ctx, fresh));
+  }
   return fresh;
+}
+
+/** The name is a courtesy for the guidance: a failed lookup leaves the line without it. */
+function currentLogin(ctx: CommandInvocationContext, auth: ResolvedAuth): Promise<string | null> {
+  const { httpClient } = ctx.withAuth(auth).connection;
+  return new UsersClient(httpClient).getCurrentUserLogin().match(
+    (login) => login,
+    () => null,
+  );
 }
 
 /** Saved credentials may have expired or been revoked since login. */

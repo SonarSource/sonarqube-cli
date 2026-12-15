@@ -227,7 +227,10 @@ export async function runBoundNew(
     return { path: 'no-project', projectRoot, remote };
   }
 
-  console.info(`Organization: ${org.key}`);
+  // An interactive run has already shown the organization under its header, so only a quiet run needs it here.
+  if (!deps.interactive) {
+    console.info(`Organization: ${org.key}`);
+  }
   const projectKey = await console.withSpinner('Creating the project', () =>
     importRepository(api, auth, repositorySlug, { ...org, almKey }, new QuietConsole(console)),
   );
