@@ -831,7 +831,7 @@ describe('integrate codex — Context Augmentation', () => {
   );
 });
 
-describe('integrate cursor — Context Augmentation', () => {
+describe('integrate grok-build — Context Augmentation', () => {
   let harness: TestHarness;
 
   beforeEach(async () => {
@@ -844,7 +844,7 @@ describe('integrate cursor — Context Augmentation', () => {
   });
 
   it(
-    'installs the CAG session-start hook globally for cursor',
+    'installs the CAG session-start hook globally for Grok Build',
     async () => {
       const server = await harness
         .newFakeServer()
@@ -865,7 +865,7 @@ describe('integrate cursor — Context Augmentation', () => {
         ].join('\n'),
       );
 
-      const result = await harness.run('integrate cursor --non-interactive', {
+      const result = await harness.run('integrate grok-build --non-interactive', {
         extraEnv: {
           SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
           SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
@@ -907,7 +907,7 @@ describe('integrate <agent> — Context Augmentation (global install, no project
     ['claude', 'integrate claude --non-interactive'],
     ['copilot', 'integrate copilot --non-interactive'],
     ['codex', 'integrate codex --non-interactive'],
-    ['cursor', 'integrate cursor --non-interactive'],
+    ['cursor', 'integrate grok-build --non-interactive'],
     ['devin', 'integrate devin --non-interactive'],
   ] as const;
 
