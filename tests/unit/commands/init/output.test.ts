@@ -387,6 +387,17 @@ describe('single-project final output', () => {
     expect(JSON.stringify(console.calls)).not.toContain('Automatic analysis started');
   });
 
+  it('uses administrator guidance for a verified Server rerun', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'complete', projectKeys: ['key'], issues: [] },
+      { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
+      console,
+    );
+    expect(JSON.stringify(console.calls)).toContain('Ask your SonarQube admin');
+    expect(JSON.stringify(console.calls)).not.toContain('Push a commit');
+  });
+
   it('keeps a verified rerun short and ends with its outcome', () => {
     const console = new FakeConsole();
     renderInitOutcome({ kind: 'complete', projectKeys: ['key'], issues: [] }, auth, console);

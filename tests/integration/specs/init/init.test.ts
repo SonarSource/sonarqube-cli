@@ -1030,6 +1030,30 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(1);
         expect(result.stdout + result.stderr).toContain('Onboarding cancelled.');
+        expect(result.stdout).toContain('Project dashboard:');
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'reports a newly saved mapping when the agent offer is cancelled',
+      async () => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        await signInToCloud((server) => server.withProject('mapped'));
+        initGitRepo(harness.cwd.path);
+        const session = harness.runInteractive('init --link mapped');
+        await session.waitText(INTEGRATE_PROMPT);
+        session.keyCtrlC();
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout + result.stderr).toContain('Onboarding cancelled.');
+        expect(result.stdout).toContain('Project dashboard:');
+        expect(result.stdout).toContain('Commit .sonar-config.json.');
+        expect(result.stdout).toContain('Setup complete. Linked to mapped.');
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
       },
       TIMEOUT,
     );

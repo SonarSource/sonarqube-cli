@@ -30,6 +30,7 @@ export interface InitRunChanges {
   agents?: 'success' | 'already_done' | 'declined' | 'failed' | 'skipped';
 }
 
+const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';
 const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
 const CI_ANALYSIS =
   'This project is analyzed in CI. Add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
@@ -50,9 +51,7 @@ export function renderSingleProjectOutcome(
     auth.connectionType === 'cloud';
   const server = auth.connectionType === 'on-premise';
   const cloudAnalysis = outcome.kind === 'linked' ? PUSH_ANALYSIS : CI_ANALYSIS;
-  const analysis = server
-    ? 'Ask your SonarQube admin to add SonarQube analysis to your CI.'
-    : cloudAnalysis;
+  const analysis = server ? SERVER_ANALYSIS : cloudAnalysis;
   console.phase('Analysis', [
     {
       text: automatic ? 'Automatic analysis started on SonarQube Cloud' : analysis,
@@ -92,7 +91,7 @@ function renderComplete(
     `This directory is already linked to the SonarQube project '${outcome.projectKeys[0]}' in .sonar-config.json.`,
   );
   console.print(`Project dashboard: ${projectDashboardUrl(auth, outcome.projectKeys[0])}`);
-  console.print(PUSH_ANALYSIS);
+  console.print(auth.connectionType === 'on-premise' ? SERVER_ANALYSIS : PUSH_ANALYSIS);
   console.outro(
     changes.agents === 'success'
       ? 'Setup complete. Coding agents configured.'
