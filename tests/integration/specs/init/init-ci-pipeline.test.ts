@@ -272,6 +272,13 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
           `Would create ${WORKFLOW} to run the SonarQube analysis in GitHub Actions.`,
         );
         expect(harness.cwd.file(WORKFLOW).exists()).toBe(false);
+        // The workflow line belongs to the preview, before how to apply it and the last line.
+        const lines = result.stdout.trimEnd().split('\n');
+        const workflow = lines.findIndex((line) => line.includes(`Would create ${WORKFLOW}`));
+        const apply = lines.findIndex((line) => line.includes('Run without --dry-run to apply'));
+        expect(workflow).toBeGreaterThanOrEqual(0);
+        expect(apply).toBeGreaterThan(workflow);
+        expect(lines.at(-1)).toContain('Dry run complete. Nothing was changed.');
       },
       TIMEOUT,
     );

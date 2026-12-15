@@ -128,6 +128,12 @@ export type MonorepoRootResult =
   /** `failure` classifies the error for telemetry, which never sees `reason`. */
   | { path: string; kind: 'failed'; reason: string; failure?: InitFailureReason };
 
+export type DryRunRootResult = Extract<MonorepoRootResult, { kind: 'would-link' | 'would-bind' }>;
+
+export function isDryRunRootResult(root: MonorepoRootResult): root is DryRunRootResult {
+  return root.kind === 'would-link' || root.kind === 'would-bind';
+}
+
 /** What a `--dry-run` found it would do on the selected path, for the directory `projectRoot`. */
 export type DryRunAction =
   | { type: 'link'; projectKey: string; projectRoot: string }
@@ -167,8 +173,11 @@ export type InitOutcome =
     }
   /** Nothing was linked or created: the user declined, or no project could be found or created. */
   | { kind: 'declined' }
-  /** The account has no organization and the user declined to create one: nothing was created. */
-  | { kind: 'no-organization' }
+  /**
+   * The account has no organization and the user declined to create one: nothing was created.
+   * `serverUrl` is the SonarQube Cloud server that was signed in to, when known.
+   */
+  | { kind: 'no-organization'; serverUrl?: string }
   /** The user is onboarding a monorepo: each mapped root ran its own path, in file order. */
   | { kind: 'monorepo'; roots: readonly MonorepoRootResult[] }
   /** The user is onboarding a monorepo, but `.sonar-config.json` maps no root. */

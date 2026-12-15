@@ -631,7 +631,7 @@ describe('sonar init', () => {
     }
 
     it(
-      'ends without any integrate output when the user declines',
+      'ends on how to create an organization when the user declines',
       async () => {
         const server = await startOrglessServer();
         pointAtServer(server);
@@ -641,10 +641,17 @@ describe('sonar init', () => {
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('No organization was created.');
         expect(result.stdout).toContain('An organization holds your projects');
-        expect(result.stdout).not.toContain('sonar integrate');
+        expect(result.stdout).toContain("What's next");
+        // The region of the server that was signed in to; the harness maps every region onto the fake server.
+        expect(result.stdout).toContain(
+          `Create or join an organization, then run 'sonar init' again: ${server.baseUrl()}/create-organization`,
+        );
+        expect(result.stdout).toContain('Run sonar integrate for secrets scanning');
         expect(result.stdout).not.toContain(INTEGRATE_PROMPT);
+        expect(result.stdout.trimEnd().split('\n').at(-1)).toContain(
+          'Setup stopped at Organization.',
+        );
         expect(calls(server, 'POST', '/api/organizations/create')).toHaveLength(0);
         expect(calls(server, 'POST', '/billing/subscriptions')).toHaveLength(0);
       },
@@ -1382,7 +1389,10 @@ describe('sonar init', () => {
         expect(result.stdout).toContain(
           "Would create a project bound to the repository 'example/repository'",
         );
-        expect(result.stdout).toContain('Dry run: nothing was written');
+        expect(result.stdout).toContain('Run without --dry-run to apply');
+        expect(result.stdout.trimEnd().split('\n').at(-1)).toContain(
+          'Dry run complete. Nothing was changed.',
+        );
         expect(result.stdout).not.toContain('Project dashboard:');
         expect(createRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
@@ -3108,7 +3118,7 @@ describe('sonar init', () => {
           expect(result.stdout).not.toContain('Onboarding web');
           expect(result.stdout).toContain('Monorepo onboarding preview:');
           expect(result.stdout).toContain('Would fail (1):');
-          expect(result.stdout).toContain('Would be mapped to the existing project (1):');
+          expect(result.stdout).toContain("Would link api to the existing project 'api-key'");
           expect(result.stdout).not.toContain('To resume');
           expect(createdKeys(server)).toEqual([]);
           expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
@@ -3444,7 +3454,15 @@ describe('sonar init', () => {
             const result = await session.waitFinish();
 
             expect(result.exitCode).toBe(0);
-            expect(result.stdout).toContain('Would be created and bound to the repository (2):');
+            expect(result.stdout).toMatch(
+              /Would create project '.+' for web, bound to the repository/,
+            );
+            expect(result.stdout).toMatch(
+              /Would create project '.+' for docs, bound to the repository/,
+            );
+            expect(result.stdout.trimEnd().split('\n').at(-1)).toContain(
+              'Dry run complete. Nothing was changed.',
+            );
             expect(batches(server)).toHaveLength(0);
             expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
           },
@@ -3854,7 +3872,12 @@ describe('sonar init', () => {
         expect(result.stdout + result.stderr).toContain(
           'Creating a project without repository binding is not supported.',
         );
-        expect(result.stdout).toContain('No project was created.');
+        expect(result.stdout).toContain(
+          "Run 'sonar init' again when you're ready to set up a project",
+        );
+        expect(result.stdout.trimEnd().split('\n').at(-1)).toContain(
+          'Setup stopped. No project was set up.',
+        );
         expect(result.stdout + result.stderr).not.toContain('Project name');
         expect(createRequests(server)).toEqual([]);
       },
@@ -3879,7 +3902,7 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         const output = result.stdout + result.stderr;
-        expect(output).toContain('No project was created.');
+        expect(output).toContain('Setup stopped. No project was set up.');
         expect(output).not.toContain('No SonarQube project exists');
         expect(createRequests(server)).toEqual([]);
       },

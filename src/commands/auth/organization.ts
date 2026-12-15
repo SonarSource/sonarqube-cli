@@ -72,7 +72,8 @@ const INTEGRATE_FALLBACK =
 
 /** Declining fails standalone login; `init` handles it as a normal stop with exit code 0. */
 export class OrganizationCreationDeclined extends CommandFailedError {
-  constructor() {
+  /** @param serverUrl The SonarQube Cloud server that has no organization for the account. */
+  constructor(readonly serverUrl?: string) {
     super('Organization creation declined', {
       remediationHint: "Join a SonarQube Cloud organization, then run 'sonar auth login' again.",
     });
@@ -410,7 +411,7 @@ export async function offerFirstOrganization(
   const accepted = requireAnswer(await console.confirmPrompt('Create an organization now?', true));
   if (!accepted) {
     progress?.record('create_org', 'declined');
-    throw new OrganizationCreationDeclined();
+    throw new OrganizationCreationDeclined(client.baseUrl);
   }
   return createFreeOrganization(client, console, progress);
 }

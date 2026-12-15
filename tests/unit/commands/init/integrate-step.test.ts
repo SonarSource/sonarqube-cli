@@ -149,6 +149,18 @@ describe('offerIntegrate', () => {
     );
   });
 
+  it('offers nothing without a session, but still reports agents that are already set up', async () => {
+    const { ctx, console } = setup();
+    expect(await offerIntegrateStep(ctx, undefined, true, new InitTelemetryRecorder())).toBe(
+      'skipped',
+    );
+    record('codex');
+    expect(await offerIntegrateStep(ctx, undefined, true, new InitTelemetryRecorder())).toBe(
+      'already_done',
+    );
+    expect(console.findCall('confirmPrompt', 'coding agents')).toBeUndefined();
+  });
+
   it('treats Ctrl+C at the optional offer as a decline', async () => {
     const { ctx } = setup(null);
 
