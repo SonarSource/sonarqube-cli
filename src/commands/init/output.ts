@@ -23,6 +23,7 @@ import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import type { DryRunAction, InitOutcome, MonorepoRootResult } from './init-outcome.ts';
+import { warnUnassigned } from './steps/bound-projects.ts';
 import {
   isUnavailable,
   type LinkedProjectIssue,
@@ -32,10 +33,10 @@ import { dashboardUrlOn, projectDashboardUrl } from './steps/mapping.ts';
 
 const NO_MONOREPO_ROOTS = [
   'No project root is mapped in .sonar-config.json, so nothing was changed.',
-  "Name the roots with 'sonar init --monorepo --root <path>[=<project key>]'; repeat --root for each one.",
+  'Name the folders: sonar init <folder> <folder>..., optionally with <folder>=<project key>.',
 ];
 const MONOREPO_RESUME =
-  "To resume, run 'sonar init --monorepo' again with the same --root options: roots that are already configured are left as they are.";
+  "To resume, run 'sonar init' again with the same folders: folders that are already set up are left as they are.";
 
 /** In display order; a root belongs to the section of its outcome, so a line does not repeat it. */
 const MONOREPO_SECTIONS: { title: string; kinds: MonorepoRootResult['kind'][] }[] = [
@@ -144,7 +145,9 @@ function describe(outcome: InitOutcome, auth: ResolvedAuth | undefined, dryRun: 
               `This directory is already linked to the SonarQube ${noun} ${keys} in .sonar-config.json.`,
             ]
           : []),
-        ...(outcome.issues.some(isUnavailable) ? [] : ['Nothing left to set up.']),
+        ...(outcome.issues.some((issue) => isUnavailable(issue)) || outcome.unassignedKeys?.length
+          ? []
+          : ['Nothing left to set up.']),
       ];
     }
     case 'linked':
@@ -170,6 +173,9 @@ export function renderInitOutcome(
 ): void {
   for (const line of describe(outcome, auth, dryRun)) {
     console.print(line);
+  }
+  if (outcome.kind === 'complete') {
+    warnUnassigned(outcome.unassignedKeys ?? [], console);
   }
   if (auth) {
     reportLinkedProjectIssues(linkedProjectIssues(outcome), auth, console);
@@ -212,4 +218,10 @@ export function renderProjectDashboards(
     const label = keys.length === 1 ? 'Project dashboard' : `Project dashboard (${key})`;
     console.print(`${label}: ${projectDashboardUrl(auth, key)}`);
   }
+}
+
+export function showWorkspaceHint(console: Console): void {
+  console.info(
+    'This repo may have several projects. Name the folders: sonar init services/api services/web',
+  );
 }

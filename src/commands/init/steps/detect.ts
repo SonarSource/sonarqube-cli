@@ -18,9 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import {
   authMatchesRecordedConnection,
@@ -28,7 +25,6 @@ import {
 } from '@/core/auth/recorded-connection.ts';
 import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import { findGitRoot, getGitRemote } from '@/core/host/git/discover.ts';
-import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
 import type { CompleteProjectMapping } from '@/core/project-discovery/project-discovery-result.ts';
 import { discoverProjects } from '@/core/project-discovery/project-info.ts';
@@ -58,29 +54,17 @@ export interface DetectDeps {
   /** The path the caller consented to with `--link` or `--bind`. */
   intent?: InitIntent;
   /**
-   * `--monorepo --link`: picks the existing project for a root named without a key, as
+   * `sonar init <folder> <folder> --link`: picks the existing project for a root named without a key, as
    * `sonar link --monorepo` does. Resolves to `null` when the root keeps its link.
    */
   chooseProject?: (projectRoot: string, items: readonly ConfigItem[]) => Promise<string | null>;
   /** Set only while the user may still be asked which single folder to link. */
   pickLinkFolder?: boolean;
+  /** The user already chose project creation before selecting a folder. */
+  newProjectChoice?: boolean;
+  /** No folder argument fixed the directory, so the bind prompt may offer several projects. */
+  offerSeveralProjects?: boolean;
   telemetry?: InitTelemetryRecorder;
-}
-
-export function resolveProjectRoot(pathOption: string): string {
-  const root = resolve(process.cwd(), pathOption);
-  let isDirectory = false;
-  try {
-    isDirectory = statSync(root).isDirectory();
-  } catch {
-    // reported below, same as a path that is not a directory
-  }
-  if (!isDirectory) {
-    throw new CommandFailedError(`--path "${pathOption}" is not an existing directory.`, {
-      remediationHint: 'Pass a directory inside your repository, for example --path .',
-    });
-  }
-  return canonicalizePath(root);
 }
 
 // A committed config is untrusted and the name ends up in a command the user is told to run.
@@ -118,8 +102,16 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
   const enclosing = connected.filter((mapping) => mapping.contains);
   // A lone project below the root leaves the rest of it unlinked, but several of them are a monorepo.
   const linked = enclosing.length > 0 || connected.length < 2 ? enclosing : connected;
+  const mapped = connected.map(({ projectKey, projectRoot: root }) => ({
+    projectKey,
+    projectRoot: root,
+  }));
+
+  const rawRemote = isGit ? await getGitRemote(gitRoot) : '';
+  const remote = rawRemote ? stripGitRemoteUrlUserinfo(rawRemote) : undefined;
+  const { intent } = deps;
   if (linked.length > 0) {
-    return {
+    const complete: InitPath = {
       path: 'complete',
       projectRoot,
       projects: linked.map(({ projectKey, projectRoot: root }) => ({
@@ -127,11 +119,12 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         projectRoot: root,
       })),
     };
+    // A flag names what to do, and a directory inside a linked project is that project alone, so
+    // only a plain run over the monorepo looks for bound projects the file lacks.
+    return remote && !intent && enclosing.length === 0
+      ? completeOrMissing(complete, remote, mapped, deps)
+      : complete;
   }
-
-  const rawRemote = isGit ? await getGitRemote(gitRoot) : '';
-  const remote = rawRemote ? stripGitRemoteUrlUserinfo(rawRemote) : undefined;
-  const { intent } = deps;
   if (intent?.kind === 'link' && intent.projectKey) {
     return {
       path: 'link-existing',
@@ -150,6 +143,25 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
 
   // Only the server binding proves the project exists; a key in local config may name none.
   const binding = await lookupRemoteBinding(deps, remote);
+  return pathForBinding(binding, { projectRoot, remote, mapped, onPath }, deps);
+}
+
+/** The onboarding path for what the server binds the git remote to. */
+function pathForBinding(
+  binding: GitRemoteBinding,
+  {
+    projectRoot,
+    remote,
+    mapped,
+    onPath,
+  }: {
+    projectRoot: string;
+    remote: string;
+    mapped: readonly { projectKey: string; projectRoot: string }[];
+    onPath: CompleteProjectMapping[];
+  },
+  deps: DetectDeps,
+): Promise<InitPath> | InitPath {
   switch (binding.kind) {
     case 'in-org':
       return {
@@ -158,18 +170,70 @@ export async function detectInitPath(projectRoot: string, deps: DetectDeps): Pro
         remote,
         projectKey: binding.projectKey,
       };
+    case 'several':
+      // `--bind` asks for one more project bound to the repository, which a monorepo may well want.
+      if (deps.intent?.kind === 'bind') {
+        break;
+      }
+      return {
+        path: 'bound-several',
+        projectRoot,
+        remote,
+        projectKeys: binding.projectKeys,
+        linked: mapped,
+      };
     case 'other-org':
-      throw otherOrganizationError(auth, recordedOtherOrganization(onPath, auth));
+      throw otherOrganizationError(deps.auth, recordedOtherOrganization(onPath, deps.auth));
     case 'unknown':
-      deps.console.info(
-        'Could not check whether this repository is already bound; continuing without that check.',
-        'stderr',
-      );
+      noteBindingCheckSkipped(deps);
       break;
     case 'unbound':
       break;
   }
   return chooseNewProjectPath(projectRoot, remote, binding.kind === 'unbound', deps);
+}
+
+/**
+ * A monorepo set up in part still has bound projects without a folder: the terminal offers them,
+ * a script hears which. A failed lookup leaves the file's word final.
+ */
+async function completeOrMissing(
+  complete: Extract<InitPath, { path: 'complete' }>,
+  remote: string,
+  mapped: readonly { projectKey: string; projectRoot: string }[],
+  deps: DetectDeps,
+): Promise<InitPath> {
+  const binding = await lookupRemoteBinding(deps, remote);
+  if (binding.kind === 'unknown') {
+    noteBindingCheckSkipped(deps);
+  }
+  if (binding.kind !== 'several') {
+    return complete;
+  }
+  const mappedKeys = new Set(mapped.map(({ projectKey }) => projectKey));
+  const unassignedKeys = binding.projectKeys.filter((key) => !mappedKeys.has(key));
+  if (unassignedKeys.length === 0) {
+    return complete;
+  }
+  if (!deps.interactive) {
+    return { ...complete, unassignedKeys };
+  }
+  return {
+    path: 'bound-several',
+    projectRoot: complete.projectRoot,
+    remote,
+    projectKeys: binding.projectKeys,
+    linked: mapped,
+    complete: { ...complete, unassignedKeys },
+  };
+}
+
+/** A failed lookup must not read as "nothing is bound": say the check did not happen. */
+function noteBindingCheckSkipped({ console }: Pick<DetectDeps, 'console'>): void {
+  console.info(
+    'Could not check whether this repository is already bound; continuing without that check.',
+    'stderr',
+  );
 }
 
 function lookupRemoteBinding(
@@ -223,7 +287,7 @@ async function chooseNewProjectPath(
   remoteUnbound: boolean,
   deps: DetectDeps,
 ): Promise<InitPath> {
-  const { auth, console, interactive, intent, telemetry } = deps;
+  const { interactive, intent, telemetry } = deps;
   const noProject: NoProjectPath = { path: 'no-project', projectRoot, remote, remoteUnbound };
   // The import needs the repository slug, so a remote without one is never offered for binding.
   const repositorySlug = remoteRepositorySlug(remote);
@@ -236,7 +300,8 @@ async function chooseNewProjectPath(
     return noProject;
   }
   // Without a terminal, binding is the default: nobody is there to decline it.
-  const bindWithoutPrompt = intent?.kind === 'bind' || (!intent && !interactive);
+  const bindWithoutPrompt =
+    intent?.kind === 'bind' || (!intent && !interactive) || deps.newProjectChoice;
   if (intent && !bindWithoutPrompt) {
     return { ...noProject, repositorySlug };
   }
@@ -246,23 +311,59 @@ async function chooseNewProjectPath(
     return { path: 'link-existing', projectRoot, remote, projectKey: existingKey, remoteUnbound };
   }
 
+  const { organization, choice } = await decideBinding(deps, bindWithoutPrompt === true);
+  // Choosing several projects leaves the project to the folders, which each record their own.
+  if (choice === 'several') {
+    return { path: 'choose-folders', projectRoot };
+  }
   const project = telemetry?.detected('bound_new');
-  project?.begin('project_bind');
-  const organization =
-    auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
-  if (auth.connectionType === 'cloud' && !organization) {
+  if (choice === 'skipped') {
     project?.record('project_bind', 'skipped');
     return noProject;
   }
-  if (bindWithoutPrompt) {
-    project?.record('project_bind', 'success');
-    return { path: 'bound-new', projectRoot, remote, repositorySlug, organization };
-  }
-  const bind = requireAnswer(
-    await console.confirmPrompt('Bind this repository to a new SonarQube project?', true),
-  );
+  const bind = choice === 'bind';
   project?.record('project_bind', bind ? 'success' : 'declined');
   return bind
     ? { path: 'bound-new', projectRoot, remote, repositorySlug, organization }
     : noProject;
+}
+
+type BindChoice = 'bind' | 'decline' | 'several';
+
+/** Resolves the organization, then asks unless binding needs no prompt; `skipped` when it cannot bind. */
+async function decideBinding(
+  deps: DetectDeps,
+  bindWithoutPrompt: boolean,
+): Promise<{
+  organization: Awaited<ReturnType<typeof resolveBindingOrganization>>;
+  choice: BindChoice | 'skipped';
+}> {
+  const { auth, console, telemetry } = deps;
+  try {
+    const organization =
+      auth.connectionType === 'cloud' ? await resolveBindingOrganization(deps) : undefined;
+    if (auth.connectionType === 'cloud' && !organization) {
+      return { organization, choice: 'skipped' };
+    }
+    if (bindWithoutPrompt) {
+      return { organization, choice: 'bind' };
+    }
+    return { organization, choice: await askBindChoice(console, deps.offerSeveralProjects) };
+  } catch (error) {
+    // A failure before the decision is the binding's, so the bound project is recorded for it.
+    telemetry?.detected('bound_new').begin('project_bind');
+    throw error;
+  }
+}
+
+async function askBindChoice(console: Console, offerSeveral = false): Promise<BindChoice> {
+  return requireAnswer(
+    await console.selectPrompt<BindChoice>('How do you want to set up this repo?', [
+      { value: 'bind', label: 'Create a SonarQube project bound to this repo (default)' },
+      ...(offerSeveral
+        ? [{ value: 'several' as const, label: 'Set up several projects in this repo' }]
+        : []),
+      { value: 'decline', label: "Don't create a project" },
+    ]),
+  );
 }

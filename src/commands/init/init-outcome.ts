@@ -25,10 +25,11 @@ import type { InitFailureReason } from './telemetry/init-telemetry.ts';
 
 /**
  * The onboarding path `sonar init` selected, before anything ran.
- * `projectRoot` is always the directory `init` was pointed at (`--path`, default the current one).
+ * `projectRoot` is always the directory `init` was pointed at (its folder argument, default the current one).
  * `remote` is the git origin URL without embedded credentials.
  */
 export type InitPath =
+  | { path: 'choose-folders'; projectRoot: string }
   /**
    * Nothing to do: `.sonar-config.json` already links this directory to the active connection.
    * `projects` is a list because `.sonar-config.json` can map several projects, for a monorepo.
@@ -37,6 +38,8 @@ export type InitPath =
       path: 'complete';
       projectRoot: string;
       projects: readonly { projectKey: string; projectRoot: string }[];
+      /** Projects the server binds to the repository that the file gives no folder yet. */
+      unassignedKeys?: readonly string[];
     }
   /**
    * A project of the active organization already exists for this repository: the server binds the
@@ -52,6 +55,23 @@ export type InitPath =
       requested?: boolean;
       /** The server binds the git remote to no project, so the generated-key project stays unbound. */
       remoteUnbound?: boolean;
+    }
+  /**
+   * The server binds the git remote to several projects of the active organization, a monorepo.
+   * Nothing is linked until each project is given its folder.
+   */
+  | {
+      path: 'bound-several';
+      projectRoot: string;
+      remote: string;
+      projectKeys: readonly string[];
+      /**
+       * Every project `.sonar-config.json` maps, with its folder, bound or not: a ticked folder keeps
+       * the project it is mapped to.
+       */
+      linked: readonly { projectKey: string; projectRoot: string }[];
+      /** The file already linked this directory: what the run reports if the user backs out. */
+      complete?: Extract<InitPath, { path: 'complete' }>;
     }
   /** No project exists yet and the user agreed to bind the new one to the repository. */
   | {
@@ -99,7 +119,7 @@ export type MonorepoRootResult =
   | { path: string; kind: 'would-bind'; projectKey: string }
   /** The file links the root, but the remote cannot confirm the project; nothing was created. */
   | { path: string; kind: 'unavailable'; projectKey: string; problem: LinkedProjectProblem }
-  /** `--root` names another key than the one the file maps the root to; the file was left as it is. */
+  /** `<folder>=<key>` names another key than the one the file maps the root to; the file was left as it is. */
   | { path: string; kind: 'conflict'; projectKey: string; recordedKey: string }
   /** The user left the root out, or declined the confirmation for it. */
   | { path: string; kind: 'skipped' }
@@ -127,7 +147,13 @@ export type InitOutcome =
    * `.sonar-config.json` already linked this directory to the active connection. `projectKeys` are
    * those the remote did not rule out; `issues` are the links it could not confirm.
    */
-  | { kind: 'complete'; projectKeys: readonly string[]; issues: readonly LinkedProjectIssue[] }
+  | {
+      kind: 'complete';
+      projectKeys: readonly string[];
+      issues: readonly LinkedProjectIssue[];
+      /** Projects bound to the repository without a folder yet, so not everything is set up. */
+      unassignedKeys?: readonly string[];
+    }
   /** The directory `projectRoot` was mapped to a project that already existed on the server. */
   | { kind: 'linked'; projectKey: string; projectRoot: string }
   /** A project bound to the repository was created and mapped to the directory `projectRoot`. */

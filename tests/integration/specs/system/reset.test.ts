@@ -941,7 +941,7 @@ describe('system reset --force', () => {
         }),
       );
 
-      const integrateResult = await harness.run('integrate cursor --non-interactive');
+      const integrateResult = await harness.run('integrate grok-build --non-interactive');
 
       expect(integrateResult.exitCode).toBe(0);
       expect(

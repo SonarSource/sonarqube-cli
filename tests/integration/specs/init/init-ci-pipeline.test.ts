@@ -278,7 +278,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         harness.cwd.writeFile('service/.keep', '');
         await startServer();
 
-        const result = await harness.run(`${LINK} --path service`);
+        const result = await harness.run(`${LINK} service`);
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain(

@@ -86,6 +86,15 @@ describe('sonar init telemetry', () => {
     return readProjectInitEvents(harness.sonarUserHome.path).map((event) => event.event_payload);
   }
 
+  it('reports invalid folder arguments as a failed run', async () => {
+    initGitRepo(harness.cwd.path);
+
+    const result = await harness.run('init absent --non-interactive');
+
+    expect(result.exitCode).toBe(2);
+    expect(runEvent().failure_reason).toBeTruthy();
+  });
+
   it(
     'reports an already set up directory, sharing the invocation id of the command event',
     async () => {
@@ -184,7 +193,8 @@ describe('sonar init telemetry', () => {
       withRemote(remote);
 
       const session = harness.runInteractive('init');
-      await session.accept('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
+      session.keyEnter();
       await session.decline(INTEGRATE_PROMPT);
       const result = await session.waitFinish();
 
@@ -214,7 +224,10 @@ describe('sonar init telemetry', () => {
       withRemote(GITHUB_REMOTE);
 
       const session = harness.runInteractive('init');
-      await session.decline('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
+      session.keyDown();
+      session.keyDown();
+      session.keyEnter();
       await session.decline(INTEGRATE_PROMPT);
       const result = await session.waitFinish();
 
@@ -363,7 +376,7 @@ describe('sonar init telemetry', () => {
       harness.cwd.writeFile('api/.keep', '');
       harness.cwd.writeFile('web/.keep', '');
 
-      await harness.run('init --monorepo --non-interactive --root api=api-key --root web=web-key');
+      await harness.run('init --non-interactive api=api-key web=web-key');
 
       const run = runEvent();
       expect(run).toMatchObject({ is_monorepo: true, project_count: 2, failure_reason: null });
@@ -378,7 +391,7 @@ describe('sonar init telemetry', () => {
         expect.objectContaining({
           project_index: 1,
           init_path: 'no_project',
-          steps: ['project_bind:skipped', 'link:failed'],
+          steps: ['link:failed'],
           stopped_at: 'link',
           failure_reason: 'no_project_available',
         }),
@@ -543,7 +556,8 @@ describe('sonar init telemetry', () => {
       );
       withRemote(GITHUB_REMOTE);
       const session = harness.runInteractive('init');
-      await session.accept('Bind this repository');
+      await session.waitText('How do you want to set up this repo');
+      session.keyEnter();
       await session.decline('Authorize it in the browser');
       await session.decline(INTEGRATE_PROMPT);
       const result = await session.waitFinish();
@@ -565,23 +579,24 @@ describe('sonar init telemetry', () => {
       await signInToCloud();
       withRemote(GITHUB_REMOTE);
       harness.cwd.writeFile('web/.keep', '');
+      harness.cwd.writeFile('api/.keep', '');
       if (choice === 'declining binding') {
         interactive();
-        const session = harness.runInteractive('init --monorepo --root web=web-key');
-        await session.decline('Bind the 1 new project');
+        const session = harness.runInteractive('init web api');
+        await session.decline('Bind the 2 new projects');
         await session.decline(INTEGRATE_PROMPT);
         await session.waitFinish();
       } else {
-        await harness.run('init --monorepo --non-interactive --link --root web=web-key');
+        await harness.run('init --non-interactive web=web-key api=api-key --link');
       }
       expect(runEvent()).toMatchObject({ stopped_at: null, failure_reason: null });
-      expect(projectEvents()).toEqual([
-        expect.objectContaining({
+      expect(projectEvents()).toHaveLength(2);
+      for (const event of projectEvents())
+        expect(event).toMatchObject({
           init_path: 'no_project',
           stopped_at: 'link',
           failure_reason: choice === 'declining binding' ? 'cancelled' : 'no_project_available',
-        }),
-      ]);
+        });
     },
     TIMEOUT,
   );

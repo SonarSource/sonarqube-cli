@@ -75,12 +75,12 @@ export function noProjectForRoot(
     path,
     kind: 'failed',
     failure,
-    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with --root ${path}=<project key>${bind}.`,
+    reason: `No project was linked or created: creating one without repository binding is not supported. Name an existing project with sonar init ${path}=<project key>${bind}.`,
   };
 }
 
 function allFailed(
-  roots: readonly BindableRoot[],
+  roots: readonly Pick<BindableRoot, 'path'>[],
   reason: string,
   failure?: InitFailureReason,
 ): MonorepoRootResult[] {
@@ -88,7 +88,7 @@ function allFailed(
 }
 
 function recordBindDecision(
-  roots: readonly BindableRoot[],
+  roots: readonly Pick<BindableRoot, 'path'>[],
   { telemetry }: DetectDeps,
   outcome: InitStepOutcome,
   failure?: InitFailureReason,
@@ -98,6 +98,23 @@ function recordBindDecision(
     project?.record('project_bind', outcome);
     if (failure) project?.stopAt('project_bind', failure);
   }
+}
+
+const BIND_UNAVAILABLE_REASON =
+  '--bind is unavailable: it needs a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote. Nothing was created.';
+
+/** `--bind` that cannot bind stops every root it would change, so no root is left partly applied. */
+export function failBindUnavailable(
+  roots: readonly Pick<BindableRoot, 'path'>[],
+  deps: DetectDeps,
+): MonorepoRootResult[] {
+  recordBindDecision(roots, deps, 'failed');
+  return allFailed(roots, BIND_UNAVAILABLE_REASON);
+}
+
+/** Whether new roots can be created and bound here, so a prompt offers creation only where it works. */
+export function canBindNewRoots(remote: string | undefined): boolean {
+  return bindableSlug(remote) !== null;
 }
 
 /**
@@ -118,12 +135,7 @@ export async function bindNewRoots(
   const slug = bindableSlug(remote);
   if (slug === null) {
     recordBindDecision(roots, deps, required ? 'failed' : 'skipped');
-    return required
-      ? allFailed(
-          roots,
-          '--bind is unavailable: it needs a GitHub, Azure DevOps, GitLab.com, or Bitbucket Cloud git remote. Nothing was created.',
-        )
-      : undefined;
+    return required ? allFailed(roots, BIND_UNAVAILABLE_REASON) : undefined;
   }
   let org: ResolvedOrg | undefined;
   if (deps.auth.connectionType === 'cloud') {

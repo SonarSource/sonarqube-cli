@@ -85,7 +85,7 @@ export const EXAMPLES: Record<string, Example[]> = {
     {
       command: 'sonar integrate',
       description:
-        'Interactively choose a tool (Claude Code, Codex, Copilot, Cursor, …) to integrate with',
+        'Interactively choose a tool (Claude Code, Codex, Copilot, Grok Build, …) to integrate with',
     },
     {
       command: 'sonar integrate claude',

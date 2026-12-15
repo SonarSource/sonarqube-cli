@@ -119,7 +119,7 @@ describe('renderInitOutcome', () => {
       '    docs: Key is taken\n      Choose another key.',
     ]);
     expect(printed).toHaveLength(9);
-    expect(printed[8]).toContain("run 'sonar init --monorepo' again");
+    expect(printed[8]).toContain("run 'sonar init' again");
   });
 
   it('words a dry-run monorepo as a preview, without a resume hint', () => {
@@ -185,7 +185,7 @@ describe('renderInitOutcome', () => {
       '  Failed (1):',
       '    e: boom',
     ]);
-    expect(printed.at(-1)).toContain("run 'sonar init --monorepo' again");
+    expect(printed.at(-1)).toContain("run 'sonar init' again");
   });
 
   it('links a configured root on the server the file records, not the active one', () => {
@@ -296,13 +296,13 @@ describe('renderInitOutcome', () => {
     expect(printed.join('\n')).not.toContain('To resume');
   });
 
-  it('points to --root, and not to sonar link, when no root is mapped', () => {
+  it('points to folder arguments, and not to sonar link, when no root is mapped', () => {
     const console = new FakeConsole();
 
     renderInitOutcome({ kind: 'no-monorepo-roots' }, undefined, console);
 
     const printed = console.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
-    expect(printed.join('\n')).toContain('sonar init --monorepo --root <path>');
+    expect(printed.join('\n')).toContain('sonar init <folder>');
     expect(printed.join('\n')).not.toContain('sonar link');
   });
 

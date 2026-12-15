@@ -96,6 +96,8 @@ export class TreeViewModel<T> {
   private cursorRow: TreeRow<T> | undefined;
   /** Ticked values with their labels, in the order they were ticked. */
   private readonly selection = new Map<T, string>();
+  /** Values `preselect` has already been asked about, so an unticked one stays unticked. */
+  private readonly offered = new Set<T>();
   private query = '';
   private results: SearchOption<T>[] = [];
   private total = 0;
@@ -285,6 +287,9 @@ export class TreeViewModel<T> {
         (results) => {
           if (id !== this.generation) return;
           this.results = results.options;
+          results.options.forEach((option) => {
+            this.offer(option.value, option.label);
+          });
           this.total = results.total;
           this.resultCursor = 0;
           this.searchLoading = false;
@@ -341,12 +346,22 @@ export class TreeViewModel<T> {
     return row.expanded ? 'expanded' : 'collapsed';
   }
 
+  private offer(value: T, label: string): void {
+    const { preselect } = this.source;
+    if (!this.options.multiple || !preselect || this.offered.has(value)) return;
+    this.offered.add(value);
+    if (preselect(value)) {
+      this.selection.set(value, label);
+    }
+  }
+
   private toRows(
     nodes: readonly TreeNode<T>[],
     depth: number,
     parent: TreeRow<T> | undefined,
   ): TreeRow<T>[] {
     return nodes.map((node) => {
+      this.offer(node.value, node.label);
       const row: TreeRow<T> = {
         node,
         depth,

@@ -164,7 +164,6 @@ import { importHandler, type ImportOptions } from './import';
 import { collectProjectKeyOption } from './import/monorepo-projects.ts';
 import { collectRepoOption } from './import/repo-option.ts';
 import { init, type InitOptions } from './init';
-import { collectRoot } from './init/options.ts';
 import { supportedIntegrations } from './integrate';
 import type { IntegrateAgentOptions } from './integrate/_common/types.ts';
 import { integrateAntigravity } from './integrate/antigravity';
@@ -691,19 +690,27 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       integrateAntigravity(options, ctx),
     );
 
-  integrateCommand
-    .command('cursor')
-    .description(
-      "Setup SonarQube integration for Cursor. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Cursor's cloud/background agents only pick up project-level hooks, not global ones.",
-    )
-    .option('--non-interactive', 'Non-interactive mode (no prompts)')
-    .addOption(
-      new SonarOption(
-        '-g, --global',
-        'Backwards compatibility; integrations are installed globally by default',
-      ).stage(Stage.Deprecated({ sinceVersion: '1.9.0', replacement: 'sonar integrate cursor' })),
-    )
-    .authenticatedAction((ctx, options: IntegrateAgentOptions) => integrateCursor(options, ctx));
+  const registerGrokBuildIntegrate = (name: string, opts?: { hidden?: boolean }) =>
+    integrateCommand
+      .command(name, opts)
+      .description(
+        "Setup SonarQube integration for Grok Build. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",
+      )
+      .option('--non-interactive', 'Non-interactive mode (no prompts)')
+      .addOption(
+        new SonarOption(
+          '-g, --global',
+          'Backwards compatibility; integrations are installed globally by default',
+        ).stage(
+          Stage.Deprecated({ sinceVersion: '1.9.0', replacement: 'sonar integrate grok-build' }),
+        ),
+      )
+      .authenticatedAction((ctx, options: IntegrateAgentOptions) => integrateCursor(options, ctx));
+
+  registerGrokBuildIntegrate('grok-build');
+  registerGrokBuildIntegrate('cursor', { hidden: true }).stage(
+    Stage.Deprecated({ sinceVersion: '1.15.0', replacement: 'sonar integrate grok-build' }),
+  );
 
   integrateCommand
     .command('opencode')
@@ -976,6 +983,11 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .authenticatedAction((ctx, options: RemediateOptions) => remediate(options, ctx));
 
   COMMAND_TREE.command('init')
+    .usage('[folder...] [options]')
+    .argument(
+      '[folder...]',
+      'Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)',
+    )
     .description(
       'Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository',
     )
@@ -985,39 +997,30 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       summary: 'Set up SonarQube for this project',
       label: 'init',
     })
-    .option('--path <directory>', 'Directory to onboard (default: current directory)')
-    .option(
-      '--non-interactive',
-      'Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible',
+    .addOption(
+      new SonarOption(
+        '--link [key]',
+        'Use an existing project: the one found for this repo, or <key>',
+      ).helpGroup('Project (choose one; without it, init asks):'),
     )
-    .option(
-      '--monorepo',
-      'Onboard several project roots: choose the folders in a tree, or name them with --root. Roots already in .sonar-config.json are reported as configured',
+    .addOption(
+      new SonarOption(
+        '--bind',
+        'Bind this repo: link its project if it exists, otherwise create one (default with --non-interactive)',
+      ).helpGroup('Project (choose one; without it, init asks):'),
     )
-    .option(
-      '--root <path[=key]>',
-      'With --monorepo: a project root relative to the repository root, optionally with its project key (generated when omitted), e.g. services/api=my_api. Repeatable; skips the folder tree',
-      collectRoot,
+    .addOption(
+      new SonarOption('--dry-run', 'Preview the changes without making them. Sign in first'),
     )
-    .option(
-      '--link [key]',
-      'Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each root with --root <path>=<key>)',
-    )
-    .option(
-      '--bind',
-      'Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo, a root whose project already exists is offered for linking, and fails when declined or without a terminal',
-    )
-    .option(
-      '--dop-setting <key>',
-      'SonarQube Server only: key of the DevOps platform setting to bind through',
-    )
-    .option(
-      '--dry-run',
-      'Preview what init would do without changing anything. Requires being signed in already',
-      false,
-    )
+    .option('--non-interactive', 'Never prompt. Stops with a hint when it needs an answer')
+    .option('--dop-setting <key>', 'SonarQube Server: the DevOps platform setting to bind through')
+    .addOption(new SonarOption('--path [directory]').hideHelp())
+    .addOption(new SonarOption('--root [folder]').hideHelp())
+    .addOption(new SonarOption('--monorepo').hideHelp())
     .showUpdateNotification((opts) => !opts.nonInteractive)
-    .anonymousAction((ctx, options: InitOptions) => init(options, ctx));
+    .anonymousAction((ctx, folders: string[], options: InitOptions) =>
+      init({ ...options, folders }, ctx),
+    );
 
   // Overwrites the single .sonar-config.json project binding, or with --monorepo
   // appends to (or updates) the `projects` array (barebones; UX will change)
@@ -1299,17 +1302,21 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
 
   hookCommand
     .command('cursor-prompt-submit')
-    .description('Cursor beforeSubmitPrompt handler: scan prompts for secrets before sending')
+    .description('Grok Build beforeSubmitPrompt handler: scan prompts for secrets before sending')
     .anonymousAction(handleHookInvocation(cursorPromptSubmit));
 
   hookCommand
     .command('cursor-pre-file-read')
-    .description('Cursor beforeReadFile handler: scan files for secrets before agent reads them')
+    .description(
+      'Grok Build beforeReadFile handler: scan files for secrets before agent reads them',
+    )
     .anonymousAction(handleHookInvocation(cursorPreFileRead));
 
   hookCommand
     .command('cursor-pre-tool-use')
-    .description('Cursor preToolUse handler: scan Read tool targets for secrets before execution')
+    .description(
+      'Grok Build preToolUse handler: scan Read tool targets for secrets before execution',
+    )
     .anonymousAction(handleHookInvocation(cursorPreToolUse));
 
   hookCommand

@@ -5,12 +5,17 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 REQUEST_TIMEOUT_SECONDS = 30
+MAX_ATTEMPTS = 3
+FIRST_RETRY_PAUSE_SECONDS = 2
+FIRST_SERVER_ERROR_STATUS = 500
+NOT_FOUND_STATUS = 404
 MAX_ERROR_MESSAGE_LENGTH = 200
 TOKEN_LIFETIME = timedelta(minutes=30)
 BROWSE_ROLE = "user"
@@ -38,13 +43,24 @@ def call(method: str, api_url: str, admin_token: str, path: str, payload: dict |
         method=method,
         headers={"Authorization": f"Bearer {admin_token}", "Content-Type": "application/json"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-            body = response.read()
-    except urllib.error.HTTPError as error:
-        sys.exit(f"sonar-run-token: {method} {path.split('?')[0]} failed with HTTP {error.code}: {api_error_message(error)}")
-    except OSError as error:
-        sys.exit(f"sonar-run-token: {method} {path.split('?')[0]} failed: {type(error).__name__}")
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                body = response.read()
+            break
+        except urllib.error.HTTPError as error:
+            if method == "DELETE" and attempt > 1 and error.code == NOT_FOUND_STATUS:
+                return {}
+            failure = f"failed with HTTP {error.code}: {api_error_message(error)}"
+            retryable = error.code >= FIRST_SERVER_ERROR_STATUS
+        except OSError as error:
+            failure = f"failed: {type(error).__name__}"
+            retryable = True
+        message = f"sonar-run-token: {method} {path.split('?')[0]} {failure}"
+        if not retryable or attempt == MAX_ATTEMPTS:
+            sys.exit(message)
+        print(f"{message}, attempt {attempt} of {MAX_ATTEMPTS}, retrying", file=sys.stderr)
+        time.sleep(FIRST_RETRY_PAUSE_SECONDS * 2 ** (attempt - 1))
     try:
         return json.loads(body) if body else {}
     except ValueError:

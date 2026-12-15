@@ -26,6 +26,7 @@ import type { HttpClientError } from './errors.ts';
 import { stripGitRemoteUrlUserinfo } from './git-remote-url.ts';
 import type { SonarHttpClient } from './http-client.ts';
 import { hasNextPage, type Paging } from './paging.ts';
+import { MAX_PAGE_SIZE, PROJECT_IDS_PER_REQUEST } from './projects.ts';
 
 const DOP_PLATFORMS = ['github', 'gitlab', 'azure', 'bitbucket', 'bitbucketcloud'] as const;
 
@@ -42,6 +43,8 @@ export interface DopSetting {
 export type GitRemoteBinding =
   | { kind: 'unbound' }
   | { kind: 'in-org'; projectKey: string }
+  /** A monorepo: the remote is bound to several projects of the organization, one per folder. */
+  | { kind: 'several'; projectKeys: string[] }
   | { kind: 'other-org' }
   | { kind: 'unknown' };
 
@@ -58,7 +61,7 @@ export class ProjectBindingsClient {
 
   /**
    * Resolve a project key from a git repository remote URL using server-side bindings.
-   * Null means a successful empty binding lookup; undefined means skipped, failed, or ambiguous.
+   * Null means a successful empty binding lookup; undefined means skipped, failed, or several projects.
    * SonarQube Server: GET /api/v2/dop-translation/project-bindings
    * SonarQube Cloud: GET /dop-translation/project-bindings, then search_projects by project id.
    */
@@ -72,6 +75,11 @@ export class ProjectBindingsClient {
           return null;
         case 'in-org':
           return binding.projectKey;
+        case 'several':
+          logger.debug(
+            `Multiple project bindings (${binding.projectKeys.length}) for the git remote; skipping ambiguous git remote auto-discovery`,
+          );
+          return undefined;
         case 'other-org':
         case 'unknown':
           return undefined;
@@ -89,92 +97,119 @@ export class ProjectBindingsClient {
   ): ResultAsync<GitRemoteBinding, HttpClientError> {
     const sanitizedRemoteUrl = stripGitRemoteUrlUserinfo(remoteUrl);
     if (!this.client.isCloud) {
-      return this.getSqsProjectBindingByRemoteUrl(sanitizedRemoteUrl).map(
-        (binding): GitRemoteBinding => {
-          if (binding === null) {
-            return UNBOUND;
-          }
-          return binding ? { kind: 'in-org', projectKey: binding.projectKey } : UNKNOWN;
-        },
+      return this.getSqsProjectKeysByRemoteUrl(sanitizedRemoteUrl).map((keys): GitRemoteBinding =>
+        keys === null ? UNBOUND : classifyBoundKeys(keys, UNKNOWN),
       );
     }
     if (!orgKey) {
       return okAsync(UNKNOWN);
     }
-    return this.getSqcProjectIdByRemoteUrl(sanitizedRemoteUrl).andThen((projectId) => {
-      if (!projectId) {
-        return okAsync<GitRemoteBinding, HttpClientError>(projectId === null ? UNBOUND : UNKNOWN);
+    return this.getSqcProjectIdsByRemoteUrl(sanitizedRemoteUrl).andThen((projectIds) => {
+      if (!projectIds) {
+        return okAsync<GitRemoteBinding, HttpClientError>(projectIds === null ? UNBOUND : UNKNOWN);
       }
-      return this.searchSonarCloudProjectKeysById(projectId, orgKey).map(
-        (keys): GitRemoteBinding => {
-          if (keys === undefined) {
-            return UNKNOWN;
-          }
-          if (keys.length === 0) {
-            return OTHER_ORG;
-          }
-          return keys[0] ? { kind: 'in-org', projectKey: keys[0] } : UNKNOWN;
-        },
+      return this.searchSonarCloudProjectKeysByIds(projectIds, orgKey).map((keys) =>
+        classifyBoundKeys(keys && uniqueValues(keys), OTHER_ORG),
       );
     });
   }
 
-  private getSqsProjectBindingByRemoteUrl(
+  /**
+   * Bound project keys over every page; null when the remote is bound to none, undefined when any
+   * page was unusable. A monorepo can bind more projects than one page holds.
+   */
+  private getSqsProjectKeysByRemoteUrl(
     remoteUrl: string,
-  ): ResultAsync<{ projectKey: string } | null | undefined, HttpClientError> {
-    const endpoint = `/api/v2/dop-translation/project-bindings?repositoryUrl=${encodeURIComponent(remoteUrl)}`;
-    return this.client
-      .getSafe<{
-        projectBindings: Array<{ projectId: string; projectKey: string }>;
-      }>(endpoint)
-      .map((result) => {
-        if (!result.response.ok) {
-          return undefined;
-        }
-        if (
-          Array.isArray(result.value?.projectBindings) &&
-          result.value.projectBindings.length === 0
-        ) {
-          return null;
-        }
-        const binding = requireSingleBinding(
-          result.value?.projectBindings,
-          'git remote on SonarQube Server',
-        );
-        return binding?.projectKey ? { projectKey: binding.projectKey } : undefined;
-      });
+  ): ResultAsync<string[] | null | undefined, HttpClientError> {
+    const fetchPage = (
+      pageIndex: number,
+      found: Array<string | undefined>,
+    ): ResultAsync<Array<string | undefined> | undefined, HttpClientError> =>
+      this.client
+        .getSafe<{
+          projectBindings: Array<{ projectId: string; projectKey: string }>;
+          page?: Paging;
+        }>('/api/v2/dop-translation/project-bindings', {
+          repositoryUrl: remoteUrl,
+          pageIndex,
+          pageSize: MAX_PAGE_SIZE,
+        })
+        .andThen((result) => {
+          const bindings = result.response.ok ? result.value?.projectBindings : undefined;
+          if (!Array.isArray(bindings)) {
+            return okAsync(undefined);
+          }
+          const pageKeys = bindings.map((b) => b.projectKey);
+          const seen = new Set(found);
+          // A server that ignores pageIndex repeats one page: a list that stopped growing is not complete.
+          if (pageIndex > 1 && pageKeys.length > 0 && pageKeys.every((key) => seen.has(key))) {
+            return okAsync(undefined);
+          }
+          const keys = [...found, ...pageKeys];
+          const page = result.value?.page;
+          // An answer without paging is a single page.
+          const last =
+            !page ||
+            bindings.length === 0 ||
+            !hasNextPage({ ...page, pageIndex, pageSize: page.pageSize || MAX_PAGE_SIZE });
+          return last ? okAsync(keys) : fetchPage(pageIndex + 1, keys);
+        });
+    return fetchPage(1, []).map((keys) => {
+      if (keys === undefined) {
+        return undefined;
+      }
+      return keys.length === 0 ? null : uniqueValues(keys);
+    });
   }
 
-  private getSqcProjectIdByRemoteUrl(
+  /** Bound project ids; null when the remote is bound to none, undefined when the answer was unusable. */
+  private getSqcProjectIdsByRemoteUrl(
     remoteUrl: string,
-  ): ResultAsync<string | null | undefined, HttpClientError> {
+  ): ResultAsync<string[] | null | undefined, HttpClientError> {
     const endpoint = `/dop-translation/project-bindings?url=${encodeURIComponent(remoteUrl)}`;
     return this.client
       .getSafe<{ bindings: Array<{ projectId: string }> }>(endpoint)
       .map((result) => {
-        if (!result.response.ok) {
+        const bindings = result.response.ok ? result.value?.bindings : undefined;
+        if (!Array.isArray(bindings)) {
           return undefined;
         }
-        if (Array.isArray(result.value?.bindings) && result.value.bindings.length === 0) {
-          return null;
-        }
-        const binding = requireSingleBinding(
-          result.value?.bindings,
-          'git remote on SonarQube Cloud',
-        );
-        return binding?.projectId;
+        return bindings.length === 0 ? null : uniqueValues(bindings.map((b) => b.projectId));
       });
   }
 
-  /** Keys of the organization's projects with this id; undefined when the response was unusable. */
-  private searchSonarCloudProjectKeysById(
-    projectId: string,
+  /**
+   * Keys of the organization's projects with these ids; undefined when any response was unusable.
+   * The ids go in batches, which keeps each URL short and each answer on one page.
+   */
+  private searchSonarCloudProjectKeysByIds(
+    projectIds: string[],
+    orgKey: string,
+  ): ResultAsync<string[] | undefined, HttpClientError> {
+    let keys: ResultAsync<string[] | undefined, HttpClientError> = okAsync([]);
+    for (let start = 0; start < projectIds.length; start += PROJECT_IDS_PER_REQUEST) {
+      const batch = projectIds.slice(start, start + PROJECT_IDS_PER_REQUEST);
+      // Chained rather than parallel: a few small requests at most, and one failure ends them.
+      keys = keys.andThen((found) =>
+        found === undefined
+          ? okAsync(undefined)
+          : this.searchSonarCloudProjectKeyBatch(batch, orgKey).map(
+              (batchKeys) => batchKeys && [...found, ...batchKeys],
+            ),
+      );
+    }
+    return keys;
+  }
+
+  private searchSonarCloudProjectKeyBatch(
+    projectIds: string[],
     orgKey: string,
   ): ResultAsync<string[] | undefined, HttpClientError> {
     return this.client
       .getSafe<{ components: Array<{ key: string }> }>('/api/components/search_projects', {
-        projectIds: projectId,
+        projectIds: projectIds.join(','),
         organization: orgKey,
+        ps: PROJECT_IDS_PER_REQUEST,
       })
       .map((result) => {
         if (!result.response.ok) {
@@ -266,16 +301,27 @@ function isLastPage(
   );
 }
 
-/** Returns the sole binding, or null when there are none or more than one (ambiguous). */
-function requireSingleBinding<T>(bindings: T[] | undefined, context: string): T | null {
-  if (!bindings?.length) {
-    return null;
+/** `none` is what an empty list means: a Cloud binding whose projects all live in another organization. */
+function classifyBoundKeys(keys: string[] | undefined, none: GitRemoteBinding): GitRemoteBinding {
+  if (keys === undefined) {
+    return UNKNOWN;
   }
-  if (bindings.length > 1) {
-    logger.debug(
-      `Multiple project bindings (${bindings.length}) for ${context}; skipping ambiguous git remote auto-discovery`,
-    );
-    return null;
+  if (keys.length === 0) {
+    return none;
   }
-  return bindings[0];
+  return keys.length === 1
+    ? { kind: 'in-org', projectKey: keys[0] }
+    : { kind: 'several', projectKeys: keys };
+}
+
+/**
+ * The values without duplicates, in the server's order. Missing values are dropped; undefined when
+ * none of them is usable, as a malformed answer, so it never reads as an empty binding.
+ */
+function uniqueValues(values: Array<string | undefined>): string[] | undefined {
+  const present = values.filter((value): value is string => Boolean(value));
+  if (present.length !== values.length) {
+    logger.debug(`Ignored ${values.length - present.length} binding entries without a value`);
+  }
+  return values.length > 0 && present.length === 0 ? undefined : [...new Set(present)];
 }

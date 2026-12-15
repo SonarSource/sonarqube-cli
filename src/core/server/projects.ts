@@ -37,7 +37,7 @@ import type {
 export const MAX_PAGE_SIZE = 500;
 
 /** Ids sent per `search_projects` call, which keeps the URL short and the answer on one page. */
-const PROJECT_IDS_PER_REQUEST = 50;
+export const PROJECT_IDS_PER_REQUEST = 50;
 
 export interface PublicProjectsResponse {
   projects?: ({ id?: unknown; key?: unknown } | null)[];

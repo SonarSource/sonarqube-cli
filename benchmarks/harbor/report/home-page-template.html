@@ -256,6 +256,7 @@ const taskHref = id => 'task.html?task=' + encodeURIComponent(id);
 const date = (iso, withTime) => { const d = new Date(iso); if (isNaN(d)) return ''; const o = { day: 'numeric', month: 'short', year: 'numeric' }; if (withTime) Object.assign(o, { hour: '2-digit', minute: '2-digit' }); return d.toLocaleString('en-GB', o); };
 const ago = iso => { const s = (Date.now() - new Date(iso)) / 1000; if (!(s >= 0)) return ''; if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; const d = Math.round(s / 86400); return d === 1 ? 'yesterday' : d + ' days ago'; };
 const totals = run => run.tasks.reduce((a, t) => [a[0] + t.passed, a[1] + t.total], [0, 0]);
+const errorsOf = run => run.tasks.reduce((n, t) => n + t.errors, 0);
 const rate = t => t.total ? t.passed / t.total : null;
 const pctOf = (p, t) => t ? Math.round(p / t * 100) + '%' : '0%';
 const pctPair = (a, b) => {
@@ -265,6 +266,7 @@ const pctPair = (a, b) => {
   return [f(ra), f(rb)];
 };
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+const errorNote = n => n ? ', ' + plural(n, 'error') : '';
 
 const MEASURES = [
   { key: 'success', label: 'Success', get: rate, fmt: x => Math.round(x * 100) + '%', hint: 'Share of trials that passed' },
@@ -281,11 +283,11 @@ const refLabel = (ref, commit) => /^[0-9a-f]{40}$/.test(ref) ? 'commit ' + ref.s
 function compare(run) {
   if (!ref || !run) return null;
   const refTasks = new Map(ref.tasks.map(t => [t.id, t]));
-  const shared = run.tasks.filter(t => refTasks.has(t.id)).map(t => ({ id: t.id, run: t, ref: refTasks.get(t.id) }));
+  const shared = run.tasks.filter(t => t.total && refTasks.has(t.id) && refTasks.get(t.id).total).map(t => ({ id: t.id, run: t, ref: refTasks.get(t.id) }));
   const worse = shared.filter(s => rate(s.run) < rate(s.ref) - 1e-9);
   const better = shared.filter(s => rate(s.run) > rate(s.ref) + 1e-9);
   const sum = side => shared.reduce((a, s) => [a[0] + s[side].passed, a[1] + s[side].total], [0, 0]);
-  return { shared, worse, better, run: sum('run'), ref: sum('ref'), onlyRun: run.tasks.filter(t => !refTasks.has(t.id)).map(t => t.id) };
+  return { shared, worse, better, run: sum('run'), ref: sum('ref'), onlyRun: run.tasks.filter(t => !refTasks.has(t.id)).map(t => t.id), errorsOnly: run.tasks.filter(t => refTasks.has(t.id) && !(t.total && refTasks.get(t.id).total)).map(t => t.id) };
 }
 
 let selected = runs.length ? runs[0].runId : null;
@@ -307,16 +309,16 @@ function hero() {
   if (!run) {
     const [p, t] = totals(ref);
     box.append(el('p', { class: 'kicker', text: 'Reference, CLI ' + ref.version + ', ' + date(ref.date) }),
-      el('h1', { id: 'h-answer', tabindex: '-1' }, 'Reference run: ', el('span', { class: 'n-ref', text: pctOf(p, t) }), ' of trials passed (' + p + ' of ' + t + ').'),
+      el('h1', { id: 'h-answer', tabindex: '-1' }, 'Reference run: ', el('span', { class: 'n-ref', text: pctOf(p, t) }), ' of trials passed (' + p + ' of ' + t + errorNote(errorsOf(ref)) + ').'),
       el('p', { class: 'hint', text: 'No run since the reference. Start the “Harbor Benchmark” workflow to compare a new CLI build with it.' }));
     return box;
   }
   const [rp, rt] = totals(run);
   const c = compare(run);
   box.append(el('h1', { id: 'h-answer', tabindex: '-1' }, runLabel(run) + ', ' + date(run.date) + ': ',
-    el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + ').'));
+    el('span', { class: 'n-run', text: pctOf(rp, rt) }), ' of trials passed (' + rp + ' of ' + rt + errorNote(errorsOf(run)) + ').'));
   if (!c || !c.shared.length) {
-    box.append(el('p', { class: 'hint', text: ref ? 'This run shares no task with the reference, so it is not compared.' : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
+    box.append(el('p', { class: 'hint', text: ref ? (c && c.errorsOnly.length ? 'Every trial of the tasks shared with the reference ended in an error, so this run is not compared.' : 'This run shares no task with the reference, so it is not compared.') : 'There is no reference yet, so this run is not compared. Run the workflow with “reference” ticked to set one.' }));
   } else {
     const P = pctPair(c.run, c.ref);
     box.append(el('p', { class: 'hint' }, 'On the ' + plural(c.shared.length, 'task') + ' shared with the reference (CLI ' + ref.version + '): ',
@@ -327,7 +329,7 @@ function hero() {
     if (c.better.length) v.append(el('span', { class: 'verdict-tag good', text: plural(c.better.length, 'task') + ' did better' }));
     box.append(v);
   }
-  if (rp === rt) box.append(el('p', { class: 'hint' }, 'Every trial passed. ', el('a', { href: runHref(run.runId), text: 'Open the run' }), ' for time, tokens and steps.'));
+  if (rp === rt && !errorsOf(run)) box.append(el('p', { class: 'hint' }, 'Every trial passed. ', el('a', { href: runHref(run.runId), text: 'Open the run' }), ' for time, tokens and steps.'));
   return box;
 }
 
@@ -381,6 +383,7 @@ function comparison() {
       bars(m, s), delta(m, s)));
   sec.append(list);
   if (c.onlyRun.length) sec.append(el('p', { class: 'only', text: 'Not compared, because the reference did not run it: ' + c.onlyRun.join(', ') + '.' }));
+  if (c.errorsOnly.length) sec.append(el('p', { class: 'only', text: 'Not compared, because every trial ended in an error, here or in the reference: ' + c.errorsOnly.join(', ') + '.' }));
   return sec;
 }
 
@@ -390,12 +393,12 @@ function runCard(run, isRef) {
   card.append(el('div', { class: 'run-top' },
     el('div', {}, el('h3', { class: 'run-v' }, el('a', { href: runHref(run.runId), text: runLabel(run), title: run.cliRef ? 'Built from ' + run.cliRef : null })),
       el('span', { class: 'run-date', text: date(run.date, true) + (isRef ? '' : ', ' + ago(run.date)) + ' · run ' + run.runId })),
-    el('span', { class: 'run-score' }, String(p), el('small', { text: 'of ' + t + ' passed' }))));
+    el('span', { class: 'run-score' }, String(p), el('small', { text: 'of ' + t + ' passed' + errorNote(errorsOf(run)) }))));
   if (run.cliRef) card.append(el('p', { class: 'run-from', text: 'from ' + refLabel(run.cliRef, run.cliCommit) }));
   card.append(el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: 'width:' + (t ? p / t * 100 : 0) + '%' })));
   if (!isRef && ref) {
     const c = compare(run), line = el('p', { class: 'run-vs' });
-    if (!c.shared.length) line.append('No task in common with the reference.');
+    if (!c.shared.length) line.append(c.errorsOnly.length ? 'Every trial of the tasks in common with the reference ended in an error.' : 'No task in common with the reference.');
     else if (c.worse.length) line.append(el('span', { class: 'worse', text: plural(c.worse.length, 'task') + ' worse' }), ' than the reference: ' + c.worse.map(s => s.id).join(', '));
     else line.append(el('span', { class: 'better', text: 'No task worse' }), ' than the reference' + (c.shared.length < ref.tasks.length ? ', on ' + plural(c.shared.length, 'shared task') : ''));
     card.append(line);
@@ -403,8 +406,9 @@ function runCard(run, isRef) {
   const chips = el('div', { class: 'tasks', 'aria-label': 'Tasks in this run' });
   for (const task of run.tasks) {
     const miss = task.total - task.passed;
-    chips.append(el('a', { class: 'task', href: taskHref(task.id), title: question(task.id) + ': ' + task.passed + ' of ' + task.total + ' passed' },
-      task.id, miss ? el('span', { class: 'bad', 'aria-label': miss + ' did not pass', text: '✕' + miss }) : null));
+    chips.append(el('a', { class: 'task', href: taskHref(task.id), title: question(task.id) + ': ' + task.passed + ' of ' + task.total + ' passed' + errorNote(task.errors) },
+      task.id, miss ? el('span', { class: 'bad', 'aria-label': miss + ' did not pass', text: '✕' + miss }) : null,
+      task.errors ? el('span', { class: 'bad', 'aria-label': plural(task.errors, 'trial') + ' with an error', text: '!' + task.errors }) : null));
   }
   card.append(chips);
   if (!isRef && ref) {

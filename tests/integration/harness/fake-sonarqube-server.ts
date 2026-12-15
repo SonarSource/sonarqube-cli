@@ -610,7 +610,7 @@ export class FakeSonarQubeServerBuilder {
     string,
     { devOpsPlatform: string; afterLookups: number; lookups: number }
   > = new Map();
-  private readonly projectKeysByGitRemote: Map<string, string> = new Map();
+  private readonly projectKeysByGitRemote: Map<string, string[]> = new Map();
   private readonly otherOrgGitRemotes: Set<string> = new Set();
   private revokeTokenStatusCode = 204;
   private revokeTokenResponseBody = '';
@@ -778,7 +778,13 @@ export class FakeSonarQubeServerBuilder {
    * resolves the URL to a project id, then `GET /api/components/search_projects` resolves the id to a key.
    */
   withGitRemoteBinding(remoteUrl: string, projectKey: string): this {
-    this.projectKeysByGitRemote.set(remoteUrl, projectKey);
+    this.projectKeysByGitRemote.set(remoteUrl, [projectKey]);
+    return this;
+  }
+
+  /** Like {@link withGitRemoteBinding}, for a monorepo whose remote is bound to several projects. */
+  withGitRemoteBindings(remoteUrl: string, projectKeys: string[]): this {
+    this.projectKeysByGitRemote.set(remoteUrl, projectKeys);
     return this;
   }
 
@@ -2064,9 +2070,9 @@ export class FakeSonarQubeServerBuilder {
           if (projectBindingsStatusCode !== 200) {
             return new Response('{}', { status: projectBindingsStatusCode });
           }
-          const projectKey = projectKeysByGitRemote.get(query.url ?? '');
-          const bindings = projectKey
-            ? [{ projectId: `id-${projectKey}` }]
+          const boundKeys = projectKeysByGitRemote.get(query.url ?? '');
+          const bindings = boundKeys
+            ? boundKeys.map((projectKey) => ({ projectId: `id-${projectKey}` }))
             : otherOrgGitRemotes.has(query.url ?? '')
               ? [{ projectId: 'id-in-another-org' }]
               : [];
@@ -2077,7 +2083,9 @@ export class FakeSonarQubeServerBuilder {
 
         if (path === '/api/components/search_projects' && req.method === 'GET') {
           const projectIds = (query.projectIds ?? '').split(',');
-          const components = [...projectKeysByGitRemote.values(), ...projects.keys()]
+          const components = [
+            ...new Set([...[...projectKeysByGitRemote.values()].flat(), ...projects.keys()]),
+          ]
             .filter((key) => projectIds.includes(`id-${key}`))
             .map((key) => ({ key }));
           return new Response(JSON.stringify({ components }), {

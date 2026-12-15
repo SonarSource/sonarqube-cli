@@ -128,6 +128,18 @@ function openCodeMcpState(targetRoot: string): Record<string, unknown> {
   });
 }
 
+function grokBuildMcpState(targetRoot: string): Record<string, unknown> {
+  return baseState({
+    integrations: {
+      installed: [
+        makeInstallEntry('test-id', 'cursor', 'mcp-server', targetRoot, [
+          makeResource('mcp-config', 'json-patch', join(targetRoot, '.cursor', 'mcp.json')),
+        ]),
+      ],
+    },
+  });
+}
+
 function devinMcpState(targetRoot: string): Record<string, unknown> {
   return baseState({
     integrations: {
@@ -1037,6 +1049,25 @@ command = "another-tool stop"
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("Run 'sonar integrate opencode' to reinstall MCP");
       expect(result.stdout).not.toContain("Run 'sonar integrate claude'");
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'recommends the Grok Build integrate command when the Grok Build MCP config is invalid',
+    async () => {
+      harness.userHome.writeFile(
+        join('.cursor', 'mcp.json'),
+        JSON.stringify({ mcpServers: { sonarqube: { command: 'sonar' } } }),
+      );
+      harness.state().withRawState(JSON.stringify(grokBuildMcpState(harness.userHome.path)));
+
+      const result = await harness.run('system status');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("Run 'sonar integrate grok-build' to reinstall MCP");
+      expect(result.stdout).not.toContain("Run 'sonar integrate claude'");
+      expect(result.stdout).not.toContain("Run 'sonar integrate cursor'");
     },
     { timeout: 15000 },
   );

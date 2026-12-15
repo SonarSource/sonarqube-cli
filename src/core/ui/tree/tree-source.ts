@@ -42,6 +42,11 @@ export interface TreeSource<T> {
    * cleared. Without it, typing does nothing. A rejection aborts the prompt and is rethrown.
    */
   search?: (query: string) => Promise<SearchResults<T>>;
+  /**
+   * In a multi-select tree, ticks a node or search result the first time it is shown, when this
+   * returns true. Unticking it sticks: a value is offered once.
+   */
+  preselect?: (value: T) => boolean;
 }
 
 export interface TreePromptOptions<T> extends TreeSource<T> {
