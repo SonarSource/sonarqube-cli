@@ -55,7 +55,7 @@ import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath } from './steps/detect.ts';
 import { pickMonorepoRoots } from './steps/folder-selection.ts';
-import { offerIntegrateStep } from './steps/integrate.ts';
+import { type AgentSetupResult, hasCodingAgents, offerIntegrateStep } from './steps/integrate.ts';
 import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
 import { runMonorepo } from './steps/monorepo.ts';
@@ -176,9 +176,9 @@ async function onboard(
     console,
     target: describeSetupTarget(projectRoot, folders),
     enabled: interactive && !dryRun,
-    agentsSetUp: findInstalledIntegrationIds().length > 0,
+    agentsSetUp: await hasCodingAgents(projectRoot),
   });
-  const { outcome, auth } = await run(projectRoot, ctx, console, {
+  const { outcome, auth, signedIn } = await run(projectRoot, ctx, console, {
     guide,
     interactive,
     dryRun,
@@ -228,13 +228,13 @@ async function onboard(
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');
     return;
   }
-  let agents: Awaited<ReturnType<typeof offerIntegrateStep>> = 'skipped';
+  let agents: AgentSetupResult = 'skipped';
   try {
     agents = await offerIntegrateStep(ctx, auth, interactive, telemetry, projectRoot);
   } finally {
     renderInitOutcome(outcome, auth, console, false, {
       agents,
-      signedIn: telemetry.outcome('login') === 'success',
+      signedIn,
     });
   }
 }
@@ -257,6 +257,8 @@ interface RunSettings {
 interface RunResult {
   outcome: InitOutcome;
   auth?: ResolvedAuth;
+  /** This run signed the user in, rather than reusing a login. */
+  signedIn?: boolean;
 }
 
 async function assertExplicitProject(
@@ -277,8 +279,15 @@ async function run(
 ): Promise<RunResult> {
   const { interactive, dryRun, intent, monorepo, monorepoRoots, telemetry } = settings;
   let auth: ResolvedAuth;
+  let signedIn: boolean;
   try {
-    auth = await resolveInitAuth(ctx, interactive, dryRun, settings.guide, telemetry);
+    ({ auth, signedIn } = await resolveInitAuth(
+      ctx,
+      interactive,
+      dryRun,
+      settings.guide,
+      telemetry,
+    ));
   } catch (error) {
     if (error instanceof OrganizationCreationDeclined) {
       telemetry.stopAt('create_org', 'no_org');
@@ -308,7 +317,7 @@ async function run(
     const roots = await monorepoRootsToOnboard(projectRoot, monorepoRoots, deps, interactive);
     const linkOnly = intent?.kind === 'link';
     const outcome = await runMonorepoRoots(projectRoot, deps, roots, linkOnly);
-    return { outcome, auth };
+    return { outcome, auth, signedIn };
   }
   // The folders are asked about only once the user agrees to link, so the steps do the asking.
   const pickingDeps: DetectDeps = askFolders(settings, intent)
@@ -323,7 +332,7 @@ async function run(
     settings.pathGiven,
     pickingDeps,
   );
-  return { outcome, auth };
+  return { outcome, auth, signedIn };
 }
 
 /**

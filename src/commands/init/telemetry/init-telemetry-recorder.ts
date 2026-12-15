@@ -81,10 +81,6 @@ class StepLog<S extends InitStepId> {
     return this.steps.some((entry) => entry.step === step);
   }
 
-  outcome(step: S): InitStepOutcome | undefined {
-    return [...this.steps].reverse().find((entry) => entry.step === step)?.outcome;
-  }
-
   /** Marks the step in progress, if any, as failed; the first stop recorded wins. */
   fail(error: unknown): Stop<S> {
     if (this.stop) {
@@ -214,10 +210,6 @@ export class InitTelemetryRecorder {
 
   record(step: RunStepId, outcome: InitStepOutcome): void {
     this.log.record(step, outcome);
-  }
-
-  outcome(step: RunStepId): InitStepOutcome | undefined {
-    return this.log.outcome(step);
   }
 
   has(step: RunStepId): boolean {

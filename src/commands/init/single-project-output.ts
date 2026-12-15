@@ -23,11 +23,12 @@ import { dim } from '@/core/ui/colors.ts';
 import type { Console, PhaseItem } from '@/core/ui/console.ts';
 
 import type { InitOutcome } from './init-outcome.ts';
+import type { AgentSetupResult } from './steps/integrate.ts';
 import { projectDashboardUrl } from './steps/mapping.ts';
 
 export interface InitRunChanges {
   signedIn?: boolean;
-  agents?: 'success' | 'already_done' | 'declined' | 'failed' | 'skipped';
+  agents?: AgentSetupResult;
 }
 
 const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';

@@ -39,7 +39,7 @@ export async function resolveInitAuth(
   dryRun: boolean,
   guide: InitGuide,
   telemetry?: InitTelemetryRecorder,
-): Promise<ResolvedAuth> {
+): Promise<{ auth: ResolvedAuth; signedIn: boolean }> {
   telemetry?.begin('login');
   const current = await ctx.resolveAuth({ silent: true });
   if (current.isErr()) {
@@ -51,7 +51,7 @@ export async function resolveInitAuth(
     if (guide.enabled) {
       guide.signedInAlready(current.value, await currentLogin(ctx, current.value));
     }
-    return current.value;
+    return { auth: current.value, signedIn: false };
   }
 
   // Signing in saves credentials, and the preview needs the server to check keys and projects.
@@ -82,7 +82,7 @@ export async function resolveInitAuth(
   if (guide.enabled) {
     guide.signedIn(fresh, await currentLogin(ctx, fresh));
   }
-  return fresh;
+  return { auth: fresh, signedIn: true };
 }
 
 /** The name is a courtesy for the guidance: a failed lookup leaves the line without it. */

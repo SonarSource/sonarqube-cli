@@ -69,6 +69,12 @@ export async function offerIntegrate(
   }
 }
 
+/** What the coding-agent step ended with; `already_done` means agents were set up before this run. */
+export type AgentSetupResult = Extract<
+  InitStepOutcome,
+  'success' | 'already_done' | 'declined' | 'failed' | 'skipped'
+>;
+
 /** Without a session (the user declined to create an organization) there is nothing to integrate with. */
 export async function offerIntegrateStep(
   ctx: CommandInvocationContext,
@@ -76,21 +82,16 @@ export async function offerIntegrateStep(
   interactive: boolean,
   telemetry: InitTelemetryRecorder,
   projectRoot = process.cwd(),
-): Promise<
-  Extract<InitStepOutcome, 'success' | 'already_done' | 'declined' | 'failed' | 'skipped'>
-> {
+): Promise<AgentSetupResult> {
   if (!auth) {
     telemetry.record('integrate', 'skipped');
     return 'skipped';
   }
   const configured = await hasCodingAgents(projectRoot);
-  if (!interactive) {
-    telemetry.record('integrate', 'skipped');
-    return configured ? 'already_done' : 'skipped';
-  }
-  if (configured) {
-    telemetry.record('integrate', 'already_done');
-    return 'already_done';
+  if (configured || !interactive) {
+    const result = configured ? 'already_done' : 'skipped';
+    telemetry.record('integrate', result);
+    return result;
   }
   telemetry.begin('integrate');
   const result = await offerIntegrate(ctx, auth, projectRoot);
@@ -99,7 +100,7 @@ export async function offerIntegrateStep(
 }
 
 /** Global agent features apply everywhere; legacy project features use the shared worktree lookup. */
-async function hasCodingAgents(projectRoot: string): Promise<boolean> {
+export async function hasCodingAgents(projectRoot: string): Promise<boolean> {
   const features = (tryLoadState()?.integrations.installed ?? [])
     .filter((integration) => Object.hasOwn(AGENT_INTEGRATION_HANDLERS, integration.integrationId))
     .flatMap((integration) => integration.features);
