@@ -28,7 +28,7 @@
  *
  * In CI (RELEASED_VERSION + CLAUDE_CODE_API_KEY set):
  *
- *   bun build-scripts/release-notes/generate-release-notes.ts --out release-notes.md
+ *   bun build-scripts/release-notes/generate-release-notes.ts --out-dir .
  *
  * The editorial brief (release-notes-brief.md) is the system prompt. The user message carries
  * the release evidence: commits, merged PRs, Jira tickets and release-owner context, plus the
@@ -36,7 +36,7 @@
  */
 
 import { execFileSync, type StdioOptions } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,7 +81,7 @@ const JIRA_FETCH_CONCURRENCY = 8;
 const JIRA_DESCRIPTION_MAX_CHARS = 800;
 
 interface CliArgs {
-  out?: string;
+  outDir?: string;
   tag?: string;
   dryRun: boolean;
 }
@@ -128,6 +128,9 @@ const EDITOR_BRIEF = readFileSync(
 // The editor may shorten everything else; these sections are copied back from the draft.
 const PRESERVED_SECTIONS = ['## Upgrade notes', '## Removed', '## Deprecated'];
 const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
+const NOTES_FILE = 'release-notes.md';
+const DRAFT_FILE = 'release-notes-draft.md';
+const REVIEW_FILE = 'release-notes-review.md';
 
 /** A release extracted from git: its public surface and its Alpha commands. */
 interface ReleaseSnapshot {
@@ -152,7 +155,8 @@ function printUsageAndExit(code: number): never {
       '',
       'Options:',
       '  --tag <tag>     Released version tag (overrides RELEASED_VERSION env).',
-      '  --out <file>    Write the generated Markdown to this file.',
+      '  --out-dir <dir> Write ' + NOTES_FILE + ', the draft before editing (' + DRAFT_FILE + ')',
+      '                  and the changelog link with unresolved notes (' + REVIEW_FILE + ') here.',
       '  --dry-run       Print the prompt without calling the Anthropic API.',
       '  -h, --help      Show this help message.',
       '',
@@ -162,8 +166,6 @@ function printUsageAndExit(code: number): never {
       '  ANTHROPIC_MODEL     Override the model (default: ' + DEFAULT_MODEL + ').',
       '  GH_TOKEN            Passed to `gh api graphql`; usually set by GitHub Actions.',
       '  RELEASE_OWNER_NOTES Public release context the commits do not show (optional).',
-      '  RELEASE_NOTES_REVIEW_FILE  Write the changelog link and unresolved notes here (optional).',
-      '  RELEASE_NOTES_DRAFT_FILE   Write the draft before editing here (optional).',
       '  JIRA_USER           JIRA account email for fetching ticket context (optional).',
       '  JIRA_TOKEN          JIRA API token paired with JIRA_USER (optional).',
       '  JIRA_BASE_URL       Override the JIRA base URL (default: ' + JIRA_DEFAULT_BASE_URL + ').',
@@ -177,10 +179,10 @@ function parseArgs(argv: string[]): CliArgs {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     switch (arg) {
-      case '--out':
-        args.out = argv[++i];
-        if (!args.out) {
-          console.error('--out requires a file path');
+      case '--out-dir':
+        args.outDir = argv[++i];
+        if (!args.outDir) {
+          console.error('--out-dir requires a directory');
           printUsageAndExit(2);
         }
         break;
@@ -734,14 +736,11 @@ async function main(): Promise<void> {
   ]);
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
   const publishedUrl = buildChangelogUrl(repo, previousTag, releasedVersion);
-  const summary = process.env.RELEASE_NOTES_REVIEW_FILE;
-  if (summary) {
+  if (args.outDir) {
     const reviewRef = upper === 'HEAD' ? tryGit('rev-parse', 'HEAD') : upper;
     const link = buildChangelogUrl(repo, previousTag, reviewRef);
-    writeFileSync(
-      summary,
-      [`[Full changelog](${link})`, ...evidence.warnings.map((w) => `- ${w}`)].join('\n') + '\n',
-    );
+    const review = [`[Full changelog](${link})`, ...evidence.warnings.map((w) => `- ${w}`)];
+    writeOutput(args.outDir, REVIEW_FILE, review.join('\n'));
   }
 
   console.error(`Reading the CLI surface of ${upper}…`);
@@ -766,8 +765,10 @@ async function main(): Promise<void> {
   );
 
   if (args.dryRun) {
-    if (args.out) {
-      console.error('Note: --out is ignored in --dry-run mode (prompt is written to stdout).');
+    if (args.outDir) {
+      console.error(
+        `Note: ${NOTES_FILE} is not written in --dry-run mode (prompt is written to stdout).`,
+      );
     }
     process.stdout.write(`${EDITORIAL_BRIEF}\n\n${prompt}\n`);
     return;
@@ -782,16 +783,19 @@ async function main(): Promise<void> {
 
   console.error(`Calling Anthropic (${model})…`);
   const draft = await callAnthropic(apiKey, model, EDITORIAL_BRIEF, prompt);
-  const draftFile = process.env.RELEASE_NOTES_DRAFT_FILE;
-  if (draftFile) writeFileSync(draftFile, `${draft}\n`, 'utf-8');
+  if (args.outDir) writeOutput(args.outDir, DRAFT_FILE, draft);
   const body = await editDraft(apiKey, model, draft);
   const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
 
   process.stdout.write(`${markdown}\n`);
-  if (args.out) {
-    writeFileSync(args.out, `${markdown}\n`, 'utf-8');
-    console.error(`Wrote ${args.out}.`);
-  }
+  if (args.outDir) writeOutput(args.outDir, NOTES_FILE, markdown);
+}
+
+function writeOutput(outDir: string, name: string, content: string): void {
+  mkdirSync(outDir, { recursive: true });
+  const path = join(outDir, name);
+  writeFileSync(path, `${content}\n`, 'utf-8');
+  console.error(`Wrote ${path}.`);
 }
 
 try {

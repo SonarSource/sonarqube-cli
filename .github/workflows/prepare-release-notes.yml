@@ -77,15 +77,13 @@ jobs:
         env:
           RELEASED_VERSION: ${{ inputs.tag || steps.version.outputs.release-version }}
           RELEASE_OWNER_NOTES: ${{ inputs.release-owner-notes }}
-          RELEASE_NOTES_REVIEW_FILE: ${{ runner.temp }}/release-notes-review.md
-          RELEASE_NOTES_DRAFT_FILE: ${{ runner.temp }}/release-notes-draft.md
           CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JIRA_USER: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_USER }}
           JIRA_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).JIRA_TOKEN }}
           # bunfig.toml reads it when the script installs each compared release.
           ARTIFACTORY_PRIVATE_READER_PASSWORD: ${{ fromJSON(steps.secrets.outputs.vault).ARTIFACTORY_ACCESS_TOKEN }}
-        run: bun build-scripts/release-notes/generate-release-notes.ts --out release-notes.md
+        run: bun build-scripts/release-notes/generate-release-notes.ts --out-dir .
 
       - name: Fallback notes on generation failure
         if: ${{ steps.generate.outcome != 'success' }}
@@ -107,11 +105,11 @@ jobs:
             echo "---"
             echo ""
             cat release-notes.md
-            if [[ -f "$RUNNER_TEMP/release-notes-draft.md" ]]; then
+            if [[ -f release-notes-draft.md ]]; then
               echo ""
               echo "<details><summary>Draft before editing</summary>"
               echo ""
-              cat "$RUNNER_TEMP/release-notes-draft.md"
+              cat release-notes-draft.md
               echo ""
               echo "</details>"
             fi
@@ -154,8 +152,8 @@ jobs:
       - name: Show the full changelog and unresolved release notes
         if: ${{ !cancelled() }}
         run: |
-          if [[ -f "$RUNNER_TEMP/release-notes-review.md" ]]; then
-            cat "$RUNNER_TEMP/release-notes-review.md" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f release-notes-review.md ]]; then
+            cat release-notes-review.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload generated notes
