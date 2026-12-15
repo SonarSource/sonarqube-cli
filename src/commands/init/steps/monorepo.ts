@@ -505,8 +505,8 @@ function keyForUnkeyedRoot(
 }
 
 /**
- * Exactly 'sonar link <folder>=<key>': a linked root is offered a relink, the others a detected
- * project or a search. One root's prompts finish before the next root's start. A root the user
+ * Exactly the folders ticked in the 'sonar link' tree: a linked root is offered a relink, the others
+ * a detected project or a search. One root's prompts finish before the next root's start. A root the user
  * keeps as it is stays out of the result.
  */
 function pickProjects(
