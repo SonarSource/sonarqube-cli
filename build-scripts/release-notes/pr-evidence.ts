@@ -130,6 +130,23 @@ function prExcerpt(body: string): string {
     .slice(0, PR_BODY_LIMIT);
 }
 
+interface Excerpt {
+  text: string;
+  warning?: string;
+}
+
+/** A Context Augmentation update contributes its "Release notes" section, any other PR its description. */
+function excerptFor(pr: PullRequest, commit: CommitEntry, repo: string): Excerpt {
+  const body = (pr.body ?? '').replaceAll('\r\n', '\n').replaceAll(/<!--[\s\S]*?-->/g, '');
+  if (!CAG_UPDATE.test(`${pr.title} ${commit.subject}`)) return { text: prExcerpt(body) };
+  const text = releaseSection(body);
+  if (text) return { text };
+  return {
+    text: '',
+    warning: `Fill in the product-specific Release Notes for https://github.com/${repo}/pull/${pr.number}.`,
+  };
+}
+
 function mergedPRs(item: Lookup | undefined, repo: string): PullRequest[] {
   if (!item) return [];
   const prs = 'number' in item ? [item] : (item.associatedPullRequests?.nodes ?? []);
@@ -163,14 +180,9 @@ export async function fetchPullRequestsForCommits(
       for (const pr of prs) {
         if (seen.has(pr.number)) continue;
         seen.add(pr.number);
-        const body = (pr.body ?? '').replaceAll('\r\n', '\n').replaceAll(/<!--[\s\S]*?-->/g, '');
-        const bundled = CAG_UPDATE.test(`${pr.title} ${commit.subject}`);
-        const excerpt = bundled ? releaseSection(body) : prExcerpt(body);
-        if (excerpt) notes.push(`#${pr.number} ${pr.title}\n${excerpt}`);
-        else if (bundled)
-          warnings.push(
-            `Fill in the product-specific Release Notes for https://github.com/${repo}/pull/${pr.number}.`,
-          );
+        const { text, warning } = excerptFor(pr, commit, repo);
+        if (text) notes.push(`#${pr.number} ${pr.title}\n${text}`);
+        if (warning) warnings.push(warning);
       }
     }
   }
