@@ -87,6 +87,18 @@ export async function runLinkExisting(
   );
 }
 
+/** `--link` found no project to link, so the user picks one with the `sonar link` picker. */
+export async function runPickExistingProject(
+  projectRoot: string,
+  deps: DetectDeps,
+): Promise<InitOutcome> {
+  const projectKey = await pickProject(new ProjectsClient(deps.http), deps);
+  if (projectKey === null) {
+    return { kind: 'declined' };
+  }
+  return (await linkInChosenFolder(projectKey, projectRoot, deps)) ?? { kind: 'declined' };
+}
+
 /** The user has agreed to link, so this is when they say which folder to link. */
 async function linkInChosenFolder(
   projectKey: string,
