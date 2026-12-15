@@ -332,11 +332,15 @@ async function main(): Promise<void> {
     fetchPullRequestsForCommits(commits, repo),
   ]);
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
-  const publishedUrl = buildChangelogUrl(repo, previousTag, releasedVersion);
+  const publishedChangelogUrl = buildChangelogUrl(repo, previousTag, releasedVersion);
   if (args.outDir) {
+    // The release tag does not exist before publishing, so the reviewer's link compares up to the commit.
     const reviewRef = upper === 'HEAD' ? tryGit('rev-parse', 'HEAD') : upper;
-    const link = buildChangelogUrl(repo, previousTag, reviewRef);
-    const review = [`[Full changelog](${link})`, ...evidence.warnings.map((w) => `- ${w}`)];
+    const reviewChangelogUrl = buildChangelogUrl(repo, previousTag, reviewRef);
+    const review = [
+      `[Full changelog](${reviewChangelogUrl})`,
+      ...evidence.warnings.map((w) => `- ${w}`),
+    ];
     writeOutput(args.outDir, REVIEW_FILE, review.join('\n'));
   }
 
@@ -377,7 +381,7 @@ async function main(): Promise<void> {
     change.mustMention ? [change.mustMention] : [],
   );
   const body = await editDraft(apiKey, model, draft, mustMention);
-  const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
+  const markdown = `${body}\n\n[Full changelog](${publishedChangelogUrl})`;
 
   process.stdout.write(`${markdown}\n`);
   if (args.outDir) writeOutput(args.outDir, NOTES_FILE, markdown);
