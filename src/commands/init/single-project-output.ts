@@ -136,6 +136,7 @@ function renderSummary(
     { text: 'Saved .sonar-config.json', status: 'done' },
   ];
   if (changes.signedIn) items.unshift({ text: 'Signed in to SonarQube', status: 'done' });
+  if (changes.pipeline) items.push({ text: `Generated ${changes.pipeline}`, status: 'done' });
   if (changes.agents === 'success')
     items.push({ text: 'Configured coding agents', status: 'done' });
   console.phase('Summary', items);

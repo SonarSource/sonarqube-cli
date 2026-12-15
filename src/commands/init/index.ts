@@ -240,7 +240,7 @@ async function onboard(
     renderInitOutcome(outcome, auth, console, false, {
       agents,
       signedIn,
-      pipeline,
+      pipeline: pipeline?.path,
       login,
     });
   }

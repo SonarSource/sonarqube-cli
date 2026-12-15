@@ -74,6 +74,11 @@ type CiPlan =
 
 type WritePlan = Extract<CiPlan, { kind: 'write' }>;
 
+export interface GeneratedCiPipeline {
+  path: string;
+  platform: WritePlan['platform'];
+}
+
 function skip(reason: string): CiPlan {
   return { kind: 'skip', reason };
 }
@@ -108,7 +113,7 @@ export async function generateCiPipeline(
   http: SonarHttpClient,
   console: Console,
   dryRun: boolean,
-): Promise<string | undefined> {
+): Promise<GeneratedCiPipeline | undefined> {
   // SonarQube Cloud may analyze the project with Autoscan instead, which is not decided here yet.
   if (auth.connectionType === 'cloud') {
     return undefined;
@@ -131,7 +136,7 @@ export async function generateCiPipeline(
     writePipeline(plan, target.projectKey, auth.serverUrl);
     console.success(`${change.done}.`);
     console.info(nextSteps(plan));
-    return plan.path;
+    return { path: plan.path, platform: plan.platform };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`No CI pipeline was generated: ${reason}`);

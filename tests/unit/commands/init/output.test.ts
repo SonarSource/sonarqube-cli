@@ -410,6 +410,10 @@ describe('single-project final output', () => {
     );
     const output = JSON.stringify(console.calls);
     expect(output).toContain('CI analysis is configured in .github/workflows/sonarqube.yml');
+    expect(console.findCall('phase', 'Summary')?.args[1]).toContainEqual({
+      text: 'Generated .github/workflows/sonarqube.yml',
+      status: 'done',
+    });
     expect(output).toContain('Commit .sonar-config.json and .github/workflows/sonarqube.yml');
     expect(output).toContain('SONAR_TOKEN');
     expect(output).not.toContain('Ask your SonarQube admin');
