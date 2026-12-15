@@ -3,23 +3,6 @@
   "extends": [
     "github>SonarSource/renovate-config:ide-xp-team"
   ],
-  "packageRules": [
-    {
-      "description": "Regenerate Bun lockfile after dependency updates",
-      "matchManagers": [
-        "bun"
-      ],
-      "postUpgradeTasks": {
-        "commands": [
-          "bun install"
-        ],
-        "fileFilters": [
-          "bun.lock"
-        ],
-        "executionMode": "branch"
-      }
-    }
-  ],
   "github-actions": {
     "managerFilePatterns": [
       "src/commands/admin/onboard-ci/github/workflow.yml"
