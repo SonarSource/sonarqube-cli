@@ -19,28 +19,46 @@
  */
 
 /**
- * Prints the Alpha commands and options of the checkout it runs in, as a JSON array.
+ * Prints the Alpha and Private Beta commands and options of the checkout it runs in, as a JSON array.
  *
  * cli-surface.ts copies it into an extracted release so the list matches
  * that release rather than the code running the generator.
  */
 
 import { createCommandTree } from '@/commands/command-tree.ts';
-import { type SonarCommand, SonarOption } from '@/core/commands/sonar-command.ts';
+import { createCliRuntime } from '@/core/commands/cli-runtime.ts';
+import {
+  type LifecycleState,
+  type SonarCommand,
+  SonarOption,
+} from '@/core/commands/sonar-command.ts';
 import { TerminalConsole } from '@/core/ui/terminal-console.ts';
 
-const tree = createCommandTree({ isAlphaEnabled: true, console: new TerminalConsole() });
+const terminal = new TerminalConsole();
+const runtime = createCliRuntime({
+  console: terminal,
+  isAlphaEnabled: true,
+  isPrivateBetaEnabled: () => true,
+});
+const tree = createCommandTree({ console: terminal, runtime });
 const entries: string[] = [];
+
+function isPrivate(lifecycle: LifecycleState): boolean {
+  return (
+    lifecycle.stage === 'alpha' ||
+    (lifecycle.stage === 'beta' && lifecycle.betaFlagKey !== undefined)
+  );
+}
 
 function visit(command: SonarCommand, path: string): void {
   for (const option of command.options) {
-    if (option instanceof SonarOption && option.lifecycle.stage === 'alpha') {
+    if (option instanceof SonarOption && isPrivate(option.lifecycle)) {
       entries.push(`${path} ${option.long ?? option.flags}`);
     }
   }
   for (const child of command.commands as SonarCommand[]) {
     const childPath = `${path} ${child.name()}`;
-    if (child.lifecycle.stage === 'alpha') {
+    if (isPrivate(child.lifecycle)) {
       entries.push(childPath);
     } else {
       visit(child, childPath);

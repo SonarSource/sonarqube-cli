@@ -42,19 +42,19 @@ type DocsCommand = Pick<ClidocCommand, 'fullName' | 'stage' | 'deprecation'> & {
   options: DocsOption[];
 };
 
-const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
+const LIST_PRIVATE_SCRIPT = fileURLToPath(new URL('./list-private-commands.ts', import.meta.url));
 
-/** A release extracted from git: its public surface and its Alpha commands. */
+/** A release extracted from git: its public surface and its Alpha and Private Beta commands. */
 interface ReleaseSnapshot {
   surface: PublicSurface;
-  alpha: string[];
+  privateCommands: string[];
 }
 
 const PUBLIC_STAGES = new Set(['stable', 'beta', 'deprecated']);
 // stderr is piped so that a failed command's error message says why it failed.
 const QUIET: StdioOptions = ['ignore', 'ignore', 'pipe'];
 
-/** Extracts `ref` and reads its public surface (via its own docs generator) and its Alpha commands. */
+/** Extracts `ref` and reads its public surface (via its own docs generator) and its private commands. */
 export function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
   const dir = mkdtempSync(join(tmpdir(), 'release-notes-surface-'));
   try {
@@ -62,7 +62,7 @@ export function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
     execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: QUIET });
     execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: QUIET });
     execFileSync('bun', ['ci'], { cwd: dir, stdio: QUIET });
-    return { surface: readPublicSurface(dir, ref), alpha: readAlpha(dir) };
+    return { surface: readPublicSurface(dir, ref), privateCommands: readPrivateCommands(dir) };
   } catch (err) {
     throw new Error(`Could not read the CLI commands of ${ref}: ${describeError(err)}`);
   } finally {
@@ -76,9 +76,9 @@ function readPublicSurface(dir: string, ref: string): PublicSurface {
   return toPublicSurface(parseDocsCommands(raw, ref));
 }
 
-function readAlpha(dir: string): string[] {
-  const script = 'release-notes-list-alpha.ts';
-  copyFileSync(LIST_ALPHA_SCRIPT, join(dir, script));
+function readPrivateCommands(dir: string): string[] {
+  const script = 'release-notes-list-private-commands.ts';
+  copyFileSync(LIST_PRIVATE_SCRIPT, join(dir, script));
   const output = execFileSync('bun', ['run', script], {
     cwd: dir,
     encoding: 'utf8',
@@ -86,7 +86,7 @@ function readAlpha(dir: string): string[] {
   });
   const entries: unknown = JSON.parse(output);
   if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string')) {
-    throw new Error('list-alpha.ts did not print a JSON array of strings');
+    throw new Error('list-private-commands.ts did not print a JSON array of strings');
   }
   return entries;
 }

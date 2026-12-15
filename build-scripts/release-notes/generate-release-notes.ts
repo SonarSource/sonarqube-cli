@@ -32,7 +32,7 @@
  *
  * The editorial brief (release-notes-brief.md) is the system prompt. The user message carries
  * the release evidence: commits, merged PRs, Jira tickets and release-owner context, plus the
- * Alpha commands to exclude and the public CLI surface diffed against the previous release.
+ * Alpha and Private Beta commands to exclude and the public CLI surface diffed against the previous release.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -242,7 +242,7 @@ function buildPrompt(
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
   evidence: PullRequestEvidence,
-  alphaSurface: string[],
+  privateCommands: string[],
   surfaceChanges: SurfaceChange[] | undefined,
 ): string {
   const short = shortVersion(config.releasedVersion);
@@ -262,10 +262,10 @@ function buildPrompt(
             return `${header}${parentLine}${body}`;
           })
           .join('\n\n');
-  const alphaText =
-    alphaSurface.length === 0
+  const privateText =
+    privateCommands.length === 0
       ? '(None.)'
-      : alphaSurface.map((entry) => `- \`${entry}\``).join('\n');
+      : privateCommands.map((entry) => `- \`${entry}\``).join('\n');
   let surfaceText = '(Unavailable: no previous release to compare with.)';
   if (surfaceChanges !== undefined) {
     surfaceText =
@@ -281,7 +281,7 @@ function buildPrompt(
     `<unresolved_evidence>\n${evidence.warnings.join('\n')}\n</unresolved_evidence>`,
     `<release_owner_context>\n${config.releaseOwnerNotes}\n</release_owner_context>`,
     `<jira_background>\n${jiraText}\n</jira_background>`,
-    `<alpha_commands>\n${alphaText}\n</alpha_commands>`,
+    `<private_commands>\n${privateText}\n</private_commands>`,
     `<cli_surface_changes>\n${surfaceText}\n</cli_surface_changes>`,
   ].join('\n\n');
 }
@@ -346,7 +346,9 @@ async function main(): Promise<void> {
 
   console.error(`Reading the CLI surface of ${upper}…`);
   const release = loadReleaseSnapshot(upper);
-  console.error(`Found ${release.alpha.length} Alpha command(s)/option(s) to exclude.`);
+  console.error(
+    `Found ${release.privateCommands.length} Alpha or Private Beta command(s)/option(s) to exclude.`,
+  );
 
   let surfaceChanges: SurfaceChange[] | undefined;
   if (previousTag) {
@@ -356,7 +358,14 @@ async function main(): Promise<void> {
     console.error(`Found ${surfaceChanges.length} public CLI surface change(s).`);
   }
 
-  const prompt = buildPrompt(config, commits, jiraTickets, evidence, release.alpha, surfaceChanges);
+  const prompt = buildPrompt(
+    config,
+    commits,
+    jiraTickets,
+    evidence,
+    release.privateCommands,
+    surfaceChanges,
+  );
 
   if (args.dryRun) {
     if (args.outDir) {

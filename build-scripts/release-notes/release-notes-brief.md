@@ -8,7 +8,7 @@ For the CLI, keep related changes to a command together. Cloud binding, Server p
 
 `<cli_surface_changes>` was computed by comparing the public commands and options of the previous release with this one, and it is authoritative. `## Removed` lists exactly its removed entries, grouped by command, with replacements when the evidence gives them, and no other removal is mentioned. `## Deprecated` lists its deprecations with their replacement. An entry it marks as added is new to users even when the evidence describes earlier changes to it, because it was Alpha or Private Beta before: describe it as new and leave out that history. When the evidence shows that a removed and an added entry are a rename, describe one rename. Only when it says it is unavailable, infer removals and deprecations from the evidence.
 
-Omit every change to the commands and options in `<alpha_commands>`. They are hidden from users.
+Omit every change to the commands and options in `<private_commands>`. They are Alpha or Private Beta and hidden from users.
 
 Name Cloud, Server, edition or version only where availability differs, using merged product PRs and release-owner context. For a bundled update, summarize the benefit from the product-specific PR's release notes. Jira parent epics show which feature a ticket belongs to. The evidence describes the implementation in more detail than users need: keep only what changes for them, and never invent anything it does not support. Leave internal work, private features, routine dependency bumps and items listed in `<unresolved_evidence>` to the full changelog, which is linked automatically.
 
