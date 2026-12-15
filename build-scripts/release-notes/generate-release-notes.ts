@@ -139,8 +139,6 @@ const EDITOR_BRIEF = readFileSync(
   new URL('./release-notes-editor.md', import.meta.url),
   'utf8',
 ).trim();
-// The editor may shorten everything else; these sections are copied back from the draft.
-const PRESERVED_SECTIONS = ['## Upgrade notes', '## Removed', '## Deprecated'];
 const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
 const NOTES_FILE = 'release-notes.md';
 const DRAFT_FILE = 'release-notes-draft.md';
@@ -521,19 +519,25 @@ function toPublicSurface(commands: DocsCommand[]): PublicSurface {
   return surface;
 }
 
+interface SurfaceChange {
+  line: string;
+  // Set for removals and deprecations: the command, or the command and the option.
+  mustMention?: string[];
+}
+
 /** One line per user-visible change; options of an added or removed command are folded into it. */
-function diffPublicSurface(previous: PublicSurface, next: PublicSurface): string[] {
-  const changes: string[] = [];
+function diffPublicSurface(previous: PublicSurface, next: PublicSurface): SurfaceChange[] {
+  const changes: SurfaceChange[] = [];
   for (const [key, entry] of previous) {
     if (!next.has(key) && (entry.command === undefined || next.has(entry.command))) {
-      changes.push(`- Removed: \`${key}\``);
+      changes.push({ line: `- Removed: \`${key}\``, mustMention: namesOf(key, entry) });
     }
   }
   for (const [key, entry] of next) {
     const before = previous.get(key);
     if (before === undefined) {
       if (entry.command === undefined || previous.has(entry.command)) {
-        changes.push(`- Added: \`${key}\``);
+        changes.push({ line: `- Added: \`${key}\`` });
       }
     } else if (before.stage !== entry.stage) {
       changes.push(describeStageChange(key, before, entry));
@@ -542,13 +546,22 @@ function diffPublicSurface(previous: PublicSurface, next: PublicSurface): string
   return changes;
 }
 
-function describeStageChange(key: string, before: SurfaceEntry, after: SurfaceEntry): string {
+function describeStageChange(
+  key: string,
+  before: SurfaceEntry,
+  after: SurfaceEntry,
+): SurfaceChange {
   if (after.stage !== 'deprecated') {
-    return `- Stage changed: \`${key}\` ${before.stage} → ${after.stage}`;
+    return { line: `- Stage changed: \`${key}\` ${before.stage} → ${after.stage}` };
   }
-  return after.replacement
-    ? `- Deprecated: \`${key}\` (replacement: \`${after.replacement}\`)`
-    : `- Deprecated: \`${key}\` (no replacement)`;
+  const replacement = after.replacement
+    ? `replacement: \`${after.replacement}\``
+    : 'no replacement';
+  return { line: `- Deprecated: \`${key}\` (${replacement})`, mustMention: namesOf(key, after) };
+}
+
+function namesOf(key: string, entry: SurfaceEntry): string[] {
+  return entry.command === undefined ? [key] : [entry.command, key.slice(entry.command.length + 1)];
 }
 
 function renderParentLine(parent: JiraParent | undefined): string {
@@ -566,7 +579,7 @@ function buildPrompt(
   jiraTickets: JiraTicket[],
   evidence: PullRequestEvidence,
   alphaSurface: string[],
-  surfaceChanges: string[] | undefined,
+  surfaceChanges: SurfaceChange[] | undefined,
 ): string {
   const short = shortVersion(config.releasedVersion);
   const commitsText =
@@ -591,7 +604,10 @@ function buildPrompt(
       : alphaSurface.map((entry) => `- \`${entry}\``).join('\n');
   let surfaceText = '(Unavailable: no previous release to compare with.)';
   if (surfaceChanges !== undefined) {
-    surfaceText = surfaceChanges.length === 0 ? '(No changes.)' : surfaceChanges.join('\n');
+    surfaceText =
+      surfaceChanges.length === 0
+        ? '(No changes.)'
+        : surfaceChanges.map((change) => change.line).join('\n');
   }
 
   return [
@@ -672,53 +688,37 @@ async function callAnthropic(
   return markdown;
 }
 
-/** Splits Markdown into its preamble (key '') and its `## ` sections, keyed by heading line. */
-function splitSections(markdown: string): Map<string, string> {
-  const sections = new Map<string, string>();
-  let heading = '';
-  let lines: string[] = [];
-  for (const line of markdown.split('\n')) {
-    if (line.startsWith('## ')) {
-      sections.set(heading, lines.join('\n').trim());
-      heading = line.trim();
-      lines = [];
-    } else {
-      lines.push(line);
-    }
-  }
-  sections.set(heading, lines.join('\n').trim());
-  return sections;
-}
-
-function restorePreservedSections(edited: string, draft: string): string {
-  const draftSections = splitSections(draft);
-  const editedSections = splitSections(edited);
-  for (const heading of PRESERVED_SECTIONS) {
-    const original = draftSections.get(heading);
-    if (original === undefined) {
-      editedSections.delete(heading);
-    } else {
-      editedSections.set(heading, original);
-    }
-  }
-  return [...editedSections]
-    .map(([heading, text]) => (heading ? `${heading}\n\n${text}` : text))
-    .filter(Boolean)
-    .join('\n\n');
-}
-
-/** Shortens the draft in a second call; keeps the draft when the editor call fails. */
-async function editDraft(apiKey: string, model: string, draft: string): Promise<string> {
+/**
+ * Shortens the draft in a second call. Keeps the draft when the call fails or when the edit stops
+ * mentioning a removal or deprecation that the draft mentions.
+ */
+async function editDraft(
+  apiKey: string,
+  model: string,
+  draft: string,
+  mustMention: string[][],
+): Promise<string> {
   try {
     console.error('Editing the draft…');
     const edited = await callAnthropic(apiKey, model, EDITOR_BRIEF, draft);
-    return restorePreservedSections(edited, draft);
+    const dropped = mustMention.filter(
+      (names) => mentionsAll(draft, names) && !mentionsAll(edited, names),
+    );
+    if (dropped.length > 0) {
+      const list = dropped.map((names) => names.map((name) => `\`${name}\``).join(' ')).join(', ');
+      throw new Error(`the edit no longer mentions ${list}`);
+    }
+    return edited;
   } catch (err) {
     console.error(
       `::warning::Editing the release notes failed; keeping the draft: ${describeError(err)}`,
     );
     return draft;
   }
+}
+
+function mentionsAll(text: string, names: string[]): boolean {
+  return names.every((name) => text.includes(name));
 }
 
 function readConfig(args: CliArgs): Config {
@@ -779,7 +779,7 @@ async function main(): Promise<void> {
   const release = loadReleaseSnapshot(upper);
   console.error(`Found ${release.alpha.length} Alpha command(s)/option(s) to exclude.`);
 
-  let surfaceChanges: string[] | undefined;
+  let surfaceChanges: SurfaceChange[] | undefined;
   if (previousTag) {
     console.error(`Comparing public CLI surface ${previousTag} → ${upper}…`);
     const previous = loadReleaseSnapshot(previousTag).surface;
@@ -808,7 +808,10 @@ async function main(): Promise<void> {
   console.error(`Calling Anthropic (${model})…`);
   const draft = await callAnthropic(apiKey, model, EDITORIAL_BRIEF, prompt);
   if (args.outDir) writeOutput(args.outDir, DRAFT_FILE, draft);
-  const body = await editDraft(apiKey, model, draft);
+  const mustMention = (surfaceChanges ?? []).flatMap((change) =>
+    change.mustMention ? [change.mustMention] : [],
+  );
+  const body = await editDraft(apiKey, model, draft, mustMention);
   const markdown = `${body}\n\n[Full changelog](${publishedUrl})`;
 
   process.stdout.write(`${markdown}\n`);

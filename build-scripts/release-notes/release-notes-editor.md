@@ -6,6 +6,6 @@ Merge bullets and sub-bullets that describe the same feature or the same kind of
 
 For a bundled component, say what the user or their agent can now do. Never make its version number the change.
 
-Keep every feature and every fix area: shorten them instead of removing them. Remove an item only when it is about the repository's own tooling, benchmarks or CI rather than the CLI, or when nothing is left after removing its internal details. Keep the title, the opening sentence and the section order. Never add information, rename a command or option, or change what a sentence means.
+Keep every feature and every fix area: shorten them instead of removing them. Remove an item only when it is about the repository's own tooling, benchmarks or CI rather than the CLI, or when nothing is left after removing its internal details. Keep the title, the opening sentence and the section order. Copy `## Removed` and `## Deprecated` unchanged: they list exactly what was removed and deprecated. In `## Upgrade notes`, only shorten the wording and keep every action a user has to take. Never add information, rename a command or option, or change what a sentence means.
 
 Write short, plain sentences. Use no em dashes, no "not just X, but Y" constructions and no filler such as "seamlessly" or "easily". Judge what this reader already knows and what is too technical for them.
