@@ -14,7 +14,7 @@ on:
         default: false
         type: boolean
       tag:
-        description: 'Generate notes for this existing release tag instead of the upcoming release (e.g. 1.14.0.18819).'
+        description: 'Generate notes for this existing release tag instead of the upcoming release (e.g. 1.14.0.18819). Always a dry run.'
         required: false
         default: ''
         type: string
@@ -36,12 +36,6 @@ jobs:
       contents: write # required to create the draft GitHub release
       statuses: read # release version comes from the Repox commit status
     steps:
-      - name: Reject tag outside dry run
-        if: ${{ inputs.tag != '' && !inputs.dry-run }}
-        run: |
-          echo "::error::The 'tag' input is only supported together with 'dry-run'."
-          exit 1
-
       - name: Get release version
         id: version
         if: ${{ inputs.tag == '' }}
@@ -55,9 +49,11 @@ jobs:
           VERSION: ${{ inputs.tag || steps.version.outputs.release-version }}
           # A tag run still checks out the branch, so it runs the current generator.
           REF: ${{ steps.version.outputs.commit-sha || inputs.branch }}
+          DRY_RUN: ${{ inputs.dry-run || inputs.tag != '' }}
         run: |
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "dry-run=$DRY_RUN" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,7 +99,7 @@ jobs:
 
       - name: Open or update the draft GitHub release
         id: create-draft
-        if: ${{ !inputs.dry-run }}
+        if: ${{ steps.resolve.outputs.dry-run != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.resolve.outputs.version }}
@@ -114,7 +110,7 @@ jobs:
       - name: Summarize for operator
         if: ${{ !cancelled() }}
         env:
-          DRY_RUN: ${{ inputs.dry-run }}
+          DRY_RUN: ${{ steps.resolve.outputs.dry-run }}
           DRAFT_URL: ${{ steps.create-draft.outputs.draft-url }}
           CARRIED_FROM: ${{ steps.create-draft.outputs.carried-from }}
           DRAFT_STATUS: ${{ steps.create-draft.outputs.draft-status }}
