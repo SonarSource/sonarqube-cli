@@ -41,7 +41,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { type CommitEntry, fetchPullRequestsForCommits } from './pr-evidence.ts';
+import {
+  type CommitEntry,
+  fetchPullRequestsForCommits,
+  type PullRequestEvidence,
+} from './pr-evidence.ts';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
@@ -546,7 +550,7 @@ function buildPrompt(
   releasedVersion: string,
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
-  evidence: Awaited<ReturnType<typeof fetchPullRequestsForCommits>>,
+  evidence: PullRequestEvidence,
   alphaSurface: string[],
   surfaceChanges: string[] | undefined,
 ): string {

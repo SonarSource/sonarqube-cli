@@ -33,6 +33,11 @@ export interface CommitEntry {
   subject: string;
 }
 
+export interface PullRequestEvidence {
+  pullRequests: string;
+  warnings: string[];
+}
+
 interface PullRequest {
   number: number;
   title: string;
@@ -127,7 +132,10 @@ function mergedPRs(item: Lookup | undefined, repo: string): PullRequest[] {
   );
 }
 
-export async function fetchPullRequestsForCommits(commits: CommitEntry[], repo: string) {
+export async function fetchPullRequestsForCommits(
+  commits: CommitEntry[],
+  repo: string,
+): Promise<PullRequestEvidence> {
   const notes: string[] = [];
   const warnings: string[] = [];
   const seen = new Set<number>();
