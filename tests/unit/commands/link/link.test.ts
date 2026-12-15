@@ -39,6 +39,8 @@ import {
   sharedProjectConfigFile,
   throwOnInvalidConfig,
 } from '@/core/project-discovery/shared-project-config.ts';
+import { okAsync } from '@/core/result.ts';
+import { ProjectsClient } from '@/core/server/projects.ts';
 
 import { link, type LinkOptions } from '../../../../src/commands/link/index.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
@@ -89,7 +91,7 @@ describe('link', () => {
   });
 
   it('writes a Server entry derived from an on-premise connection', async () => {
-    await link('my_project', { path: '.' }, ctxFor(onPremAuth));
+    await link(['my_project'], {}, ctxFor(onPremAuth));
 
     expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [
       item({ projectKey: 'my_project', path: '.', serverUrl: onPremAuth.serverUrl }),
@@ -97,36 +99,30 @@ describe('link', () => {
   });
 
   it('writes a Cloud entry derived from a Cloud connection', async () => {
-    await link('my_project', { path: '.' }, ctxFor(cloudAuth));
+    await link(['my_project'], {}, ctxFor(cloudAuth));
 
     expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [
       item({ projectKey: 'my_project', path: '.', region: 'eu', organization: 'my-org' }),
     ]);
   });
 
-  it('rejects a blank --path without resolving git or writing anything', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
-    await expect(link('my_project', { path: ' ' }, ctxFor(onPremAuth))).rejects.toThrow(
-      '--path must not be empty.',
-    );
-    expect(gitRootSpy).not.toHaveBeenCalled();
-    expect(saveSpy).not.toHaveBeenCalled();
-  });
-
-  it('rejects a --path that does not resolve to an existing directory, without writing', async () => {
-    const options: LinkOptions = { path: 'this-directory-does-not-exist' };
-
-    // eslint-disable-next-line @typescript-eslint/await-thenable
-    await expect(link('my_project', options, ctxFor(onPremAuth))).rejects.toThrow(
-      'must point to an existing directory inside',
-    );
-    expect(saveSpy).not.toHaveBeenCalled();
-  });
+  it.each([{ path: 'services/api' }, { path: '.' }, { monorepo: true }])(
+    'rejects the removed option %j with a hint to name the folders, without writing',
+    async (options: LinkOptions) => {
+      // eslint-disable-next-line @typescript-eslint/await-thenable
+      await expect(link(['my_project'], options, ctxFor(onPremAuth))).rejects.toMatchObject({
+        message: '--path and --monorepo are no longer supported.',
+        remediationHint:
+          'Name the folders instead: sonar link services/api=<key> services/web=<key>',
+      });
+      expect(saveSpy).not.toHaveBeenCalled();
+    },
+  );
 
   it('warns and writes to the current directory when no git repository is found', async () => {
     gitRootSpy.mockResolvedValue(null);
 
-    await link('my_project', { path: '.' }, ctxFor(onPremAuth));
+    await link(['my_project'], {}, ctxFor(onPremAuth));
 
     expect(saveSpy).toHaveBeenCalledWith(process.cwd(), expect.anything());
     const warnings = fake.calls.filter((c) => c.method === 'warn');
@@ -135,7 +131,7 @@ describe('link', () => {
   });
 
   it('does not warn about a missing git repository when one is found', async () => {
-    await link('my_project', { path: '.' }, ctxFor(onPremAuth));
+    await link(['my_project'], {}, ctxFor(onPremAuth));
 
     expect(fake.calls.filter((c) => c.method === 'warn')).toHaveLength(0);
   });
@@ -147,7 +143,7 @@ describe('link', () => {
     gitRootSpy.mockResolvedValue(symlinkDir);
 
     try {
-      await link('my_project', { path: '.' }, ctxFor(onPremAuth));
+      await link(['my_project'], {}, ctxFor(onPremAuth));
 
       const canonicalRealDir = canonicalizePath(realDir);
       expect(saveSpy).toHaveBeenCalledWith(canonicalRealDir, expect.anything());
@@ -167,33 +163,107 @@ describe('link', () => {
   const other = item({ projectKey: 'other', path: 'src', serverUrl: onPremAuth.serverUrl });
   const mine = item({ projectKey: 'my_project', path: '.', serverUrl: onPremAuth.serverUrl });
 
-  it('replaces the other mappings without --monorepo, and warns which ones it removed', async () => {
+  it('replaces the other mappings for a bare key, and warns which ones it removed', async () => {
     entriesSpy.mockResolvedValue([other]);
 
-    await link('my_project', { path: '.' }, ctxFor(onPremAuth));
+    await link(['my_project'], {}, ctxFor(onPremAuth));
 
     expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [mine]);
     const warnings = fake.calls.filter((c) => c.method === 'warn');
     expect(warnings).toHaveLength(1);
     expect(String(warnings[0].args[0])).toContain('(other)');
-    expect(String(warnings[0].args[0])).toContain("'sonar link --monorepo'");
+    expect(String(warnings[0].args[0])).toContain("'sonar link <folder>=<key>'");
   });
 
   it('reads the config strictly, so a problem in it stops the link before anything is written', async () => {
-    await link('my_project', { path: '.' }, ctxFor(onPremAuth));
+    await link(['my_project'], {}, ctxFor(onPremAuth));
 
     expect(entriesSpy).toHaveBeenCalledWith(process.cwd(), throwOnInvalidConfig);
   });
 
-  it('adds to the existing mappings with --monorepo', async () => {
-    entriesSpy.mockResolvedValue([other]);
+  describe('folder arguments', () => {
+    let findSpy: Mock<ProjectsClient['findProject']>;
 
-    await link('my_project', { path: '.', monorepo: true }, ctxFor(onPremAuth));
+    beforeEach(() => {
+      findSpy = spyOn(ProjectsClient.prototype, 'findProject').mockImplementation((key) =>
+        okAsync({ key, name: key }),
+      );
+    });
 
-    expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [other, mine]);
-    expect(fake.calls.filter((c) => c.method === 'warn')).toHaveLength(0);
-    expect(String(fake.calls.find((c) => c.method === 'success')?.args[0])).toContain(
-      '(monorepo mapping)',
-    );
+    afterEach(() => {
+      findSpy.mockRestore();
+    });
+
+    it('adds a folder to the existing mappings and keeps the others', async () => {
+      entriesSpy.mockResolvedValue([other]);
+
+      await link(['.=my_project'], {}, ctxFor(onPremAuth));
+
+      expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [other, mine]);
+      expect(fake.calls.filter((c) => c.method === 'warn')).toHaveLength(0);
+      expect(String(fake.calls.find((c) => c.method === 'success')?.args[0])).toContain(
+        '(monorepo mapping)',
+      );
+    });
+
+    it('links several folders in one write', async () => {
+      await link(['src=api_key', 'tests=web_key'], {}, ctxFor(onPremAuth));
+
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [
+        item({ projectKey: 'api_key', path: 'src', serverUrl: onPremAuth.serverUrl }),
+        item({ projectKey: 'web_key', path: 'tests', serverUrl: onPremAuth.serverUrl }),
+      ]);
+      expect(String(fake.calls.find((c) => c.method === 'success')?.args[0])).toContain(
+        'Linked 2 folders',
+      );
+    });
+
+    it('updates the link of a folder that is already linked in place', async () => {
+      entriesSpy.mockResolvedValue([other]);
+
+      await link(['src=renamed'], {}, ctxFor(onPremAuth));
+
+      expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [
+        item({ projectKey: 'renamed', path: 'src', serverUrl: onPremAuth.serverUrl }),
+      ]);
+    });
+
+    it('writes nothing when any key is missing, naming each missing project', async () => {
+      findSpy.mockImplementation((key) => okAsync(key === 'present' ? { key, name: key } : null));
+
+      // eslint-disable-next-line @typescript-eslint/await-thenable
+      await expect(
+        link(['src=gone_one', 'tests=present', 'docs=gone_two'], {}, ctxFor(onPremAuth)),
+      ).rejects.toMatchObject({
+        message: 'Project gone_one not found.\nProject gone_two not found.',
+        remediationHint: "Check the key: 'sonar link' only links existing projects.",
+      });
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not look the key up for a bare key', async () => {
+      await link(['my_project'], {}, ctxFor(onPremAuth));
+
+      expect(findSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a folder outside the repository without a lookup or a write', async () => {
+      // eslint-disable-next-line @typescript-eslint/await-thenable
+      await expect(link(['../=my_project'], {}, ctxFor(onPremAuth))).rejects.toThrow(
+        'is outside the repository',
+      );
+      expect(findSpy).not.toHaveBeenCalled();
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a bare key mixed with folders, without a lookup or a write', async () => {
+      // eslint-disable-next-line @typescript-eslint/await-thenable
+      await expect(link(['my_project', 'src=api_key'], {}, ctxFor(onPremAuth))).rejects.toThrow(
+        'cannot be combined',
+      );
+      expect(findSpy).not.toHaveBeenCalled();
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
   });
 });
