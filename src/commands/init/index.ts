@@ -178,7 +178,7 @@ async function onboard(
     enabled: interactive && !dryRun,
     agentsSetUp: await hasCodingAgents(projectRoot),
   });
-  const { outcome, auth, signedIn } = await run(projectRoot, ctx, console, {
+  const { outcome, auth, signedIn, login } = await run(projectRoot, ctx, console, {
     guide,
     interactive,
     dryRun,
@@ -219,10 +219,15 @@ async function onboard(
   ) {
     showWorkspaceHint(console);
   }
-  if (auth) {
-    const http = new SonarHttpClient(auth.serverUrl, auth.token);
-    await generateCiPipeline(outcome, auth, http, console, dryRun);
-  }
+  const pipeline = auth
+    ? await generateCiPipeline(
+        outcome,
+        auth,
+        new SonarHttpClient(auth.serverUrl, auth.token),
+        console,
+        dryRun,
+      )
+    : undefined;
   if (dryRun) {
     renderInitOutcome(outcome, auth, console, dryRun);
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');
@@ -235,6 +240,8 @@ async function onboard(
     renderInitOutcome(outcome, auth, console, false, {
       agents,
       signedIn,
+      pipeline,
+      login,
     });
   }
 }
@@ -259,6 +266,7 @@ interface RunResult {
   auth?: ResolvedAuth;
   /** This run signed the user in, rather than reusing a login. */
   signedIn?: boolean;
+  login?: string | null;
 }
 
 async function assertExplicitProject(
@@ -280,8 +288,9 @@ async function run(
   const { interactive, dryRun, intent, monorepo, monorepoRoots, telemetry } = settings;
   let auth: ResolvedAuth;
   let signedIn: boolean;
+  let login: string | null;
   try {
-    ({ auth, signedIn } = await resolveInitAuth(
+    ({ auth, signedIn, login } = await resolveInitAuth(
       ctx,
       interactive,
       dryRun,
@@ -317,7 +326,7 @@ async function run(
     const roots = await monorepoRootsToOnboard(projectRoot, monorepoRoots, deps, interactive);
     const linkOnly = intent?.kind === 'link';
     const outcome = await runMonorepoRoots(projectRoot, deps, roots, linkOnly);
-    return { outcome, auth, signedIn };
+    return { outcome, auth, signedIn, login };
   }
   // The folders are asked about only once the user agrees to link, so the steps do the asking.
   const pickingDeps: DetectDeps = askFolders(settings, intent)
@@ -332,7 +341,7 @@ async function run(
     settings.pathGiven,
     pickingDeps,
   );
-  return { outcome, auth, signedIn };
+  return { outcome, auth, signedIn, login };
 }
 
 /**

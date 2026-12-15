@@ -26,7 +26,6 @@ import { resolveLookupPaths } from '@/core/host/git/lookup-path-resolver.ts';
 import { selectFeatureForLookupPaths } from '@/core/host/recorded-feature-resolver.ts';
 import { tryLoadState } from '@/core/state/state-repository.ts';
 
-import { requireAnswer } from '../answer.ts';
 import type { InitStepOutcome } from '../telemetry/init-telemetry.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 
@@ -40,8 +39,9 @@ export async function offerIntegrate(
   projectRoot = process.cwd(),
 ): Promise<Extract<InitStepOutcome, 'success' | 'declined' | 'failed'>> {
   const { console } = ctx;
-  const accepted = requireAnswer(
-    await console.confirmPrompt("Set up your coding agents with 'sonar integrate' now?", true),
+  const accepted = await console.confirmPrompt(
+    "Set up your coding agents with 'sonar integrate' now?",
+    true,
   );
   if (!accepted) {
     return 'declined';
@@ -49,7 +49,7 @@ export async function offerIntegrate(
 
   const integrateCtx = ctx.withAuth(auth);
   try {
-    await integrateBare(integrateCtx, {});
+    await integrateBare(integrateCtx, { agentsOnly: true });
     if (await hasCodingAgents(projectRoot)) return 'success';
     console.warn("No coding-agent setup was recorded. Run 'sonar integrate' to try again.");
     return 'failed';

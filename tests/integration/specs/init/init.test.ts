@@ -112,7 +112,7 @@ describe('sonar init', () => {
           : 'Add SonarQube analysis to your pipeline',
       );
       expect(result.stdout.trim().split('\n').at(-1)).toContain(
-        success ? 'Setup complete. Results in a few minutes.' : 'Setup complete. Linked to',
+        success ? 'Setup complete. Results in a few minutes.' : 'Setup complete. Created project',
       );
     },
     TIMEOUT,
@@ -999,6 +999,8 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).not.toContain("Next, run 'sonar integrate'");
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
+        expect(result.stdout).not.toContain('\nSummary\n');
       },
       TIMEOUT,
     );
@@ -1021,15 +1023,15 @@ describe('sonar init', () => {
     );
 
     it(
-      'cancels onboarding on Ctrl+C at the prompt',
+      'treats Ctrl+C at the optional offer as a decline',
       async () => {
         const session = await startLinkedInit();
         await session.waitText(INTEGRATE_PROMPT);
         session.keyCtrlC();
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
-        expect(result.stdout + result.stderr).toContain('Onboarding cancelled.');
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).not.toContain('Onboarding cancelled.');
         expect(result.stdout).toContain('Project dashboard:');
         expect(result.stdout).toContain('Already set up. Nothing changed.');
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
@@ -1048,8 +1050,8 @@ describe('sonar init', () => {
         session.keyCtrlC();
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
-        expect(result.stdout + result.stderr).toContain('Onboarding cancelled.');
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).not.toContain('Onboarding cancelled.');
         expect(result.stdout).toContain('Project dashboard:');
         expect(result.stdout).toContain('Commit .sonar-config.json.');
         expect(result.stdout).toContain('Setup complete. Linked to mapped.');
@@ -1902,6 +1904,10 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("Linked this directory to project 'other_project'");
+        expect(result.stdout).toContain('Setup complete. Linked to other_project.');
+        expect(result.stdout.indexOf('\nAnalysis\n')).toBeLessThan(
+          result.stdout.indexOf('\nSummary\n'),
+        );
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('other_project');
       },
       TIMEOUT,

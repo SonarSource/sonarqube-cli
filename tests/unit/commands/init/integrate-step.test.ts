@@ -97,6 +97,7 @@ describe('offerIntegrate', () => {
 
     expect(console.findCall('confirmPrompt', 'sonar integrate')?.args[1]).toBe(true);
     expect(run.mock.calls[0]?.[0].auth).toBe(AUTH);
+    expect(run.mock.calls[0]?.[1]).toEqual({ agentsOnly: true });
   });
 
   it('does not run integrate and prints nothing more when declined', async () => {
@@ -148,13 +149,10 @@ describe('offerIntegrate', () => {
     );
   });
 
-  it('cancels onboarding on Ctrl+C', async () => {
+  it('treats Ctrl+C at the optional offer as a decline', async () => {
     const { ctx } = setup(null);
 
-    const error = await offerIntegrate(ctx, AUTH).catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(CommandFailedError);
-    expect((error as Error).message).toBe('Onboarding cancelled.');
+    expect(await offerIntegrate(ctx, AUTH)).toBe('declined');
   });
 
   it('warns with the manual hint when integrate fails, without throwing', async () => {

@@ -88,6 +88,9 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         expect(workflow).not.toContain(TOKEN);
         expect(harness.cwd.file('.sonar-config.json').asText()).not.toContain(TOKEN);
         expect(result.stdout).toContain(`Created ${WORKFLOW}`);
+        expect(result.stdout).toContain(`CI analysis is configured in ${WORKFLOW}`);
+        expect(result.stdout).toContain(`Commit .sonar-config.json and ${WORKFLOW}`);
+        expect(result.stdout).not.toContain('Ask your SonarQube admin');
         expect(result.stdout).toContain(
           `Next: add a SonarQube analysis token as the repository secret SONAR_TOKEN, review ${WORKFLOW}, then commit and push it.`,
         );

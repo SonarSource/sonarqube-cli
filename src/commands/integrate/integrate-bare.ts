@@ -53,6 +53,8 @@ import { piIntegration } from './pi/declaration.ts';
 
 export interface IntegrateBareOptions {
   nonInteractive?: boolean;
+  /** Limits onboarding offers to coding agents. */
+  agentsOnly?: boolean;
   /** Marks handlers as invoked via the bare router; forwarded to telemetry only. */
   isFromRouter?: boolean;
 }
@@ -154,7 +156,10 @@ export async function integrateBare(
 
   const selected = await console.selectPrompt(
     'Select the tool you want to integrate with',
-    TOOLS.map((tool) => ({ value: tool, label: tool.label })),
+    TOOLS.filter((tool) => !options.agentsOnly || tool.handler !== integrateGit).map((tool) => ({
+      value: tool,
+      label: tool.label,
+    })),
   );
 
   if (!selected) throw new CommandFailedError('No integration selected');

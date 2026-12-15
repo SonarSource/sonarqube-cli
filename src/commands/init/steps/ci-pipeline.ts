@@ -108,32 +108,34 @@ export async function generateCiPipeline(
   http: SonarHttpClient,
   console: Console,
   dryRun: boolean,
-): Promise<void> {
+): Promise<string | undefined> {
   // SonarQube Cloud may analyze the project with Autoscan instead, which is not decided here yet.
   if (auth.connectionType === 'cloud') {
-    return;
+    return undefined;
   }
   const target = ciTarget(outcome);
   if (!target) {
-    return;
+    return undefined;
   }
   try {
     const plan = await planPipeline(target, http);
     if (plan.kind === 'skip') {
       console.info(`No CI pipeline was generated: ${plan.reason}.`);
-      return;
+      return undefined;
     }
     const change = describeChange(plan);
     if (dryRun || target.projectKey === undefined) {
       console.info(`Would ${change.toDo}.`);
-      return;
+      return undefined;
     }
     writePipeline(plan, target.projectKey, auth.serverUrl);
     console.success(`${change.done}.`);
     console.info(nextSteps(plan));
+    return plan.path;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`No CI pipeline was generated: ${reason}`);
+    return undefined;
   }
 }
 

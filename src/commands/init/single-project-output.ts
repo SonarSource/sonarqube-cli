@@ -28,13 +28,15 @@ import { projectDashboardUrl } from './steps/mapping.ts';
 
 export interface InitRunChanges {
   signedIn?: boolean;
+  pipeline?: string;
+  login?: string | null;
   agents?: AgentSetupResult;
 }
 
 const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';
 const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
 const CI_ANALYSIS =
-  'This project is analyzed in CI. Add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
+  'This project should be analyzed in CI. Add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
 
 /** Several-project and incomplete runs retain their own summary and warnings. */
 export function renderSingleProjectOutcome(
@@ -52,7 +54,11 @@ export function renderSingleProjectOutcome(
     auth.connectionType === 'cloud';
   const server = auth.connectionType === 'on-premise';
   const cloudAnalysis = outcome.kind === 'linked' ? PUSH_ANALYSIS : CI_ANALYSIS;
-  const analysis = server ? SERVER_ANALYSIS : cloudAnalysis;
+  const analysis = changes.pipeline
+    ? `CI analysis is configured in ${changes.pipeline}. Add a SonarQube analysis token as SONAR_TOKEN in your CI settings, then review, commit and push the file.`
+    : server
+      ? SERVER_ANALYSIS
+      : cloudAnalysis;
   console.phase('Analysis', [
     {
       text: automatic ? 'Automatic analysis started on SonarQube Cloud' : analysis,
@@ -66,13 +72,18 @@ export function renderSingleProjectOutcome(
       ? ''
       : ' Run sonar integrate to set up coding agents.';
   console.note(
-    [`Commit .sonar-config.json.${integrate}`, ...(automatic ? [] : [analysis])],
+    [
+      `Commit .sonar-config.json${changes.pipeline ? ` and ${changes.pipeline}` : ''}.${integrate}`,
+      ...(automatic ? [] : [analysis]),
+    ],
     "What's next",
   );
   console.outro(
     automatic
       ? 'Setup complete. Results in a few minutes.'
-      : `Setup complete. Linked to ${outcome.projectKey}.`,
+      : outcome.kind === 'bound'
+        ? `Setup complete. Created project ${outcome.projectKey}.`
+        : `Setup complete. Linked to ${outcome.projectKey}.`,
   );
   return true;
 }
@@ -122,7 +133,9 @@ function renderSummary(
     items.push({ text: 'Configured coding agents', status: 'done' });
   console.phase('Summary', items);
   const unchanged = [
-    ...(!changes.signedIn ? ['active sign-in'] : []),
+    ...(!changes.signedIn
+      ? [changes.login ? `active sign-in as ${changes.login}` : 'active sign-in']
+      : []),
     ...(auth.orgKey && !changes.signedIn ? [`organization ${auth.orgKey}`] : []),
     ...(changes.agents === 'already_done' ? ['coding agents'] : []),
   ];

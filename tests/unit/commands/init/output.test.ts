@@ -356,7 +356,7 @@ describe('single-project final output', () => {
     expect(console.calls[5]?.args[0]).toBe(
       automaticAnalysis
         ? 'Setup complete. Results in a few minutes.'
-        : 'Setup complete. Linked to key.',
+        : 'Setup complete. Created project key.',
     );
   });
 
@@ -376,6 +376,18 @@ describe('single-project final output', () => {
     expect(output).toContain('Push a commit or open a pull request');
   });
 
+  it('names the unchanged sign-in when the login is known', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'linked', projectKey: 'key', projectRoot: '/repo' },
+      auth,
+      console,
+      false,
+      { login: 'alex' },
+    );
+    expect(JSON.stringify(console.calls)).toContain('Unchanged: active sign-in as alex');
+  });
+
   it('uses administrator guidance for Server', () => {
     const console = new FakeConsole();
     renderInitOutcome(
@@ -385,6 +397,22 @@ describe('single-project final output', () => {
     );
     expect(JSON.stringify(console.calls)).toContain('Ask your SonarQube admin');
     expect(JSON.stringify(console.calls)).not.toContain('Automatic analysis started');
+  });
+
+  it('uses the generated pipeline in Server analysis and next steps', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'linked', projectKey: 'key', projectRoot: '/repo' },
+      { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
+      console,
+      false,
+      { pipeline: '.github/workflows/sonarqube.yml' },
+    );
+    const output = JSON.stringify(console.calls);
+    expect(output).toContain('CI analysis is configured in .github/workflows/sonarqube.yml');
+    expect(output).toContain('Commit .sonar-config.json and .github/workflows/sonarqube.yml');
+    expect(output).toContain('SONAR_TOKEN');
+    expect(output).not.toContain('Ask your SonarQube admin');
   });
 
   it('uses administrator guidance for a verified Server rerun', () => {
