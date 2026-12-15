@@ -35,28 +35,32 @@
  * Alpha commands to exclude and the public CLI surface diffed against the previous release.
  */
 
-import { execFileSync, type StdioOptions } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
+import { callAnthropic } from './anthropic.ts';
+import { diffPublicSurface, loadReleaseSnapshot, type SurfaceChange } from './cli-surface.ts';
+import { describeError } from './describe-error.ts';
+import { editDraft } from './edit-draft.ts';
+import {
+  fetchJiraTickets,
+  JIRA_DEFAULT_BASE_URL,
+  type JiraConfig,
+  type JiraParent,
+  type JiraTicket,
+} from './jira.ts';
 import {
   type CommitEntry,
   fetchPullRequestsForCommits,
   type PullRequestEvidence,
 } from './pr-evidence.ts';
 
-const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
-const ANTHROPIC_API_VERSION = '2023-06-01';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const MAX_TOKENS = 16_384;
 const EDITORIAL_BRIEF = readFileSync(
   new URL('./release-notes-brief.md', import.meta.url),
   'utf8',
 ).trim();
-const ERROR_BODY_PREVIEW_CHARS = 500;
-const JIRA_ERROR_BODY_PREVIEW_CHARS = 200;
 
 // MAJOR.MINOR.PATCH — number of segments we keep for the user-facing short version.
 const SHORT_VERSION_SEGMENT_COUNT = 3;
@@ -73,22 +77,10 @@ const COMMIT_NOISE_PATTERNS: RegExp[] = [
   /^\[Release]/i,
 ];
 
-// JIRA enrichment. Issue keys look like `CLI-123`, `CODEFIX-456`, etc.
-const JIRA_KEY_REGEX = /\b(?!CVE-\d{4}-\d+\b)[A-Z][A-Z0-9]+-\d+\b/g;
-const JIRA_DEFAULT_BASE_URL = 'https://sonarsource.atlassian.net';
-// Bounded so a large release does not trip Jira rate limits.
-const JIRA_FETCH_CONCURRENCY = 8;
-const JIRA_DESCRIPTION_MAX_CHARS = 800;
-
 interface CliArgs {
   outDir?: string;
   tag?: string;
   dryRun: boolean;
-}
-
-interface JiraConfig {
-  baseUrl: string;
-  authHeader: string;
 }
 
 interface Config {
@@ -100,65 +92,9 @@ interface Config {
   model: string;
 }
 
-interface JiraParent {
-  key: string;
-  summary: string;
-  issueType: string;
-}
-
-interface JiraTicket {
-  key: string;
-  summary: string;
-  description: string;
-  issueType: string;
-  parent?: JiraParent;
-}
-
-interface SurfaceEntry {
-  stage: string;
-  replacement?: string | null;
-  // Owning command for an option entry; undefined for commands.
-  command?: string;
-}
-
-type PublicSurface = Map<string, SurfaceEntry>;
-
-interface DocsCommand {
-  fullName: string;
-  stage: string;
-  deprecation?: { replacement: string | null };
-  options: {
-    flags: string;
-    long: string;
-    stage?: string;
-    deprecation?: { replacement: string | null };
-  }[];
-}
-
-const EDITOR_BRIEF = readFileSync(
-  new URL('./release-notes-editor.md', import.meta.url),
-  'utf8',
-).trim();
-const LIST_ALPHA_SCRIPT = fileURLToPath(new URL('./list-alpha.ts', import.meta.url));
 const NOTES_FILE = 'release-notes.md';
 const DRAFT_FILE = 'release-notes-draft.md';
 const REVIEW_FILE = 'release-notes-review.md';
-
-/** A release extracted from git: its public surface and its Alpha commands. */
-interface ReleaseSnapshot {
-  surface: PublicSurface;
-  alpha: string[];
-}
-
-const PUBLIC_STAGES = new Set(['stable', 'beta', 'deprecated']);
-// stderr is piped so that a failed command's error message says why it failed.
-const QUIET: StdioOptions = ['ignore', 'ignore', 'pipe'];
-
-interface AnthropicMessagesResponse {
-  content?: { type: string; text?: string }[];
-  error?: { type?: string; message?: string };
-  stop_reason?: string;
-}
 
 function printUsageAndExit(code: number): never {
   console.error(
@@ -238,15 +174,6 @@ function shortVersion(tag: string): string {
     : parts.slice(0, SHORT_VERSION_SEGMENT_COUNT).join('.');
 }
 
-function describeError(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  try {
-    return JSON.stringify(err);
-  } catch {
-    return 'unknown error';
-  }
-}
-
 /** Return the tag if it exists in git, otherwise HEAD (pre-release / draft-notes mode). */
 function resolveUpperBound(tag: string): string {
   if (tryGit('rev-parse', '--verify', '--quiet', '--end-of-options', `${tag}^{commit}`)) {
@@ -299,269 +226,6 @@ function buildChangelogUrl(
   return previousTag
     ? `${base}/compare/${previousTag}...${targetRef}`
     : `${base}/commits/${targetRef}`;
-}
-
-function extractJiraKeys(commits: CommitEntry[]): string[] {
-  const set = new Set<string>();
-  for (const c of commits) {
-    const matches = c.subject.matchAll(JIRA_KEY_REGEX);
-    for (const m of matches) set.add(m[0]);
-  }
-  return [...set];
-}
-
-async function fetchJiraTicket(
-  baseUrl: string,
-  authHeader: string,
-  key: string,
-): Promise<JiraTicket | null> {
-  // Atlassian REST API v2 returns description as plain text (wiki markup),
-  // which is much easier to feed into a prompt than the v3 ADF JSON.
-  // `parent` gives the epic name, which helps group changes by feature.
-  const url = `${baseUrl}/rest/api/2/issue/${encodeURIComponent(key)}?fields=summary,description,issuetype,parent`;
-  const response = await fetch(url, {
-    headers: {
-      authorization: authHeader,
-      accept: 'application/json',
-    },
-  });
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const body = (await response.text()).trim();
-      if (body) detail = ` — ${body.slice(0, JIRA_ERROR_BODY_PREVIEW_CHARS)}`;
-    } catch {
-      // ignore body read errors
-    }
-    console.error(`  ${key}: ${response.status} ${response.statusText}, skipped${detail}`);
-    return null;
-  }
-  const data = (await response.json()) as {
-    fields?: {
-      summary?: string;
-      description?: string | null;
-      issuetype?: { name?: string };
-      parent?: {
-        key?: string;
-        fields?: {
-          summary?: string;
-          issuetype?: { name?: string };
-        };
-      };
-    };
-  };
-  const summary = data.fields?.summary?.trim() ?? '';
-  if (!summary) return null;
-  let description = (data.fields?.description ?? '').toString().trim();
-  if (description.length > JIRA_DESCRIPTION_MAX_CHARS) {
-    description = description.slice(0, JIRA_DESCRIPTION_MAX_CHARS).trimEnd() + '…';
-  }
-  const parentRaw = data.fields?.parent;
-  const parent: JiraParent | undefined = parentRaw?.key
-    ? {
-        key: parentRaw.key,
-        summary: parentRaw.fields?.summary?.trim() ?? '',
-        issueType: parentRaw.fields?.issuetype?.name?.trim() ?? '',
-      }
-    : undefined;
-  return {
-    key,
-    summary,
-    description,
-    issueType: data.fields?.issuetype?.name?.trim() ?? '',
-    parent,
-  };
-}
-
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await fn(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
-async function fetchJiraTickets(
-  commits: CommitEntry[],
-  jira: JiraConfig | undefined,
-): Promise<JiraTicket[]> {
-  if (!jira) {
-    console.error('JIRA_USER / JIRA_TOKEN not set; skipping JIRA enrichment.');
-    return [];
-  }
-  const keys = extractJiraKeys(commits);
-  if (keys.length === 0) {
-    console.error('No JIRA keys found in commit subjects.');
-    return [];
-  }
-  console.error(`Fetching ${keys.length} JIRA ticket(s) from ${jira.baseUrl}…`);
-  const results = await mapWithConcurrency(keys, JIRA_FETCH_CONCURRENCY, (k) =>
-    fetchJiraTicket(jira.baseUrl, jira.authHeader, k).catch((err: unknown) => {
-      console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
-      return null;
-    }),
-  );
-  return results.filter((t): t is JiraTicket => t !== null);
-}
-
-/** Extracts `ref` and reads its public surface (via its own docs generator) and its Alpha commands. */
-function loadReleaseSnapshot(ref: string): ReleaseSnapshot {
-  const dir = mkdtempSync(join(tmpdir(), 'release-notes-surface-'));
-  try {
-    const archive = join(dir, 'source.tar');
-    execFileSync('git', ['archive', '--format=tar', '-o', archive, ref], { stdio: QUIET });
-    execFileSync('tar', ['-xf', 'source.tar'], { cwd: dir, stdio: QUIET });
-    execFileSync('bun', ['ci'], { cwd: dir, stdio: QUIET });
-    return { surface: readPublicSurface(dir, ref), alpha: readAlpha(dir) };
-  } catch (err) {
-    throw new Error(`Could not read the CLI commands of ${ref}: ${describeError(err)}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-function readPublicSurface(dir: string, ref: string): PublicSurface {
-  execFileSync('bun', ['run', 'build-scripts/docs/generate-docs.ts'], { cwd: dir, stdio: QUIET });
-  const raw: unknown = JSON.parse(readFileSync(join(dir, 'docs/data/commands.json'), 'utf-8'));
-  return toPublicSurface(parseDocsCommands(raw, ref));
-}
-
-function readAlpha(dir: string): string[] {
-  const script = 'release-notes-list-alpha.ts';
-  copyFileSync(LIST_ALPHA_SCRIPT, join(dir, script));
-  const output = execFileSync('bun', ['run', script], {
-    cwd: dir,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const entries: unknown = JSON.parse(output);
-  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string')) {
-    throw new Error('list-alpha.ts did not print a JSON array of strings');
-  }
-  return entries;
-}
-
-function parseDocsCommands(raw: unknown, ref: string): DocsCommand[] {
-  const fail = (detail: string): never => {
-    throw new Error(
-      `Unexpected docs/data/commands.json format at ${ref}: ${detail}. Update the surface diff in build-scripts/release-notes/generate-release-notes.ts to match build-scripts/docs/generate-docs.ts.`,
-    );
-  };
-  const commands = isRecord(raw) ? raw.commands : undefined;
-  if (!Array.isArray(commands)) return fail('missing "commands" array');
-  for (const [index, command] of commands.entries()) {
-    const where = `commands[${index}]`;
-    if (!isRecord(command)) return fail(`${where} is not an object`);
-    if (typeof command.fullName !== 'string') fail(`${where}.fullName is not a string`);
-    checkStage(command.stage, `${where}.stage`, fail);
-    checkDeprecation(command.deprecation, `${where}.deprecation`, fail);
-    if (!Array.isArray(command.options)) return fail(`${where}.options is not an array`);
-    for (const [optionIndex, option] of command.options.entries()) {
-      const optionWhere = `${where}.options[${optionIndex}]`;
-      if (!isRecord(option)) return fail(`${optionWhere} is not an object`);
-      if (typeof option.flags !== 'string' || typeof option.long !== 'string') {
-        fail(`${optionWhere}.flags/long are not strings`);
-      }
-      if (option.stage !== undefined) checkStage(option.stage, `${optionWhere}.stage`, fail);
-      checkDeprecation(option.deprecation, `${optionWhere}.deprecation`, fail);
-    }
-  }
-  return commands as DocsCommand[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function checkStage(stage: unknown, where: string, fail: (detail: string) => never): void {
-  if (typeof stage !== 'string' || !PUBLIC_STAGES.has(stage)) {
-    fail(`${where} is ${JSON.stringify(stage)}, expected one of ${[...PUBLIC_STAGES].join(', ')}`);
-  }
-}
-
-function checkDeprecation(
-  deprecation: unknown,
-  where: string,
-  fail: (detail: string) => never,
-): void {
-  if (deprecation === undefined) return;
-  const replacement = isRecord(deprecation) ? deprecation.replacement : undefined;
-  if (replacement !== null && typeof replacement !== 'string') {
-    fail(`${where}.replacement is neither a string nor null`);
-  }
-}
-
-function toPublicSurface(commands: DocsCommand[]): PublicSurface {
-  const surface: PublicSurface = new Map();
-  for (const command of commands) {
-    if (command.fullName === 'sonar') continue;
-    surface.set(command.fullName, {
-      stage: command.stage,
-      replacement: command.deprecation?.replacement,
-    });
-    for (const option of command.options) {
-      surface.set(`${command.fullName} ${option.long || option.flags}`, {
-        stage: option.stage ?? 'stable',
-        replacement: option.deprecation?.replacement,
-        command: command.fullName,
-      });
-    }
-  }
-  return surface;
-}
-
-interface SurfaceChange {
-  line: string;
-  // Set for removals and deprecations: the command, or the command and the option.
-  mustMention?: string[];
-}
-
-/** One line per user-visible change; options of an added or removed command are folded into it. */
-function diffPublicSurface(previous: PublicSurface, next: PublicSurface): SurfaceChange[] {
-  const changes: SurfaceChange[] = [];
-  for (const [key, entry] of previous) {
-    if (!next.has(key) && (entry.command === undefined || next.has(entry.command))) {
-      changes.push({ line: `- Removed: \`${key}\``, mustMention: namesOf(key, entry) });
-    }
-  }
-  for (const [key, entry] of next) {
-    const before = previous.get(key);
-    if (before === undefined) {
-      if (entry.command === undefined || previous.has(entry.command)) {
-        changes.push({ line: `- Added: \`${key}\`` });
-      }
-    } else if (before.stage !== entry.stage) {
-      changes.push(describeStageChange(key, before, entry));
-    }
-  }
-  return changes;
-}
-
-function describeStageChange(
-  key: string,
-  before: SurfaceEntry,
-  after: SurfaceEntry,
-): SurfaceChange {
-  if (after.stage !== 'deprecated') {
-    return { line: `- Stage changed: \`${key}\` ${before.stage} → ${after.stage}` };
-  }
-  const replacement = after.replacement
-    ? `replacement: \`${after.replacement}\``
-    : 'no replacement';
-  return { line: `- Deprecated: \`${key}\` (${replacement})`, mustMention: namesOf(key, after) };
-}
-
-function namesOf(key: string, entry: SurfaceEntry): string[] {
-  return entry.command === undefined ? [key] : [entry.command, key.slice(entry.command.length + 1)];
 }
 
 function renderParentLine(parent: JiraParent | undefined): string {
@@ -620,105 +284,6 @@ function buildPrompt(
     `<alpha_commands>\n${alphaText}\n</alpha_commands>`,
     `<cli_surface_changes>\n${surfaceText}\n</cli_surface_changes>`,
   ].join('\n\n');
-}
-
-async function callAnthropic(
-  apiKey: string,
-  model: string,
-  system: string,
-  prompt: string,
-): Promise<string> {
-  const response = await fetch(ANTHROPIC_API_URL, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': ANTHROPIC_API_VERSION,
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: MAX_TOKENS,
-      system,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
-
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(
-      `Anthropic API error ${response.status} ${response.statusText}: ${text.slice(0, ERROR_BODY_PREVIEW_CHARS)}`,
-    );
-  }
-
-  let parsed: AnthropicMessagesResponse;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error(
-      `Failed to parse Anthropic response as JSON: ${text.slice(0, ERROR_BODY_PREVIEW_CHARS)}`,
-    );
-  }
-
-  if (parsed.error) {
-    throw new Error(
-      `Anthropic API error: ${parsed.error.type ?? 'unknown'}: ${parsed.error.message ?? text}`,
-    );
-  }
-
-  if (parsed.stop_reason === 'max_tokens') {
-    throw new Error(
-      `Anthropic response was truncated (stop_reason=max_tokens, MAX_TOKENS=${MAX_TOKENS}). ` +
-        'Review the output budget before regenerating.',
-    );
-  }
-
-  const markdown = (parsed.content ?? [])
-    .filter(
-      (block): block is { type: 'text'; text: string } =>
-        block.type === 'text' && typeof block.text === 'string',
-    )
-    .map((block) => block.text.trim())
-    .join('\n\n')
-    .trim();
-
-  if (!markdown) {
-    throw new Error('Anthropic response did not contain any text content');
-  }
-
-  return markdown;
-}
-
-/**
- * Shortens the draft in a second call. Keeps the draft when the call fails or when the edit stops
- * mentioning a removal or deprecation that the draft mentions.
- */
-async function editDraft(
-  apiKey: string,
-  model: string,
-  draft: string,
-  mustMention: string[][],
-): Promise<string> {
-  try {
-    console.error('Editing the draft…');
-    const edited = await callAnthropic(apiKey, model, EDITOR_BRIEF, draft);
-    const dropped = mustMention.filter(
-      (names) => mentionsAll(draft, names) && !mentionsAll(edited, names),
-    );
-    if (dropped.length > 0) {
-      const list = dropped.map((names) => names.map((name) => `\`${name}\``).join(' ')).join(', ');
-      throw new Error(`the edit no longer mentions ${list}`);
-    }
-    return edited;
-  } catch (err) {
-    console.error(
-      `::warning::Editing the release notes failed; keeping the draft: ${describeError(err)}`,
-    );
-    return draft;
-  }
-}
-
-function mentionsAll(text: string, names: string[]): boolean {
-  return names.every((name) => text.includes(name));
 }
 
 function readConfig(args: CliArgs): Config {
