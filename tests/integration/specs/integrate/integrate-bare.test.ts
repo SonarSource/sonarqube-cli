@@ -220,7 +220,7 @@ describe('integrate (bare command)', () => {
   }
 
   it(
-    'prints one conflict line listing all three agents when Claude, Cursor and Copilot are detected',
+    'prints one conflict line listing all three agents when Claude, Grok Build and Copilot are detected',
     async () => {
       const result = await runBareIntegrateWithAgents([
         '.claude.json',
@@ -229,7 +229,7 @@ describe('integrate (bare command)', () => {
       ]);
 
       expect(result.stdout).toContain(
-        'Cursor, Claude Code and Copilot may conflict at the hook level.',
+        'Grok Build, Claude Code and Copilot may conflict at the hook level.',
       );
       expect(result.stdout).toContain(CONFLICT_HINT);
       expect(result.stdout.match(/may conflict at the hook level/g)).toHaveLength(1);
@@ -239,11 +239,11 @@ describe('integrate (bare command)', () => {
   );
 
   it(
-    'prints the conflict line for two agents when Claude and Cursor are detected',
+    'prints the conflict line for two agents when Claude and Grok Build are detected',
     async () => {
       const result = await runBareIntegrateWithAgents(['.claude.json', '.cursor/marker']);
 
-      expect(result.stdout).toContain('Cursor and Claude Code may conflict at the hook level.');
+      expect(result.stdout).toContain('Grok Build and Claude Code may conflict at the hook level.');
       expect(result.stdout).toContain(CONFLICT_HINT);
     },
     { timeout: 15000 },
@@ -261,7 +261,7 @@ describe('integrate (bare command)', () => {
   );
 
   it(
-    'prints no conflict line when only Cursor and Copilot are detected',
+    'prints no conflict line when only Grok Build and Copilot are detected',
     async () => {
       const result = await runBareIntegrateWithAgents(['.cursor/marker', '.copilot/marker']);
 

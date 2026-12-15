@@ -174,7 +174,7 @@ const INTEGRATION_TO_COMMAND: Record<string, string> = {
   'claude-code': 'sonar integrate claude',
   'copilot-cli': 'sonar integrate copilot',
   codex: 'sonar integrate codex',
-  cursor: 'sonar integrate cursor',
+  cursor: 'sonar integrate grok-build',
   antigravity: 'sonar integrate antigravity',
   opencode: 'sonar integrate opencode',
   devin: 'sonar integrate devin',

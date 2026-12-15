@@ -51,7 +51,7 @@ const INSTALLERS: Partial<Record<string, PluginInstaller>> = {
 };
 
 export function agentPluginManualInstructions(integrationId: string): string[] {
-  if (integrationId === 'cursor') return ['In Cursor, run:', '/add-plugin sonarqube'];
+  if (integrationId === 'cursor') return ['In Grok Build, run:', '/add-plugin sonarqube'];
   const installer = INSTALLERS[integrationId];
   if (!installer) return [];
   return [

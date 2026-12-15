@@ -174,7 +174,7 @@ describe('global-integrations migration', () => {
     'removes a project artifact whose feature was never recorded',
     async () => {
       // The teardown iterates declared features, not recorded ids, so an artifact left by
-      // a feature that is absent from state is still cleaned up. The Cursor rule file is a
+      // a feature that is absent from state is still cleaned up. The Grok Build rule file is a
       // `wholeFile` resource with no managed marker, so removal does not depend on content.
       await authenticateAgainstFakeServer();
       seedProjectScopedInstall(cursorIntegration);
@@ -347,7 +347,7 @@ describe('global-integrations migration', () => {
   );
 
   it(
-    'installs only Claude globally when Cursor and Copilot are migrated alongside it',
+    'installs only Claude globally when Grok Build and Copilot are migrated alongside it',
     async () => {
       await authenticateAgainstFakeServer();
       seedProjectScopedInstall(claudeIntegration);
@@ -359,7 +359,7 @@ describe('global-integrations migration', () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Migrated the Claude Code integration to global scope.');
-      expect(result.stderr).toContain('Skipped the global Cursor integration');
+      expect(result.stderr).toContain('Skipped the global Grok Build integration');
       expect(result.stderr).toContain('Skipped the global Copilot integration');
       // Both give way, project records and artifacts included; only Claude reaches global scope.
       expect(harness.cwd.exists('.cursor', 'rules', 'sonar-agentic-analysis.mdc')).toBe(false);

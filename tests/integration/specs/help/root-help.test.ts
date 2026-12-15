@@ -52,7 +52,7 @@ function getExpectedRootHelp(): string {
     '    link [project-key]           Link this directory to a project',
     '    import                       [BETA] Import repos from your DevOps platform',
     '    integrate [target]           Set up SonarQube with AI coding agents or Git',
-    '      git, claude, copilot, codex, antigravity, cursor, opencode, devin, pi',
+    '      git, claude, copilot, codex, antigravity, grok-build, opencode, devin, pi',
     '',
     '  GUIDE',
     '    context [action] [args...]   Give agents codebase context [Vortex]',
@@ -146,7 +146,7 @@ describe('root help', () => {
       expect(result.stdout).not.toContain('·');
       if (columns >= 80)
         expect(result.stdout).toContain(
-          '      git, claude, copilot, codex, antigravity, cursor, opencode, devin, pi\n',
+          '      git, claude, copilot, codex, antigravity, grok-build, opencode, devin, pi\n',
         );
     },
     { timeout: 15000 },
