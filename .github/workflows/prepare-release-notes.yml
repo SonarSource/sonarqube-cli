@@ -49,9 +49,19 @@ jobs:
         with:
           branch: ${{ inputs.branch }}
 
+      - name: Resolve version and ref
+        id: resolve
+        env:
+          VERSION: ${{ inputs.tag || steps.version.outputs.release-version }}
+          # A tag run still checks out the branch, so it runs the current generator.
+          REF: ${{ steps.version.outputs.commit-sha || inputs.branch }}
+        run: |
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.version.outputs.commit-sha || inputs.branch }}
+          ref: ${{ steps.resolve.outputs.ref }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -75,7 +85,7 @@ jobs:
         id: generate
         continue-on-error: true
         env:
-          RELEASED_VERSION: ${{ inputs.tag || steps.version.outputs.release-version }}
+          RELEASED_VERSION: ${{ steps.resolve.outputs.version }}
           RELEASE_OWNER_NOTES: ${{ inputs.release-owner-notes }}
           CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,7 +104,7 @@ jobs:
       - name: Show notes in job summary (dry run)
         if: ${{ inputs.dry-run }}
         env:
-          VERSION: ${{ inputs.tag || steps.version.outputs.release-version }}
+          VERSION: ${{ steps.resolve.outputs.version }}
           GENERATE_OUTCOME: ${{ steps.generate.outcome }}
         run: |
           {
@@ -120,7 +130,7 @@ jobs:
         if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.release-version }}
+          VERSION: ${{ steps.resolve.outputs.version }}
           BRANCH: ${{ inputs.branch }}
           GH_REPO: ${{ github.repository }}
         run: bash .github/scripts/release-draft.sh prepare
@@ -131,7 +141,7 @@ jobs:
           DRAFT_URL: ${{ steps.create-draft.outputs.draft-url }}
           CARRIED_FROM: ${{ steps.create-draft.outputs.carried-from }}
           DRAFT_STATUS: ${{ steps.create-draft.outputs.draft-status }}
-          VERSION: ${{ steps.version.outputs.release-version }}
+          VERSION: ${{ steps.resolve.outputs.version }}
           GENERATE_OUTCOME: ${{ steps.generate.outcome }}
         run: |
           {
