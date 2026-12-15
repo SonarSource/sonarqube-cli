@@ -101,30 +101,6 @@ jobs:
           echo "::warning::Release notes generation failed; writing a placeholder so the draft can still be created."
           bash .github/scripts/release-draft.sh placeholder > release-notes.md
 
-      - name: Show notes in job summary (dry run)
-        if: ${{ inputs.dry-run }}
-        env:
-          VERSION: ${{ steps.resolve.outputs.version }}
-          GENERATE_OUTCOME: ${{ steps.generate.outcome }}
-        run: |
-          {
-            echo "### Dry run: release notes for \`$VERSION\` (no draft created)"
-            echo ""
-            echo "- Notes generation: \`$GENERATE_OUTCOME\`"
-            echo ""
-            echo "---"
-            echo ""
-            cat release-notes.md
-            if [[ -f release-notes-draft.md ]]; then
-              echo ""
-              echo "<details><summary>Draft before editing</summary>"
-              echo ""
-              cat release-notes-draft.md
-              echo ""
-              echo "</details>"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Open or update the draft GitHub release
         id: create-draft
         if: ${{ !inputs.dry-run }}
@@ -136,8 +112,9 @@ jobs:
         run: bash .github/scripts/release-draft.sh prepare
 
       - name: Summarize for operator
-        if: ${{ !cancelled() && steps.create-draft.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         env:
+          DRY_RUN: ${{ inputs.dry-run }}
           DRAFT_URL: ${{ steps.create-draft.outputs.draft-url }}
           CARRIED_FROM: ${{ steps.create-draft.outputs.carried-from }}
           DRAFT_STATUS: ${{ steps.create-draft.outputs.draft-status }}
@@ -145,26 +122,40 @@ jobs:
           GENERATE_OUTCOME: ${{ steps.generate.outcome }}
         run: |
           {
-            echo "### Draft release $VERSION"
-            echo ""
-            echo "[Review the draft]($DRAFT_URL) (draft: \`$DRAFT_STATUS\`) · Fresh candidate in the release-notes artifact."
-            echo ""
-            if [[ -n "$CARRIED_FROM" ]]; then
-              echo "Notes were carried forward from [the previous build draft]($CARRIED_FROM). Compare the fresh candidate and review changes for this build."
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "### Dry run: release notes for \`$VERSION\` (no draft created)"
+              echo ""
+              echo "- Notes generation: \`$GENERATE_OUTCOME\`"
+              echo ""
+              echo "---"
+              echo ""
+              [[ ! -f release-notes.md ]] || cat release-notes.md
+              if [[ -f release-notes-draft.md ]]; then
+                echo ""
+                echo "<details><summary>Draft before editing</summary>"
+                echo ""
+                cat release-notes-draft.md
+                echo ""
+                echo "</details>"
+              fi
+            elif [[ -n "$DRAFT_URL" ]]; then
+              echo "### Draft release $VERSION"
+              echo ""
+              echo "[Review the draft]($DRAFT_URL) (draft: \`$DRAFT_STATUS\`) · Fresh candidate in the release-notes artifact."
+              echo ""
+              if [[ -n "$CARRIED_FROM" ]]; then
+                echo "Notes were carried forward from [the previous build draft]($CARRIED_FROM). Compare the fresh candidate and review changes for this build."
+              fi
+              echo "- Notes generation: \`$GENERATE_OUTCOME\`"
+              echo ""
+              echo "Which important changes would a user miss here? Is the availability clear? Can related entries be combined?"
+              echo ""
+              echo "Review and edit the draft, then confirm the notes when starting Full release."
             fi
-            echo "- Notes generation: \`$GENERATE_OUTCOME\`"
-            echo ""
-            echo "Which important changes would a user miss here? Is the availability clear? Can related entries be combined?"
-            echo ""
-            echo "Review and edit the draft, then confirm the notes when starting Full release."
+            if [[ -f release-notes-review.md ]]; then
+              cat release-notes-review.md
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Show the full changelog and unresolved release notes
-        if: ${{ !cancelled() }}
-        run: |
-          if [[ -f release-notes-review.md ]]; then
-            cat release-notes-review.md >> "$GITHUB_STEP_SUMMARY"
-          fi
 
       - name: Upload generated notes
         if: always()
