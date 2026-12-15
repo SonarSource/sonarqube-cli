@@ -86,6 +86,20 @@ interface CliArgs {
   dryRun: boolean;
 }
 
+interface JiraConfig {
+  baseUrl: string;
+  authHeader: string;
+}
+
+interface Config {
+  releasedVersion: string;
+  repo: string;
+  releaseOwnerNotes: string;
+  jira?: JiraConfig;
+  apiKey?: string;
+  model: string;
+}
+
 interface JiraParent {
   key: string;
   summary: string;
@@ -378,11 +392,11 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
-  const baseUrl = process.env.JIRA_BASE_URL?.trim() || JIRA_DEFAULT_BASE_URL;
-  const user = process.env.JIRA_USER?.trim() ?? '';
-  const token = process.env.JIRA_TOKEN?.trim() ?? '';
-  if (!user || !token) {
+async function fetchJiraTickets(
+  commits: CommitEntry[],
+  jira: JiraConfig | undefined,
+): Promise<JiraTicket[]> {
+  if (!jira) {
     console.error('JIRA_USER / JIRA_TOKEN not set; skipping JIRA enrichment.');
     return [];
   }
@@ -391,11 +405,9 @@ async function fetchJiraTickets(commits: CommitEntry[]): Promise<JiraTicket[]> {
     console.error('No JIRA keys found in commit subjects.');
     return [];
   }
-  console.error(`Fetching ${keys.length} JIRA ticket(s) from ${baseUrl}…`);
-  const credentials = `${user}:${token}`;
-  const authHeader = `Basic ${Buffer.from(credentials).toString('base64')}`;
+  console.error(`Fetching ${keys.length} JIRA ticket(s) from ${jira.baseUrl}…`);
   const results = await mapWithConcurrency(keys, JIRA_FETCH_CONCURRENCY, (k) =>
-    fetchJiraTicket(baseUrl, authHeader, k).catch((err: unknown) => {
+    fetchJiraTicket(jira.baseUrl, jira.authHeader, k).catch((err: unknown) => {
       console.error(`  ${k}: error fetching, skipped: ${describeError(err)}`);
       return null;
     }),
@@ -549,14 +561,14 @@ function renderParentLine(parent: JiraParent | undefined): string {
 }
 
 function buildPrompt(
-  releasedVersion: string,
+  config: Config,
   commits: CommitEntry[],
   jiraTickets: JiraTicket[],
   evidence: PullRequestEvidence,
   alphaSurface: string[],
   surfaceChanges: string[] | undefined,
 ): string {
-  const short = shortVersion(releasedVersion);
+  const short = shortVersion(config.releasedVersion);
   const commitsText =
     commits.length === 0
       ? '(No commits found between the previous tag and this one.)'
@@ -587,7 +599,7 @@ function buildPrompt(
     `<commits>\n${commitsText}\n</commits>`,
     `<pull_requests>\n${evidence.pullRequests}\n</pull_requests>`,
     `<unresolved_evidence>\n${evidence.warnings.join('\n')}\n</unresolved_evidence>`,
-    `<release_owner_context>\n${process.env.RELEASE_OWNER_NOTES || ''}\n</release_owner_context>`,
+    `<release_owner_context>\n${config.releaseOwnerNotes}\n</release_owner_context>`,
     `<jira_background>\n${jiraText}\n</jira_background>`,
     `<alpha_commands>\n${alphaText}\n</alpha_commands>`,
     `<cli_surface_changes>\n${surfaceText}\n</cli_surface_changes>`,
@@ -709,13 +721,34 @@ async function editDraft(apiKey: string, model: string, draft: string): Promise<
   }
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+function readConfig(args: CliArgs): Config {
   const releasedVersion = args.tag ?? process.env.RELEASED_VERSION;
   if (!releasedVersion) {
     console.error('Missing released version: pass --tag <tag> or set RELEASED_VERSION.');
     process.exit(2);
   }
+  const jiraUser = process.env.JIRA_USER?.trim();
+  const jiraToken = process.env.JIRA_TOKEN?.trim();
+  return {
+    releasedVersion,
+    repo: process.env.GITHUB_REPOSITORY || 'SonarSource/sonarqube-cli',
+    releaseOwnerNotes: process.env.RELEASE_OWNER_NOTES ?? '',
+    jira:
+      jiraUser && jiraToken
+        ? {
+            baseUrl: process.env.JIRA_BASE_URL?.trim() || JIRA_DEFAULT_BASE_URL,
+            authHeader: `Basic ${Buffer.from(`${jiraUser}:${jiraToken}`).toString('base64')}`,
+          }
+        : undefined,
+    apiKey: process.env.CLAUDE_CODE_API_KEY,
+    model: process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL,
+  };
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  const config = readConfig(args);
+  const { releasedVersion, repo } = config;
 
   const upper = resolveUpperBound(releasedVersion);
 
@@ -729,9 +762,8 @@ async function main(): Promise<void> {
   const commits = listCommits(previousTag, upper);
   console.error(`Collected ${commits.length} commit(s).`);
 
-  const repo = process.env.GITHUB_REPOSITORY || 'SonarSource/sonarqube-cli';
   const [jiraTickets, evidence] = await Promise.all([
-    fetchJiraTickets(commits),
+    fetchJiraTickets(commits, config.jira),
     fetchPullRequestsForCommits(commits, repo),
   ]);
   console.error(`Enriched with ${jiraTickets.length} JIRA ticket(s).`);
@@ -755,14 +787,7 @@ async function main(): Promise<void> {
     console.error(`Found ${surfaceChanges.length} public CLI surface change(s).`);
   }
 
-  const prompt = buildPrompt(
-    releasedVersion,
-    commits,
-    jiraTickets,
-    evidence,
-    release.alpha,
-    surfaceChanges,
-  );
+  const prompt = buildPrompt(config, commits, jiraTickets, evidence, release.alpha, surfaceChanges);
 
   if (args.dryRun) {
     if (args.outDir) {
@@ -774,12 +799,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  const apiKey = process.env.CLAUDE_CODE_API_KEY;
+  const { apiKey, model } = config;
   if (!apiKey) {
     console.error('CLAUDE_CODE_API_KEY is required (use --dry-run to skip the API call).');
     process.exit(2);
   }
-  const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
 
   console.error(`Calling Anthropic (${model})…`);
   const draft = await callAnthropic(apiKey, model, EDITORIAL_BRIEF, prompt);
