@@ -21,7 +21,7 @@
 /**
  * Prints the Alpha commands and options of the checkout it runs in, as a JSON array.
  *
- * generate-release-notes.ts copies it into an extracted release so the list matches
+ * cli-surface.ts copies it into an extracted release so the list matches
  * that release rather than the code running the generator.
  */
 
