@@ -2525,7 +2525,7 @@ describe('sonar init', () => {
           "Found project 'bound_project', but could not save .sonar-config.json",
         );
         expect(output).toContain('sonar link bound_project');
-        expect(output).toContain('Add --monorepo to keep the other links in .sonar-config.json.');
+        expect(output).toContain("name the folder, as in 'sonar link .=<key>', to keep them.");
         expect(output).not.toContain('Create this project');
         expect(output).not.toContain('Created project');
       },
@@ -3056,7 +3056,7 @@ describe('sonar init', () => {
 
           const output = result.stdout + result.stderr;
           expect(output).toContain("api is already mapped to 'other-key'");
-          expect(output).toContain("Remap it with 'sonar link --monorepo api-key --path api'.");
+          expect(output).toContain("Remap it with 'sonar link api=api-key'.");
           expect(output).toContain('Skipped (1):');
           expect(output).toContain("api: api-key (already mapped to 'other-key')");
           // web has no project and cannot be bound, so it is the only failure.

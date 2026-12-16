@@ -55,7 +55,7 @@ export interface DetectDeps {
   intent?: InitIntent;
   /**
    * `sonar init <folder> <folder> --link`: picks the existing project for a root named without a key, as
-   * `sonar link --monorepo` does. Resolves to `null` when the root keeps its link.
+   * a folder ticked in the `sonar link` tree does. Resolves to `null` when the root keeps its link.
    */
   chooseProject?: (projectRoot: string, items: readonly ConfigItem[]) => Promise<string | null>;
   /** Set only while the user may still be asked which single folder to link. */

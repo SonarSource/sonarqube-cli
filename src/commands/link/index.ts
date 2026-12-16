@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-export { linkProject as link, type LinkOptions } from './link-project.ts';
+export { linkProject as link, type LinkOptions, validateLinkRequest } from './link-project.ts';
 export {
   DEFAULT_LINK_LIST_PAGE_SIZE,
   type LinkListOptions,

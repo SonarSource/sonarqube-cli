@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// Picks the directory for `sonar link` when neither a project key nor --path is given.
+// Picks the directory for `sonar link` when no arguments are given.
 
 import { CancelledByUserError, type CommandFailedError } from '@/core/commands/command-error.ts';
 import { canonicalizePath, isAncestorOrSelf } from '@/core/io/fs-utils.ts';
@@ -34,8 +34,6 @@ export interface ChooseFoldersOptions {
   inGitRepository: boolean;
   /** What `.sonar-config.json` links now. */
   items: readonly ConfigItem[];
-  /** `--monorepo` was given, so the tree opens without asking first. */
-  monorepo: boolean;
   /** The existing project a folder is for: the folder starts ticked and names it. */
   suggestProject?: (folder: string) => string | undefined;
   /** Folders to open when the tree does, so suggested folders deeper down are in view. */
@@ -67,12 +65,12 @@ function cancelled(): CommandFailedError {
   return new FolderSelectionCancelledError();
 }
 
-/** Opened straight away for a monorepo; otherwise only offered, defaulting to linking the root alone. */
+/** Opened straight away when several folders are linked already; otherwise only offered, defaulting to linking the root alone. */
 async function wantsTree(
-  { inGitRepository, items, monorepo }: ChooseFoldersOptions,
+  { inGitRepository, items }: ChooseFoldersOptions,
   console: Console,
 ): Promise<boolean> {
-  if (monorepo || items.length > 1) return true;
+  if (items.length > 1) return true;
   console.info(
     'The linked folder should be the same root folder the server uses to analyze the project.',
   );
@@ -107,7 +105,7 @@ export async function chooseProjectFolders(
 /** The tree itself, opened without asking first: always at least what the user ticked, never "root alone". */
 export async function pickProjectFolders(
   root: string,
-  options: Omit<ChooseFoldersOptions, 'monorepo'>,
+  options: ChooseFoldersOptions,
   picker: FolderPicker,
 ): Promise<string[]> {
   const { inGitRepository, items, suggestProject, expandFolder } = options;
