@@ -427,6 +427,7 @@ describe('single-project final output', () => {
       {
         pipeline: {
           path: '.github/workflows/sonarqube.yml',
+          platform: 'github',
           nextSteps: 'Add a SonarQube analysis token as the repository secret SONAR_TOKEN.',
         },
       },

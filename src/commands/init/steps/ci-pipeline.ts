@@ -76,6 +76,7 @@ type WritePlan = Extract<CiPlan, { kind: 'write' }>;
 
 export interface GeneratedCiPipeline {
   path: string;
+  platform: WritePlan['platform'];
   /** What the user still has to do, for the final output. */
   nextSteps: string;
 }
@@ -136,7 +137,7 @@ export async function generateCiPipeline(
     }
     writePipeline(plan, target.projectKey, auth.serverUrl);
     console.success(`${change.done}.`);
-    return { path: plan.path, nextSteps: nextSteps(plan) };
+    return { path: plan.path, platform: plan.platform, nextSteps: nextSteps(plan) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`No CI pipeline was generated: ${reason}`);
