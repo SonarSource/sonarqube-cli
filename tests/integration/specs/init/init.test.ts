@@ -343,6 +343,7 @@ describe('sonar init', () => {
       expect(result.exitCode).toBe(0);
       expect(result.stderr).toContain('Could not check whether this repository is already bound');
       expect(result.stdout).toContain('Created project');
+      expect(result.stdout.match(/Organization: /g)).toHaveLength(1);
     },
     TIMEOUT,
   );
@@ -1447,6 +1448,8 @@ describe('sonar init', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain('Created project');
         expect(result.stdout).toContain(`/organizations/${ORG}/edit?category=binding`);
+        // The Organization step already names it, so the project step does not repeat it.
+        expect(result.stdout.match(/Organization: /g)).toHaveLength(1);
         expect(result.stdout).not.toContain('utm_');
         expect(provisionRequests(server)).toHaveLength(1);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(true);
@@ -3728,7 +3731,7 @@ describe('sonar init', () => {
         const result = await harness.run('init --help');
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toMatch(/link an\s+existing\s+SonarQube project/);
+        expect(result.stdout).toMatch(/links\s+an\s+existing\s+SonarQube\s+project/);
         expect(result.stdout).toContain('--dry-run');
         for (const option of [
           '--create',

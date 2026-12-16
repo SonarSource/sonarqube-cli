@@ -53,6 +53,13 @@ export class UsersClient {
       .map((result) => result.id ?? null);
   }
 
+  /** `null` when the response carries no `login`. */
+  getCurrentUserLogin(): ResultAsync<string | null, HttpClientError> {
+    return this.client
+      .get<{ login?: string }>('/api/users/current')
+      .map((result) => result.login ?? null);
+  }
+
   /**
    * Revoke a user token on the server by its name.
    *

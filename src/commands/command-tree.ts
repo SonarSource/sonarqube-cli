@@ -164,6 +164,7 @@ import { importHandler, type ImportOptions } from './import';
 import { collectProjectKeyOption } from './import/monorepo-projects.ts';
 import { collectRepoOption } from './import/repo-option.ts';
 import { init, type InitOptions } from './init';
+import { INIT_DESCRIPTION, initExtraHelp } from './init/help.ts';
 import { supportedIntegrations } from './integrate';
 import type { IntegrateAgentOptions } from './integrate/_common/types.ts';
 import { integrateAntigravity } from './integrate/antigravity';
@@ -989,9 +990,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       '[folder...]',
       'Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)',
     )
-    .description(
-      'Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository',
-    )
+    .description(INIT_DESCRIPTION)
     .stage(Stage.Beta())
     .rootHelp({
       category: 'setup',
@@ -1018,6 +1017,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .addOption(new SonarOption('--path [directory]').hideHelp())
     .addOption(new SonarOption('--root [folder]').hideHelp())
     .addOption(new SonarOption('--monorepo').hideHelp())
+    .addHelpText('after', initExtraHelp)
     .showUpdateNotification((opts) => !opts.nonInteractive)
     .anonymousAction((ctx, folders: string[], options: InitOptions) =>
       init({ ...options, folders }, ctx),
