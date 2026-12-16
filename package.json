@@ -176,6 +176,7 @@
     "typescript-eslint": "8.75.0"
   },
   "overrides": {
+    "@babel/core": "7.29.6",
     "@typescript-eslint/utils": "8.75.0",
     "cross-spawn": "7.1.2",
     "flatted": "3.6.1",
@@ -183,7 +184,8 @@
     "glob": "14.0.9",
     "hono": "4.13.23",
     "node-forge": "1.4.4",
-    "picomatch": "4.0.7"
+    "picomatch": "4.0.7",
+    "undici": "6.29.2"
   },
   "lint-staged": {
     "*.ts": [
