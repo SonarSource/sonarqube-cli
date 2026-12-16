@@ -32,6 +32,8 @@ import { discoverProjects } from '@/core/project-discovery/project-info.ts';
 import { unresolvedProjectError } from '@/core/project-discovery/unresolved-project.ts';
 import type { Console } from '@/core/ui/console.ts';
 
+import { resolveHelpConnection } from './help-connection.ts';
+
 // Commander may assign --help/-h to the optional [action] positional on some platforms.
 function buildForwardedArgs(
   action: string | undefined,
@@ -166,7 +168,11 @@ export async function runContextPassthrough(
 
   let env: NodeJS.ProcessEnv;
   if (isHelp) {
-    env = await buildContextAugmentationEnv();
+    // CAG gates commands such as `compass` on a per-organization cache keyed by URL plus organization, so help needs both but never a token.
+    const connection = await resolveHelpConnection(process.cwd(), options.ctx.console);
+    env = await buildContextAugmentationEnv(
+      connection && { organization: connection.organization, serverUrl: connection.serverUrl },
+    );
   } else {
     const authResult = await options.ctx.resolveAuth();
     if (authResult.isErr()) {
