@@ -21,6 +21,7 @@
 import { integrateBare } from '@/commands/integrate/integrate-bare.ts';
 import { AGENT_INTEGRATION_HANDLERS } from '@/commands/integrate/integration-handlers.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { CancelledByUserError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { resolveLookupPaths } from '@/core/host/git/lookup-path-resolver.ts';
 import { selectFeatureForLookupPaths } from '@/core/host/recorded-feature-resolver.ts';
@@ -54,6 +55,7 @@ export async function offerIntegrate(
     console.warn("No coding-agent setup was recorded. Run 'sonar integrate' to try again.");
     return 'failed';
   } catch (error) {
+    if (error instanceof CancelledByUserError) return 'declined';
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(
       `Could not set up your coding agents: ${reason}\nThe project setup is complete. Run 'sonar integrate' to try again.`,

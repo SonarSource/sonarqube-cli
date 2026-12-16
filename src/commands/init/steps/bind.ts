@@ -19,7 +19,7 @@
  */
 
 import { CloudBackend } from '@/commands/import/cloud-backend.ts';
-import { ImportApiClient } from '@/commands/import/import-api.ts';
+import { type AutoscanEligibility, ImportApiClient } from '@/commands/import/import-api.ts';
 import type { ImportPlan, ImportRepoOutcome } from '@/commands/import/import-backend.ts';
 import { resolveAlmKey, type ResolvedOrg, resolveOrg } from '@/commands/import/resolve-options.ts';
 import {
@@ -246,7 +246,7 @@ async function finishBoundNew(
   projectKey: string,
   projectRoot: string,
   deps: DetectDeps,
-  automaticAnalysis = false,
+  automaticAnalysis?: AutoscanEligibility,
 ): Promise<InitOutcome> {
   const { auth, http, console } = deps;
   const project = deps.telemetry?.project(0);

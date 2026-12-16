@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { AutoscanEligibility } from '@/commands/import/import-api.ts';
 import type { ResolvedOrg } from '@/commands/import/resolve-options.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 
@@ -158,7 +159,12 @@ export type InitOutcome =
   /** The directory `projectRoot` was mapped to a project that already existed on the server. */
   | { kind: 'linked'; projectKey: string; projectRoot: string }
   /** A project bound to the repository was created and mapped to the directory `projectRoot`. */
-  | { kind: 'bound'; projectKey: string; projectRoot: string; automaticAnalysis?: boolean }
+  | {
+      kind: 'bound';
+      projectKey: string;
+      projectRoot: string;
+      automaticAnalysis?: AutoscanEligibility;
+    }
   /** Nothing was linked or created: the user declined, or no project could be found or created. */
   | { kind: 'declined' }
   /** The account has no organization and the user declined to create one: nothing was created. */

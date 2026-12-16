@@ -43,6 +43,9 @@ export interface DopRepository {
   importedInCurrentOrg: boolean;
 }
 
+/** `unknown` means the check itself failed, which says nothing about whether Autoscan applies. */
+export type AutoscanEligibility = 'eligible' | 'ineligible' | 'unknown';
+
 export interface ProvisionedProject {
   projectKey: string;
 }
@@ -147,7 +150,7 @@ export class ImportApiClient {
   async importRepository(
     organization: string,
     installationKey: string,
-  ): Promise<{ projectKey: string; automaticAnalysis: boolean }> {
+  ): Promise<{ projectKey: string; automaticAnalysis: AutoscanEligibility }> {
     const result = await this.provisionProject(organization, installationKey);
     if (result.projects.length === 0) {
       throw new Error(
@@ -164,7 +167,7 @@ export class ImportApiClient {
    * Request SonarQube Cloud Autoscan eligibility/auto-enable for a newly provisioned project.
    * Best-effort: swallows failures so a hiccup here never fails the enclosing `sonar import` run.
    */
-  requestAutoscanEligibility(projectKey: string): Promise<boolean> {
+  requestAutoscanEligibility(projectKey: string): Promise<AutoscanEligibility> {
     return this.client
       .get<{ eligible?: boolean } | undefined>('/api/autoscan/eligibility', {
         autoEnable: true,
@@ -172,10 +175,10 @@ export class ImportApiClient {
         projectKey,
       })
       .match(
-        (result) => result?.eligible === true,
-        (error) => {
+        (result): AutoscanEligibility => (result?.eligible === true ? 'eligible' : 'ineligible'),
+        (error): AutoscanEligibility => {
           logger.debug('Failed to request autoscan eligibility', error);
-          return false;
+          return 'unknown';
         },
       );
   }

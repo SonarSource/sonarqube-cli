@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
+import { CancelledByUserError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
 import {
   agentDisplayName,
@@ -162,7 +162,7 @@ export async function integrateBare(
     })),
   );
 
-  if (!selected) throw new CommandFailedError('No integration selected');
+  if (!selected) throw new CancelledByUserError('No integration selected');
 
   await selected.handler({ ...options, isFromRouter: true }, ctx);
 }

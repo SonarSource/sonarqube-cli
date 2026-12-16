@@ -24,7 +24,7 @@ import { offerIntegrate, offerIntegrateStep } from '@/commands/init/steps/integr
 import { InitTelemetryRecorder } from '@/commands/init/telemetry/init-telemetry-recorder.ts';
 import * as integrateBareModule from '@/commands/integrate/integrate-bare.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { CancelledByUserError, CommandFailedError } from '@/core/commands/command-error.ts';
 import { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { getDefaultState, type InstalledIntegrationFeature } from '@/core/state/state.ts';
 import * as stateRepository from '@/core/state/state-repository.ts';
@@ -153,6 +153,14 @@ describe('offerIntegrate', () => {
     const { ctx } = setup(null);
 
     expect(await offerIntegrate(ctx, AUTH)).toBe('declined');
+  });
+
+  it('treats Ctrl+C in the tool menu as a decline', async () => {
+    const { console, ctx } = setup(true);
+    integrateBare().mockRejectedValue(new CancelledByUserError('No integration selected'));
+
+    expect(await offerIntegrate(ctx, AUTH)).toBe('declined');
+    expect(console.findCall('warn', 'coding agents')).toBeUndefined();
   });
 
   it('warns with the manual hint when integrate fails, without throwing', async () => {

@@ -328,36 +328,54 @@ describe('single-project final output', () => {
     connectionType: 'cloud',
   } as ResolvedAuth;
 
-  it.each([true, false])('orders final blocks for automatic analysis %s', (automaticAnalysis) => {
-    const console = new FakeConsole();
-    renderInitOutcome(
-      { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
-      auth,
-      console,
-      false,
-      { agents: 'declined' },
-    );
-    expect(console.calls.map((call) => call.method)).toEqual([
-      'phase',
-      'phase',
-      'text',
-      'print',
-      'note',
-      'outro',
-    ]);
-    expect(console.calls[0]?.args[0]).toBe('Analysis');
-    expect(console.calls[1]?.args[0]).toBe('Summary');
-    expect(console.calls[4]?.args).toEqual([
-      expect.arrayContaining([
-        expect.stringContaining('Commit .sonar-config.json. Run sonar integrate'),
-      ]),
-      "What's next",
-    ]);
-    expect(console.calls[5]?.args[0]).toBe(
-      automaticAnalysis
-        ? 'Setup complete. Results in a few minutes.'
-        : 'Setup complete. Created project key.',
-    );
+  it.each(['eligible', 'ineligible', 'unknown'] as const)(
+    'orders final blocks for automatic analysis %s',
+    (automaticAnalysis) => {
+      const console = new FakeConsole();
+      renderInitOutcome(
+        { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
+        auth,
+        console,
+        false,
+        { agents: 'declined' },
+      );
+      expect(console.calls.map((call) => call.method)).toEqual([
+        'phase',
+        'phase',
+        'text',
+        'print',
+        'note',
+        'outro',
+      ]);
+      expect(console.calls[0]?.args[0]).toBe('Analysis');
+      expect(console.calls[1]?.args[0]).toBe('Summary');
+      expect(console.calls[4]?.args).toEqual([
+        expect.arrayContaining([
+          expect.stringContaining('Commit .sonar-config.json. Run sonar integrate'),
+        ]),
+        "What's next",
+      ]);
+      expect(console.calls[5]?.args[0]).toBe(
+        automaticAnalysis === 'eligible'
+          ? 'Setup complete. Results in a few minutes.'
+          : 'Setup complete. Created project key.',
+      );
+    },
+  );
+
+  it('tells a failed eligibility check apart from a refusal', () => {
+    const render = (automaticAnalysis: 'ineligible' | 'unknown') => {
+      const console = new FakeConsole();
+      renderInitOutcome(
+        { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
+        auth,
+        console,
+      );
+      return JSON.stringify(console.calls);
+    };
+    expect(render('ineligible')).toContain('This project should be analyzed in CI');
+    expect(render('unknown')).toContain('Could not check whether SonarQube Cloud');
+    expect(render('unknown')).not.toContain('This project should be analyzed in CI');
   });
 
   it('reports agent changes and omits the integration next step after success', () => {
@@ -391,7 +409,7 @@ describe('single-project final output', () => {
   it('uses administrator guidance for Server', () => {
     const console = new FakeConsole();
     renderInitOutcome(
-      { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis: true },
+      { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis: 'eligible' },
       { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
       console,
     );
@@ -406,7 +424,12 @@ describe('single-project final output', () => {
       { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
       console,
       false,
-      { pipeline: '.github/workflows/sonarqube.yml' },
+      {
+        pipeline: {
+          path: '.github/workflows/sonarqube.yml',
+          nextSteps: 'Add a SonarQube analysis token as the repository secret SONAR_TOKEN.',
+        },
+      },
     );
     const output = JSON.stringify(console.calls);
     expect(output).toContain('CI analysis is configured in .github/workflows/sonarqube.yml');

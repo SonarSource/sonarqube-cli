@@ -44,18 +44,21 @@ describe('ImportApiClient.importRepository', () => {
 
     expect(await client().importRepository('org', 'install-key')).toEqual({
       projectKey: 'org_repository',
-      automaticAnalysis: false,
+      automaticAnalysis: 'ineligible',
     });
   });
 
-  it.each([true, false])('returns autoscan eligibility %s', async (eligible) => {
+  it.each([
+    [true, 'eligible'],
+    [false, 'ineligible'],
+  ] as const)('returns autoscan eligibility %s as %s', async (eligible, expected) => {
     fetchSpy = mockFetch({ eligible });
-    expect(await client().requestAutoscanEligibility('project')).toBe(eligible);
+    expect(await client().requestAutoscanEligibility('project')).toBe(expected);
   });
 
-  it('uses CI when the autoscan request fails', async () => {
+  it('reports an unknown eligibility when the autoscan request fails', async () => {
     fetchSpy = mockFetch({ errors: [{ msg: 'unavailable' }] }, { status: 503 });
-    expect(await client().requestAutoscanEligibility('project')).toBe(false);
+    expect(await client().requestAutoscanEligibility('project')).toBe('unknown');
   });
 
   it('keeps all refusal details in one TTY progress row across redraws', async () => {

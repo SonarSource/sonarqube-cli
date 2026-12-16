@@ -88,12 +88,15 @@ describe('sonar init', () => {
         .withDopRepositories(ORG, [{ id: 'repo-1', name: 'repository', slug }]);
   }
 
-  it.each([true, false])(
-    'shows final blocks using autoscan success %s',
-    async (success) => {
+  it.each(['eligible', 'ineligible', 'unknown'] as const)(
+    'shows final blocks for autoscan eligibility %s',
+    async (eligibility) => {
+      const success = eligibility === 'eligible';
       await signInToCloud((server) => {
         withImportableRepo('github', 'example/repository')(server);
-        if (!success) server.withAutoscanEligibilityError(503);
+        if (eligibility === 'ineligible')
+          server.withAutoscanEligibilityError(200, JSON.stringify({ eligible: false }));
+        if (eligibility === 'unknown') server.withAutoscanEligibilityError(503);
       });
       withRemote(GITHUB_REMOTE);
       const result = await harness.run('init --bind --non-interactive');
@@ -109,7 +112,9 @@ describe('sonar init', () => {
       expect(result.stdout).toContain(
         success
           ? 'Automatic analysis started on SonarQube Cloud'
-          : 'Add SonarQube analysis to your pipeline',
+          : eligibility === 'unknown'
+            ? 'Could not check whether SonarQube Cloud'
+            : 'This project should be analyzed in CI',
       );
       expect(result.stdout.trim().split('\n').at(-1)).toContain(
         success ? 'Setup complete. Results in a few minutes.' : 'Setup complete. Created project',
@@ -1006,7 +1011,7 @@ describe('sonar init', () => {
     );
 
     it(
-      'runs sonar integrate when the user accepts, and still succeeds when it is abandoned',
+      'treats Ctrl+C in the integrate tool menu as a decline',
       async () => {
         const session = await startLinkedInit();
         await session.accept(INTEGRATE_PROMPT);
@@ -1015,8 +1020,9 @@ describe('sonar init', () => {
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout + result.stderr).toContain('Could not set up your coding agents');
-        expect(result.stdout + result.stderr).toContain("Run 'sonar integrate' to try again.");
+        expect(result.stdout + result.stderr).not.toContain('Could not set up your coding agents');
+        expect(result.stdout + result.stderr).not.toContain('Onboarding cancelled.');
+        expect(result.stdout).toContain('Project dashboard:');
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
       },
       TIMEOUT,

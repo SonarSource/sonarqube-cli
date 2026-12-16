@@ -21,14 +21,14 @@
 import { runWithConcurrencyLimit } from '@/core/concurrency/concurrency-pool.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-import type { DopRepository } from './import-api.ts';
+import type { AutoscanEligibility, DopRepository } from './import-api.ts';
 import type { MonorepoProject } from './monorepo-projects.ts';
 import type { RepoResolution, ResolvedRepo } from './resolve-options';
 import type { ImportPlanOptions } from './types';
 
 /** What happened to one repository, when more than "imported" is worth saying. */
 export interface ImportRepoOutcome {
-  automaticAnalysis?: boolean;
+  automaticAnalysis?: AutoscanEligibility;
   detail?: string;
   projectKey?: string;
 }

@@ -23,18 +23,21 @@ import { dim } from '@/core/ui/colors.ts';
 import type { Console, PhaseItem } from '@/core/ui/console.ts';
 
 import type { InitOutcome } from './init-outcome.ts';
+import type { GeneratedCiPipeline } from './steps/ci-pipeline.ts';
 import type { AgentSetupResult } from './steps/integrate.ts';
 import { projectDashboardUrl } from './steps/mapping.ts';
 
 export interface InitRunChanges {
   signedIn?: boolean;
-  pipeline?: string;
+  pipeline?: GeneratedCiPipeline;
   login?: string | null;
   agents?: AgentSetupResult;
 }
 
 const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';
 const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
+const UNKNOWN_ANALYSIS =
+  'Could not check whether SonarQube Cloud can analyze this project automatically. If no analysis starts within a few minutes, add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
 const CI_ANALYSIS =
   'This project should be analyzed in CI. Add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
 
@@ -50,7 +53,7 @@ export function renderSingleProjectOutcome(
 
   const automatic =
     outcome.kind === 'bound' &&
-    outcome.automaticAnalysis === true &&
+    outcome.automaticAnalysis === 'eligible' &&
     auth.connectionType === 'cloud';
   const analysis = analysisGuidance(outcome, auth, changes.pipeline);
   console.phase('Analysis', [
@@ -65,7 +68,7 @@ export function renderSingleProjectOutcome(
     changes.agents === 'success' || changes.agents === 'already_done'
       ? ''
       : ' Run sonar integrate to set up coding agents.';
-  const pipelineFile = changes.pipeline ? ' and ' + changes.pipeline : '';
+  const pipelineFile = changes.pipeline ? ' and ' + changes.pipeline.path : '';
   console.note(
     [`Commit .sonar-config.json${pipelineFile}.${integrate}`, ...(automatic ? [] : [analysis])],
     "What's next",
@@ -77,13 +80,12 @@ export function renderSingleProjectOutcome(
 function analysisGuidance(
   outcome: Extract<InitOutcome, { kind: 'linked' | 'bound' }>,
   auth: ResolvedAuth,
-  pipeline: string | undefined,
+  pipeline: GeneratedCiPipeline | undefined,
 ): string {
-  if (pipeline) {
-    return `CI analysis is configured in ${pipeline}. Add a SonarQube analysis token as SONAR_TOKEN in your CI settings, then review, commit and push the file.`;
-  }
+  if (pipeline) return `CI analysis is configured in ${pipeline.path}. ${pipeline.nextSteps}`;
   if (auth.connectionType === 'on-premise') return SERVER_ANALYSIS;
-  return outcome.kind === 'linked' ? PUSH_ANALYSIS : CI_ANALYSIS;
+  if (outcome.kind === 'linked') return PUSH_ANALYSIS;
+  return outcome.automaticAnalysis === 'unknown' ? UNKNOWN_ANALYSIS : CI_ANALYSIS;
 }
 
 function completionMessage(
@@ -136,7 +138,7 @@ function renderSummary(
     { text: 'Saved .sonar-config.json', status: 'done' },
   ];
   if (changes.signedIn) items.unshift({ text: 'Signed in to SonarQube', status: 'done' });
-  if (changes.pipeline) items.push({ text: `Generated ${changes.pipeline}`, status: 'done' });
+  if (changes.pipeline) items.push({ text: `Generated ${changes.pipeline.path}`, status: 'done' });
   if (changes.agents === 'success')
     items.push({ text: 'Configured coding agents', status: 'done' });
   console.phase('Summary', items);

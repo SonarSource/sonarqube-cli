@@ -93,7 +93,7 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
         expect(result.stdout).toContain(`Commit .sonar-config.json and ${WORKFLOW}`);
         expect(result.stdout).not.toContain('Ask your SonarQube admin');
         expect(result.stdout).toContain(
-          `Next: add a SonarQube analysis token as the repository secret SONAR_TOKEN, review ${WORKFLOW}, then commit and push it.`,
+          `Add a SonarQube analysis token as the repository secret SONAR_TOKEN, review ${WORKFLOW}, then commit and push it.`,
         );
       },
       TIMEOUT,
@@ -430,6 +430,62 @@ describe('sonar init: CI pipeline on SonarQube Server', () => {
     },
     TIMEOUT,
   );
+
+  describe('final output without a generated pipeline', () => {
+    beforeEach(() => {
+      withRemote('https://dev.azure.com/example/project/_git/repository');
+    });
+
+    it(
+      'points to the administrator and ends on the linked project',
+      async () => {
+        await startServer();
+
+        const result = await harness.run(LINK);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Ask your SonarQube admin to add SonarQube analysis');
+        expect(result.stdout).toContain('Commit .sonar-config.json.');
+        expect(result.stdout.trim().split('\n').at(-1)).toContain(
+          `Setup complete. Linked to ${PROJECT}.`,
+        );
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'reports a repeated run as already set up',
+      async () => {
+        await startServer();
+        await harness.run(LINK);
+
+        const result = await harness.run('init --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain(`already linked to the SonarQube project '${PROJECT}'`);
+        expect(result.stdout).toContain('Ask your SonarQube admin to add SonarQube analysis');
+        expect(result.stdout.trim().split('\n').at(-1)).toContain(
+          'Already set up. Nothing changed.',
+        );
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'fails without writing a mapping when the project does not exist on the server',
+      async () => {
+        await startServer();
+
+        const result = await harness.run('init --link missing-project --non-interactive');
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout + result.stderr).toContain('missing-project');
+        expect(result.stdout).not.toContain('Setup complete');
+        expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+      },
+      TIMEOUT,
+    );
+  });
 
   it(
     'says no pipeline can be generated for an Azure DevOps repository',

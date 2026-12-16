@@ -76,7 +76,8 @@ type WritePlan = Extract<CiPlan, { kind: 'write' }>;
 
 export interface GeneratedCiPipeline {
   path: string;
-  platform: WritePlan['platform'];
+  /** What the user still has to do, for the final output. */
+  nextSteps: string;
 }
 
 function skip(reason: string): CiPlan {
@@ -135,8 +136,7 @@ export async function generateCiPipeline(
     }
     writePipeline(plan, target.projectKey, auth.serverUrl);
     console.success(`${change.done}.`);
-    console.info(nextSteps(plan));
-    return { path: plan.path, platform: plan.platform };
+    return { path: plan.path, nextSteps: nextSteps(plan) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`No CI pipeline was generated: ${reason}`);
@@ -238,5 +238,5 @@ function nextSteps(plan: WritePlan): string {
     plan.platform === 'github'
       ? `the repository secret ${SONAR_TOKEN}`
       : `the CI/CD variable ${SONAR_TOKEN}`;
-  return `Next: add a SonarQube analysis token as ${secret}, review ${plan.path}, then commit and push it.`;
+  return `Add a SonarQube analysis token as ${secret}, review ${plan.path}, then commit and push it.`;
 }
