@@ -237,17 +237,15 @@ async function onboard(
     renderDryRunClosing(outcome, console);
     return;
   }
-  let agents: AgentSetupResult = 'skipped';
-  try {
-    agents = await offerIntegrateStep(ctx, auth, interactive, telemetry, projectRoot);
-  } finally {
-    renderInitOutcome(outcome, auth, console, false, {
-      agents,
-      signedIn,
-      pipeline,
-      login,
-    });
-  }
+  // A throw here skips the closing: a success outro must not precede the error.
+  const agents: AgentSetupResult = await offerIntegrateStep(
+    ctx,
+    auth,
+    interactive,
+    telemetry,
+    projectRoot,
+  );
+  renderInitOutcome(outcome, auth, console, false, { agents, signedIn, pipeline, login });
 }
 
 interface RunSettings {
