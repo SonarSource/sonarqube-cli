@@ -92,7 +92,7 @@
       'const route=h=>{const u=new URL(h,"http://x/");const q=u.searchParams;let k=null;' +
       'if(u.pathname.endsWith("/trial.html"))k="trial|"+q.get("run")+"|"+q.get("trial");' +
       'else if(u.pathname.endsWith("/run.html"))k="run|"+q.get("run");' +
-      'else if(u.pathname.endsWith("/")||u.pathname.endsWith("/index.html"))k=P.home?"home":START;' +
+      'else if(u.pathname.endsWith("/")||u.pathname.endsWith("/index.html"))k=P.home?"home":null;' +
       'return k&&P[k]?k:null;};' +
       'f.addEventListener("load",()=>{const d=f.contentDocument;' +
       'd.querySelectorAll("a[href]").forEach(a=>{const h=a.getAttribute("href");if(h.startsWith("#"))return;' +
