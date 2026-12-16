@@ -77,7 +77,7 @@ export async function pickFolders(
   if (folders === undefined) {
     return { kind: 'project', projectRoot: targetDir };
   }
-  if (folders.length === 1 && !options.monorepo) {
+  if (folders.length === 1) {
     return { kind: 'project', projectRoot: folders[0] };
   }
   return { kind: 'monorepo', roots: toRoots(targetDir, folders) };
@@ -120,7 +120,7 @@ export async function chooseLinkFolder(
   for (;;) {
     let selection: FolderSelection;
     try {
-      selection = await pickFolders(projectRoot, { monorepo: false }, deps);
+      selection = await pickFolders(projectRoot, {}, deps);
     } catch (error) {
       if (error instanceof FolderSelectionCancelledError) {
         return { cancelled: true };

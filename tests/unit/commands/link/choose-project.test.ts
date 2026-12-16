@@ -33,12 +33,16 @@ import {
   DiscoveredProjects,
 } from '@/core/project-discovery/project-discovery-result.ts';
 import * as projectInfo from '@/core/project-discovery/project-info.ts';
-import { sharedProjectConfigFile } from '@/core/project-discovery/shared-project-config.ts';
+import {
+  sharedProjectConfigFile,
+  throwOnInvalidConfig,
+} from '@/core/project-discovery/shared-project-config.ts';
 import { errAsync, okAsync } from '@/core/result.ts';
 import { TransportError } from '@/core/server/errors.ts';
 import { ProjectsClient } from '@/core/server/projects.ts';
 import type { ProjectsSearchResponse } from '@/core/server/types.ts';
 
+import { chooseProjectKey } from '../../../../src/commands/link/choose-project.ts';
 import { link } from '../../../../src/commands/link/index.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
 
@@ -90,6 +94,8 @@ describe('link without a project key', () => {
   beforeEach(() => {
     fake = new FakeConsole();
     ctx = new CommandAuthenticatedInvocationContext(auth, fake);
+    // Without arguments link first asks which folder to link; these tests take the repository root.
+    spyOn(fake, 'selectPrompt').mockResolvedValue(true);
     gitRootSpy = spyOn(gitWorktree, 'resolveGitRepoRoot').mockResolvedValue(process.cwd());
     saveSpy = spyOn(sharedProjectConfigFile, 'writeItems').mockResolvedValue(undefined);
     entriesSpy = spyOn(sharedProjectConfigFile, 'readItems').mockResolvedValue([]);
@@ -119,7 +125,7 @@ describe('link without a project key', () => {
       discovered([mapping('discovered')]);
       findSpy.mockReturnValue(okAsync({ key: 'discovered', name: 'Discovered Project' }));
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(
         fake.findCall('confirmPrompt', `Link ${root} to Discovered Project (discovered)?`),
@@ -129,7 +135,7 @@ describe('link without a project key', () => {
     });
 
     it('runs discovery with the auth and silently, so output does not mix with prompts', async () => {
-      await link(undefined, { path: '.' }, ctx).catch(() => undefined);
+      await link([], {}, ctx).catch(() => undefined);
 
       expect(discoverSpy).toHaveBeenCalledWith(
         root,
@@ -140,7 +146,7 @@ describe('link without a project key', () => {
     it('does not propose a discovered key the server does not know', async () => {
       discovered([mapping('stale')]);
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(fake.findCall('confirmPrompt', 'Link')).toBeUndefined();
       expect(writtenKey()).toBe('found');
@@ -150,7 +156,7 @@ describe('link without a project key', () => {
       discovered([mapping('maybe')]);
       findSpy.mockReturnValue(errAsync(new TransportError('boom')));
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(fake.findCall('confirmPrompt', 'Link')).toBeUndefined();
       expect(searchSpy).toHaveBeenCalled();
@@ -161,7 +167,7 @@ describe('link without a project key', () => {
       findSpy.mockReturnValue(okAsync({ key: 'discovered', name: 'Discovered' }));
       fake.queueResponse(false);
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(writtenKey()).toBe('found');
     });
@@ -169,7 +175,7 @@ describe('link without a project key', () => {
     it('skips a candidate recorded against another server', async () => {
       discovered([{ ...mapping('elsewhere'), serverUrl: 'https://other.example.com' }]);
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(findSpy).not.toHaveBeenCalled();
     });
@@ -177,7 +183,7 @@ describe('link without a project key', () => {
     it('reports a directory already covered by .sonar-config.json and keeps the link by default', async () => {
       linked(['already', '.']);
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(fake.findCall('info', 'is already linked to project already')).toBeDefined();
       expect(fake.findCall('confirmPrompt', 'Link it to another project instead?')).toBeDefined();
@@ -189,7 +195,12 @@ describe('link without a project key', () => {
     it('names the nearest covering project, not an enclosing one listed first', async () => {
       linked(['outer', '.'], ['inner', 'src']);
 
-      await link(undefined, { path: 'src' }, ctx);
+      await chooseProjectKey(
+        join(root, 'src'),
+        false,
+        await sharedProjectConfigFile.readItems(root, throwOnInvalidConfig),
+        ctx,
+      );
 
       expect(fake.findCall('info', 'is already linked to project inner')).toBeDefined();
       expect(fake.findCall('info', 'is already linked to project outer')).toBeUndefined();
@@ -199,7 +210,7 @@ describe('link without a project key', () => {
       linked(['already', '.']);
       fake.queueResponse(true);
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(findSpy).not.toHaveBeenCalled();
       expect(writtenKey()).toBe('found');
@@ -210,36 +221,34 @@ describe('link without a project key', () => {
       fake.queueResponse(null);
 
       // eslint-disable-next-line @typescript-eslint/await-thenable
-      await expect(link(undefined, { path: '.' }, ctx)).rejects.toThrow(
-        'Project selection cancelled',
-      );
+      await expect(link([], {}, ctx)).rejects.toThrow('Project selection cancelled');
     });
 
     it('does not propose mappings of other directories in monorepo mode', async () => {
       linked(['src', 'src']);
 
-      await link(undefined, { path: '.', monorepo: true }, ctx);
+      const key = await chooseProjectKey(
+        root,
+        true,
+        await sharedProjectConfigFile.readItems(root, throwOnInvalidConfig),
+        ctx,
+      );
 
       expect(findSpy).not.toHaveBeenCalled();
       expect(fake.findCall('info', 'already linked')).toBeUndefined();
-      expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [
-        expect.objectContaining({ entry: expect.objectContaining({ projectKey: 'src' }) }),
-        expect.objectContaining({ entry: expect.objectContaining({ projectKey: 'found' }) }),
-      ]);
+      expect(key).toBe('found');
     });
 
-    it('offers a repo-wide suggestion for the --path directory in monorepo mode', async () => {
+    it('offers a repo-wide suggestion for a ticked folder in monorepo mode', async () => {
       discovered([mapping('repo-wide')]);
       findSpy.mockReturnValue(okAsync({ key: 'repo-wide', name: 'Repo Wide' }));
 
-      await link(undefined, { path: '.', monorepo: true }, ctx);
+      const key = await chooseProjectKey(root, true, [], ctx);
 
       expect(
         fake.findCall('confirmPrompt', `Link ${root} to Repo Wide (repo-wide)?`),
       ).toBeDefined();
-      expect(saveSpy).toHaveBeenCalledWith(process.cwd(), [
-        expect.objectContaining({ entry: expect.objectContaining({ projectKey: 'repo-wide' }) }),
-      ]);
+      expect(key).toBe('repo-wide');
     });
   });
 
@@ -248,7 +257,7 @@ describe('link without a project key', () => {
       searchSpy.mockReturnValue(okAsync(searchResult(['a', 'b'])));
       fake.queueResponse({ query: 'my term', pick: 'b' });
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(searchSpy).toHaveBeenCalledWith(expect.objectContaining({ q: 'my term' }));
       expect(fake.findCall('searchPrompt', 'Choose a project')).toBeDefined();
@@ -256,7 +265,7 @@ describe('link without a project key', () => {
     });
 
     it('lists everything for an empty query', async () => {
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(searchSpy.mock.calls.at(0)?.[0].q).toBeUndefined();
       expect(writtenKey()).toBe('found');
@@ -266,7 +275,7 @@ describe('link without a project key', () => {
       searchSpy.mockReturnValue(okAsync(searchResult(['a', 'b'], 2175)));
       const searchPrompt = spyOn(fake, 'searchPrompt');
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       expect(searchSpy.mock.calls.at(0)?.[0].ps).toBe(10);
       expect(searchPrompt).toHaveBeenCalledWith(
@@ -281,7 +290,7 @@ describe('link without a project key', () => {
       const searchPrompt = spyOn(fake, 'searchPrompt');
       searchSpy.mockReturnValue(okAsync(searchResult(['a'])));
 
-      await link(undefined, { path: '.' }, ctx);
+      await link([], {}, ctx);
 
       const results = await searchPrompt.mock.calls.at(0)?.[1].search('a');
       expect(results).toEqual({
@@ -294,9 +303,7 @@ describe('link without a project key', () => {
       searchSpy.mockReturnValue(errAsync(new TransportError('down')));
 
       // eslint-disable-next-line @typescript-eslint/await-thenable
-      await expect(link(undefined, { path: '.' }, ctx)).rejects.toThrow(
-        'Could not search projects',
-      );
+      await expect(link([], {}, ctx)).rejects.toThrow('Could not search projects');
       expect(saveSpy).not.toHaveBeenCalled();
     });
   });
@@ -306,7 +313,7 @@ describe('link without a project key', () => {
       fake.setCanPrompt(false);
 
       // eslint-disable-next-line @typescript-eslint/await-thenable
-      await expect(link(undefined, { path: '.' }, ctx)).rejects.toThrow('cannot prompt');
+      await expect(link([], {}, ctx)).rejects.toThrow('cannot prompt');
       expect(discoverSpy).not.toHaveBeenCalled();
       expect(saveSpy).not.toHaveBeenCalled();
     });
@@ -315,9 +322,7 @@ describe('link without a project key', () => {
       fake.queueResponse(null);
 
       // eslint-disable-next-line @typescript-eslint/await-thenable
-      await expect(link(undefined, { path: '.' }, ctx)).rejects.toThrow(
-        'Project selection cancelled',
-      );
+      await expect(link([], {}, ctx)).rejects.toThrow('Project selection cancelled');
       expect(saveSpy).not.toHaveBeenCalled();
     });
 
@@ -327,13 +332,11 @@ describe('link without a project key', () => {
       fake.queueResponse(null);
 
       // eslint-disable-next-line @typescript-eslint/await-thenable
-      await expect(link(undefined, { path: '.' }, ctx)).rejects.toThrow(
-        'Project selection cancelled',
-      );
+      await expect(link([], {}, ctx)).rejects.toThrow('Project selection cancelled');
     });
 
     it('never discovers or prompts when the key is given', async () => {
-      await link('explicit', { path: '.' }, ctx);
+      await link(['explicit'], {}, ctx);
 
       expect(discoverSpy).not.toHaveBeenCalled();
       expect(fake.findCall('searchPrompt', 'Choose a project')).toBeUndefined();

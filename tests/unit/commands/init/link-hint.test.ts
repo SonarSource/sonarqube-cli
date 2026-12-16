@@ -18,10 +18,15 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'bun:test';
 
 import { createCommandTree } from '@/commands/command-tree.ts';
-import { linkCommand } from '@/commands/init/steps/mapping.ts';
+import { linkCommand, linkCommandFor } from '@/commands/init/steps/mapping.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
 
@@ -31,11 +36,8 @@ function posixWords(command: string): string[] {
   );
 }
 
-function parseWithLinkCommand(hint: string): {
-  operands: string[];
-  unknown: string[];
-  path: string | undefined;
-} {
+/** What `sonar link` reads from the hint: its operands, with no option left unrecognized. */
+function parseWithLinkCommand(hint: string): { operands: string[]; unknown: string[] } {
   const words = posixWords(hint);
   expect(words.slice(0, 2)).toEqual(['sonar', 'link']);
   const link = createCommandTree({ console: new FakeConsole() }).commands.find(
@@ -45,49 +47,65 @@ function parseWithLinkCommand(hint: string): {
     throw new Error('the link command is not registered');
   }
   const { operands, unknown } = link.parseOptions(words.slice(2));
-  return { operands, unknown, path: link.opts<{ path?: string }>().path };
+  return { operands, unknown };
 }
 
 describe.skipIf(process.platform === 'win32')('linkCommand', () => {
-  it('is accepted by `sonar link` for a project at the root, which needs no --path', () => {
-    // With a key, `sonar link` links the repository root when --path is absent.
+  it('names only the key for a project at the root, which replaces the links', () => {
     expect(parseWithLinkCommand(linkCommand('my_key', '.', undefined))).toEqual({
       operands: ['my_key'],
       unknown: [],
-      path: undefined,
     });
   });
 
-  it('is accepted by `sonar link` for a nested project', () => {
+  it('names the folder for a nested project, which keeps the other links', () => {
     expect(parseWithLinkCommand(linkCommand('my_key', 'services/api', undefined))).toEqual({
-      operands: ['my_key'],
+      operands: ['services/api=my_key'],
       unknown: [],
-      path: 'services/api',
     });
   });
 
   it('keeps a path with spaces and quotes as one argument', () => {
     const path = "my app/it's";
     expect(parseWithLinkCommand(linkCommand('my_key', path, undefined))).toEqual({
-      operands: ['my_key'],
+      operands: [`${path}=my_key`],
       unknown: [],
-      path,
     });
   });
 
-  it('adds --monorepo, which `sonar link` accepts, for a root of a monorepo', () => {
-    const hint = linkCommand('my_key', 'services/api', undefined, true);
+  it('names the root as a folder for a root of a monorepo, so the other links stay', () => {
+    const hint = linkCommand('my_key', '.', undefined, true);
 
-    expect(hint).toBe('sonar link --monorepo my_key --path services/api');
-    const link = createCommandTree({ console: new FakeConsole() }).commands.find(
-      (command) => command.name() === 'link',
-    );
-    const { unknown } = link!.parseOptions(posixWords(hint).slice(2));
-    expect(unknown).toEqual([]);
-    expect(link!.opts<{ monorepo: boolean }>().monorepo).toBe(true);
+    expect(hint).toBe('sonar link .=my_key');
+    expect(parseWithLinkCommand(hint)).toEqual({ operands: ['.=my_key'], unknown: [] });
   });
 
   it('prefixes the directory to run from', () => {
     expect(linkCommand('my_key', '.', '/work/repo')).toBe('cd /work/repo && sonar link my_key');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('linkCommandFor', () => {
+  it('runs a folder hint from the repository root, whichever folder it is shown in', async () => {
+    const repo = canonicalizePath(mkdtempSync(join(tmpdir(), 'link-hint-')));
+    mkdirSync(join(repo, 'services', 'api'), { recursive: true });
+    Bun.spawnSync(['git', 'init', '-q', repo]);
+    const original = process.cwd();
+    try {
+      process.chdir(join(repo, 'services'));
+      expect(await linkCommandFor('my_key', join(repo, 'services', 'api'))).toBe(
+        `cd ${repo} && sonar link services/api=my_key`,
+      );
+      // A bare key does not depend on the current folder.
+      expect(await linkCommandFor('my_key', repo)).toBe('sonar link my_key');
+
+      process.chdir(repo);
+      expect(await linkCommandFor('my_key', join(repo, 'services', 'api'))).toBe(
+        'sonar link services/api=my_key',
+      );
+    } finally {
+      process.chdir(original);
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

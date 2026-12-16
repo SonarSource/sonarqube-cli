@@ -55,7 +55,7 @@ import {
   type LinkedProjectProblem,
   reportLinkedProjectIssues,
 } from './linked-projects.ts';
-import { linkCommand, writeMapping } from './mapping.ts';
+import { linkCommandFor, writeMapping } from './mapping.ts';
 import {
   type BindableRoot,
   bindNewRoots,
@@ -383,7 +383,7 @@ export async function runMonorepo(
       }),
     ),
   );
-  reportRootProblems(roots, deps);
+  await reportRootProblems(roots, deps);
   deps.telemetry?.record('detect', 'success');
   deps.telemetry?.setProjects(
     roots.map(({ status }) => initPathOf(status)),
@@ -430,12 +430,15 @@ async function bindNewRootsTogether(
 }
 
 /** Said before any root is onboarded, while the user can still stop: these roots are left as they are. */
-function reportRootProblems(roots: readonly MonorepoRoot[], { auth, console }: DetectDeps): void {
+async function reportRootProblems(
+  roots: readonly MonorepoRoot[],
+  { auth, console }: DetectDeps,
+): Promise<void> {
   const issues: LinkedProjectIssue[] = [];
   for (const { path, mapping, status } of roots) {
     if (status.kind === 'conflict') {
       console.warn(
-        `${path} is already mapped to '${status.recordedKey}' in ${SHARED_PROJECT_CONFIG_FILE_NAME}, not '${mapping.projectKey}', so it was left as it is. Remap it with '${linkCommand(mapping.projectKey, path, undefined, true)}'.`,
+        `${path} is already mapped to '${status.recordedKey}' in ${SHARED_PROJECT_CONFIG_FILE_NAME}, not '${mapping.projectKey}', so it was left as it is. Remap it with '${await linkCommandFor(mapping.projectKey, mapping.projectRoot, true)}'.`,
       );
     } else if (status.kind === 'unavailable') {
       issues.push({ projectKey: mapping.projectKey, path, problem: status.problem });
@@ -502,8 +505,8 @@ function keyForUnkeyedRoot(
 }
 
 /**
- * Exactly 'sonar link --monorepo': a linked root is offered a relink, the others a detected
- * project or a search. One root's prompts finish before the next root's start. A root the user
+ * Exactly the folders ticked in the 'sonar link' tree: a linked root is offered a relink, the others
+ * a detected project or a search. One root's prompts finish before the next root's start. A root the user
  * keeps as it is stays out of the result.
  */
 function pickProjects(

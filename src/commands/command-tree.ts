@@ -20,6 +20,8 @@
 
 import { Argument, type Command, Help, InvalidArgumentError } from 'commander';
 
+import type { Severity } from '@/commands/analyze/severity.ts';
+import { SEVERITIES } from '@/commands/analyze/severity.ts';
 import type { CliRuntime } from '@/core/commands/cli-runtime.ts';
 import { createCliRuntime } from '@/core/commands/cli-runtime.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
@@ -87,8 +89,6 @@ import {
   DEFAULT_CONTAINER_FAIL_ON,
   DEFAULT_CONTAINER_TIMEOUT_SECS,
 } from './analyze/container-scanner-runner.ts';
-import type { Severity } from './analyze/dependency-risk-helpers/sca-scanner.ts';
-import { SEVERITIES } from './analyze/dependency-risk-helpers/view-model/build/severity.ts';
 import {
   analyzeDependencyRisks,
   type AnalyzeDependencyRisksOptions,
@@ -164,6 +164,7 @@ import { importHandler, type ImportOptions } from './import';
 import { collectProjectKeyOption } from './import/monorepo-projects.ts';
 import { collectRepoOption } from './import/repo-option.ts';
 import { init, type InitOptions } from './init';
+import { INIT_DESCRIPTION, initExtraHelp } from './init/help.ts';
 import { supportedIntegrations } from './integrate';
 import type { IntegrateAgentOptions } from './integrate/_common/types.ts';
 import { integrateAntigravity } from './integrate/antigravity';
@@ -184,6 +185,7 @@ import {
   type LinkOptions,
   listLinks,
   MAX_LINK_LIST_PAGE_SIZE,
+  validateLinkRequest,
 } from './link';
 import {
   DEFAULT_STATUSES,
@@ -255,22 +257,22 @@ Learn more: https://docs.sonarsource.com/sonarqube-server/advanced-security/anal
 ${projectKeyExtraHelp}`;
 
 const linkExtraHelp = `
-'sonar link <projectKey>' replaces the existing links with this one.
-Without a project key or --path, in an interactive terminal, 'sonar link' first asks whether to
-link the repository root (the default) or choose another folder. Linking the root alone replaces
-a single existing link. Choosing another, or passing --monorepo, or having several links already,
-opens a tree of the repository root and folders at any depth (Tab ticks one; typing searches
-folder names). Each ticked folder then gets a project, either one verified on the server or one
-found by search, and is added to the existing links. Scripts and CI must pass the key.
+'sonar link <projectKey>' links the repository root and replaces the existing links.
+'sonar link <folder>=<projectKey>' links that folder and keeps the other links; name several
+folders to link them in one run:
+  sonar link services/api=api_project services/web=web_project
+Folders are relative to the current directory and must be in the same git repository. Every
+project must already exist: 'sonar link' never creates one. Linking a folder again updates its link.
+
+Without arguments, in an interactive terminal, 'sonar link' first asks whether to link the
+repository root (the default) or choose another folder. Linking the root alone replaces a single
+existing link. Choosing another, or having several links already, opens a tree of the repository
+root and folders at any depth (Tab ticks one; typing searches folder names). Each ticked folder
+then gets a project, either one verified on the server or one found by search, and is added to the
+existing links. Scripts and CI must pass the key.
 'sonar link list --path <path>' lists the projects at, under or enclosing a file or directory.
 
-For a monorepo, use --monorepo to add directories to the existing links:
-  sonar link --monorepo api_project --path services/api
-  sonar link --monorepo web_project --path services/web
-
-Paths are relative to the repository root (the current directory outside Git).
 A single link is saved as project in .sonar-config.json, several as the projects array.
-Linking the same directory again updates its mapping.
 `;
 
 export interface CreateCommandTreeOptions {
@@ -988,9 +990,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       '[folder...]',
       'Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)',
     )
-    .description(
-      'Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository',
-    )
+    .description(INIT_DESCRIPTION)
     .stage(Stage.Beta())
     .rootHelp({
       category: 'setup',
@@ -1017,36 +1017,32 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .addOption(new SonarOption('--path [directory]').hideHelp())
     .addOption(new SonarOption('--root [folder]').hideHelp())
     .addOption(new SonarOption('--monorepo').hideHelp())
+    .addHelpText('after', initExtraHelp)
     .showUpdateNotification((opts) => !opts.nonInteractive)
     .anonymousAction((ctx, folders: string[], options: InitOptions) =>
       init({ ...options, folders }, ctx),
     );
 
-  // Overwrites the single .sonar-config.json project binding, or with --monorepo
-  // appends to (or updates) the `projects` array (barebones; UX will change)
+  // A bare key overwrites the .sonar-config.json links; `<folder>=<key>` arguments add to or update them.
   const linkCommand = COMMAND_TREE.command('link')
     .description('Link a project to the active connection in .sonar-config.json')
     .rootHelp({
       category: 'setup',
       summary: 'Link this directory to a project',
-      label: 'link [project-key]',
+      label: 'link [key|folder=key...]',
     })
     .argument(
-      '[projectKey]',
-      'SonarQube project key (omit to pick one: a verified suggestion, or a search)',
+      '[projectKeyOrFolders...]',
+      'A project key for the repository root, or <folder>=<project-key> for each folder (omit to pick one: a verified suggestion, or a search)',
     )
-    .option(
-      '--path <path>',
-      'Path to the project root, relative to the repository root (default: the root, or picked interactively without a key)',
-    )
-    .option(
-      '--monorepo',
-      'Add or update this directory among the existing links instead of replacing them',
-    )
+    // Removed options stay declared so they fail with a hint; positional options keep `link list --path` its own.
+    .enablePositionalOptions()
+    .addOption(new SonarOption('--path [path]').hideHelp())
+    .addOption(new SonarOption('--monorepo').hideHelp())
     .addHelpText('after', linkExtraHelp)
-    .authenticatedAction((ctx, projectKey: string | undefined, options: LinkOptions) =>
-      link(projectKey, options, ctx),
-    );
+    .authenticatedAction((ctx, args: string[], options: LinkOptions) => link(args, options, ctx), {
+      validate: (args: string[], options: LinkOptions) => validateLinkRequest(args, options),
+    });
 
   linkCommand
     .command('list')

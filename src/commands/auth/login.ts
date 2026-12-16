@@ -79,6 +79,7 @@ export async function authLogin(
   options: AuthLoginOptions,
   ctx: CommandInvocationContext,
   progress?: OrganizationSetupProgress,
+  onServerChosen?: (server: string, asked: boolean) => void,
 ): Promise<void> {
   const { console } = ctx;
   validateLoginOptions(options);
@@ -99,6 +100,7 @@ export async function authLogin(
   if (!isCloud) {
     await confirmServerTrust(server, console, resolved.configFile);
   }
+  onServerChosen?.(server, resolved.prompted === true);
 
   // SonarQube Server has no organizations, so --org cannot mean anything there. Dropping it here
   // keeps the recorded connection and the resolved organization consistent.

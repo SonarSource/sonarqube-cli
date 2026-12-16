@@ -22,6 +22,7 @@ import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import { shellQuote } from '@/core/host/shell-quote.ts';
+import { pathComparisonKey } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
 import {
   linkItem,
@@ -40,18 +41,32 @@ import { QualityGatesClient } from '@/core/server/quality-gates.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 /** Follows a `sonar link` hint: a plain link replaces the other links, which init would keep. */
-export const KEEP_OTHER_LINKS_NOTE = `Add --monorepo to keep the other links in ${SHARED_PROJECT_CONFIG_FILE_NAME}.`;
+export const KEEP_OTHER_LINKS_NOTE = `That replaces the other links in ${SHARED_PROJECT_CONFIG_FILE_NAME}; name the folder, as in 'sonar link .=<key>', to keep them.`;
 
-/** With `monorepo`, the command adds the link to the existing ones instead of replacing them. */
+/** `<folder>=<key>`, quoted as one word only when a part needs it: `=` is safe inside a word. */
+function folderArgument(path: string, projectKey: string): string {
+  const argument = `${path}=${projectKey}`;
+  // `shellQuote` quotes any `=`, so only the parts decide whether the word needs quotes.
+  const plain = shellQuote(path) === path && shellQuote(projectKey) === projectKey;
+  return plain ? argument : shellQuote(argument);
+}
+
+/** A folder argument adds the link to the existing ones; a bare key replaces them all. */
+function usesFolderArgument(path: string, monorepo: boolean): boolean {
+  return monorepo || path !== '.';
+}
+
+/** The command adds the link to the existing ones for a folder or with `monorepo`; a bare key replaces them all. */
 export function linkCommand(
   projectKey: string,
   path: string,
   runFrom: string | undefined,
   monorepo = false,
 ): string {
-  const monorepoOption = monorepo ? ' --monorepo' : '';
-  const pathOption = path === '.' ? '' : ` --path ${shellQuote(path)}`;
-  const link = `sonar link${monorepoOption} ${shellQuote(projectKey)}${pathOption}`;
+  const argument = usesFolderArgument(path, monorepo)
+    ? folderArgument(path, projectKey)
+    : shellQuote(projectKey);
+  const link = `sonar link ${argument}`;
   // Windows PowerShell 5.1, the default shell there, has no `&&`.
   const separator = process.platform === 'win32' ? '; ' : ' && ';
   return runFrom === undefined ? link : `cd ${shellQuote(runFrom)}${separator}${link}`;
@@ -76,19 +91,20 @@ export async function linkCommandFor(
 ): Promise<string> {
   const { targetDir } = await resolveProjectTarget(projectRoot);
   const { targetDir: linkRoot } = await resolveConfigDir(process.cwd());
-  return linkCommand(
-    projectKey,
-    relativeProjectPath(targetDir, projectRoot),
-    linkRoot === targetDir ? undefined : targetDir,
-    monorepo,
-  );
+  const path = relativeProjectPath(targetDir, projectRoot);
+  // Folder arguments are relative to the current directory, so they run from the repository root.
+  const needsCd =
+    linkRoot !== targetDir ||
+    (usesFolderArgument(path, monorepo) &&
+      pathComparisonKey(process.cwd()) !== pathComparisonKey(targetDir));
+  return linkCommand(projectKey, path, needsCd ? targetDir : undefined, monorepo);
 }
 
 const PROJECT_ORIGIN_LEAD = { created: 'Created', found: 'Found' } as const;
 
 /**
  * The project already exists on the server by now, so a failure here has to say how to finish.
- * The link always joins the existing ones; `monorepo` only puts `--monorepo` in the hint.
+ * The link always joins the existing ones; `monorepo` only makes the hint name the folder, even for the root.
  */
 export async function writeMapping(
   auth: ResolvedAuth,
@@ -123,7 +139,8 @@ export async function writeMapping(
     }
     const reason = error instanceof Error ? error.message : String(error);
     const command = await linkCommandFor(projectKey, projectRoot, monorepo);
-    const note = monorepo ? '' : `\n${KEEP_OTHER_LINKS_NOTE}`;
+    const path = relativeProjectPath(target.targetDir, projectRoot);
+    const note = usesFolderArgument(path, monorepo) ? '' : `\n${KEEP_OTHER_LINKS_NOTE}`;
     throw new MappingWriteError(
       `${PROJECT_ORIGIN_LEAD[origin]} project '${projectKey}', but could not save ${SHARED_PROJECT_CONFIG_FILE_NAME}: ${reason}`,
       `Fix the file, then map the project by running:\n  ${command}${note}`,
