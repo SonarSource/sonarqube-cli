@@ -42,7 +42,23 @@ describe('ImportApiClient.importRepository', () => {
   it('resolves to the key of the provisioned project', async () => {
     fetchSpy = mockFetch({ projects: [{ projectKey: 'org_repository' }] });
 
-    expect(await client().importRepository('org', 'install-key')).toBe('org_repository');
+    expect(await client().importRepository('org', 'install-key')).toEqual({
+      projectKey: 'org_repository',
+      automaticAnalysis: 'ineligible',
+    });
+  });
+
+  it.each([
+    [true, 'eligible'],
+    [false, 'ineligible'],
+  ] as const)('returns autoscan eligibility %s as %s', async (eligible, expected) => {
+    fetchSpy = mockFetch({ eligible });
+    expect(await client().requestAutoscanEligibility('project')).toBe(expected);
+  });
+
+  it('reports an unknown eligibility when the autoscan request fails', async () => {
+    fetchSpy = mockFetch({ errors: [{ msg: 'unavailable' }] }, { status: 503 });
+    expect(await client().requestAutoscanEligibility('project')).toBe('unknown');
   });
 
   it('keeps all refusal details in one TTY progress row across redraws', async () => {

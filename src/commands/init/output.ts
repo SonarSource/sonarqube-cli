@@ -23,12 +23,9 @@ import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import type { DryRunAction, InitOutcome, MonorepoRootResult } from './init-outcome.ts';
+import { type InitRunChanges, renderSingleProjectOutcome } from './single-project-output.ts';
 import { warnUnassigned } from './steps/bound-projects.ts';
-import {
-  isUnavailable,
-  type LinkedProjectIssue,
-  reportLinkedProjectIssues,
-} from './steps/linked-projects.ts';
+import { type LinkedProjectIssue, reportLinkedProjectIssues } from './steps/linked-projects.ts';
 import { dashboardUrlOn, projectDashboardUrl } from './steps/mapping.ts';
 
 const NO_MONOREPO_ROOTS = [
@@ -145,9 +142,9 @@ function describe(outcome: InitOutcome, auth: ResolvedAuth | undefined, dryRun: 
               `This directory is already linked to the SonarQube ${noun} ${keys} in .sonar-config.json.`,
             ]
           : []),
-        ...(outcome.issues.some((issue) => isUnavailable(issue)) || outcome.unassignedKeys?.length
+        ...(outcome.issues.length > 0 || outcome.unassignedKeys?.length
           ? []
-          : ['Nothing left to set up.']),
+          : ['Already set up. Nothing changed.']),
       ];
     }
     case 'linked':
@@ -164,13 +161,15 @@ function describe(outcome: InitOutcome, auth: ResolvedAuth | undefined, dryRun: 
   }
 }
 
-/** Prints what the run did, then the project dashboard link. The integrate offer follows it. */
+/** Prints final output after the optional coding-agent setup. */
 export function renderInitOutcome(
   outcome: InitOutcome,
   auth: ResolvedAuth | undefined,
   console: Console,
   dryRun = false,
+  changes: InitRunChanges = {},
 ): void {
+  if (!dryRun && auth && renderSingleProjectOutcome(outcome, auth, console, changes)) return;
   for (const line of describe(outcome, auth, dryRun)) {
     console.print(line);
   }

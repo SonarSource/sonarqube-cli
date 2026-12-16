@@ -88,7 +88,42 @@ describe('sonar init', () => {
         .withDopRepositories(ORG, [{ id: 'repo-1', name: 'repository', slug }]);
   }
 
-  /** Every successful run prints the dashboard link exactly once, before any integrate offer. */
+  it.each(['eligible', 'ineligible', 'unknown'] as const)(
+    'shows final blocks for autoscan eligibility %s',
+    async (eligibility) => {
+      const success = eligibility === 'eligible';
+      await signInToCloud((server) => {
+        withImportableRepo('github', 'example/repository')(server);
+        if (eligibility === 'ineligible')
+          server.withAutoscanEligibilityError(200, JSON.stringify({ eligible: false }));
+        if (eligibility === 'unknown') server.withAutoscanEligibilityError(503);
+      });
+      withRemote(GITHUB_REMOTE);
+      const result = await harness.run('init --bind --non-interactive');
+      expect(result.exitCode).toBe(0);
+      const analysis = result.stdout.indexOf('\nAnalysis\n');
+      const summary = result.stdout.indexOf('\nSummary\n');
+      const dashboard = result.stdout.indexOf('Project dashboard:');
+      const next = result.stdout.indexOf("[What's next]");
+      expect(analysis).toBeGreaterThan(-1);
+      expect(summary).toBeGreaterThan(analysis);
+      expect(dashboard).toBeGreaterThan(summary);
+      expect(next).toBeGreaterThan(dashboard);
+      expect(result.stdout).toContain(
+        success
+          ? 'Automatic analysis started on SonarQube Cloud'
+          : eligibility === 'unknown'
+            ? 'Could not check whether SonarQube Cloud'
+            : 'This project should be analyzed in CI',
+      );
+      expect(result.stdout.trim().split('\n').at(-1)).toContain(
+        success ? 'Setup complete. Results in a few minutes.' : 'Setup complete. Created project',
+      );
+    },
+    TIMEOUT,
+  );
+
+  /** Every successful run prints the dashboard link exactly once, after any integrate offer. */
   function expectDashboardBefore(stdout: string, id: string, integrateMarker: string) {
     expect(stdout.match(/Project dashboard:/g)).toHaveLength(1);
     const dashboardAt = stdout.indexOf(
@@ -97,7 +132,7 @@ describe('sonar init', () => {
     expect(dashboardAt).toBeGreaterThan(-1);
     const markerAt = stdout.indexOf(integrateMarker);
     expect(markerAt).toBeGreaterThan(-1);
-    expect(dashboardAt).toBeLessThan(markerAt);
+    expect(dashboardAt).toBeGreaterThan(markerAt);
   }
 
   /** Keeps the repository root, the default, when asked which folder to link. */
@@ -163,7 +198,7 @@ describe('sonar init', () => {
       );
       expect(result.stderr).toContain("Relink with 'sonar link <project key>'");
       expect(result.stderr).toContain("or delete .sonar-config.json, then run 'sonar init' again");
-      expect(result.stdout).not.toContain('Nothing left to set up');
+      expect(result.stdout).not.toContain('Already set up. Nothing changed.');
       expect(result.stdout).not.toContain("linked to the SonarQube project 'mapped'");
       expect(result.stdout).not.toContain('Created project');
       expect(result.stdout).not.toContain('Project dashboard:');
@@ -253,7 +288,7 @@ describe('sonar init', () => {
 
       expect(result.exitCode).toBe(2);
       expect(result.stderr).toContain(NO_PROJECT);
-      expect(result.stdout).not.toContain('Nothing left to set up');
+      expect(result.stdout).not.toContain('Already set up. Nothing changed.');
     },
     TIMEOUT,
   );
@@ -325,7 +360,7 @@ describe('sonar init', () => {
 
       expect(result.exitCode).toBe(2);
       expect(result.stderr).toContain(NO_PROJECT);
-      expect(result.stdout).not.toContain('Nothing left to set up');
+      expect(result.stdout).not.toContain('Already set up. Nothing changed.');
     },
     TIMEOUT,
   );
@@ -954,7 +989,7 @@ describe('sonar init', () => {
   describe('sonar integrate prompt', () => {
     async function startLinkedInit() {
       harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
-      const serverUrl = await signInToCloud(() => {});
+      const serverUrl = await signInToCloud((server) => server.withProject('mapped'));
       initGitRepo(harness.cwd.path);
       writeSonarConfig(serverUrl);
       return harness.runInteractive('init');
@@ -969,12 +1004,14 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).not.toContain("Next, run 'sonar integrate'");
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
+        expect(result.stdout).not.toContain('\nSummary\n');
       },
       TIMEOUT,
     );
 
     it(
-      'runs sonar integrate when the user accepts, and still succeeds when it is abandoned',
+      'treats Ctrl+C in the integrate tool menu as a decline',
       async () => {
         const session = await startLinkedInit();
         await session.accept(INTEGRATE_PROMPT);
@@ -983,23 +1020,48 @@ describe('sonar init', () => {
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout + result.stderr).toContain('Could not set up your coding agents');
-        expect(result.stdout + result.stderr).toContain("Run 'sonar integrate' to try again.");
+        expect(result.stdout + result.stderr).not.toContain('Could not set up your coding agents');
+        expect(result.stdout + result.stderr).not.toContain('Onboarding cancelled.');
+        expect(result.stdout).toContain('Project dashboard:');
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
       },
       TIMEOUT,
     );
 
     it(
-      'cancels onboarding on Ctrl+C at the prompt',
+      'treats Ctrl+C at the optional offer as a decline',
       async () => {
         const session = await startLinkedInit();
         await session.waitText(INTEGRATE_PROMPT);
         session.keyCtrlC();
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
-        expect(result.stdout + result.stderr).toContain('Onboarding cancelled.');
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).not.toContain('Onboarding cancelled.');
+        expect(result.stdout).toContain('Project dashboard:');
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'reports a newly saved mapping when the agent offer is cancelled',
+      async () => {
+        harness.withExtraEnv({ SONARQUBE_CLI_MOCK_TTY: 'true' });
+        await signInToCloud((server) => server.withProject('mapped'));
+        initGitRepo(harness.cwd.path);
+        const session = harness.runInteractive('init --link mapped');
+        await session.waitText(INTEGRATE_PROMPT);
+        session.keyCtrlC();
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout + result.stderr).not.toContain('Onboarding cancelled.');
+        expect(result.stdout).toContain('Project dashboard:');
+        expect(result.stdout).toContain('Commit .sonar-config.json.');
+        expect(result.stdout).toContain('Setup complete. Linked to mapped.');
+        expect(harness.cwd.file('.sonar-config.json').asText()).toContain('"mapped"');
       },
       TIMEOUT,
     );
@@ -1469,9 +1531,10 @@ describe('sonar init', () => {
 
         const session = harness.runInteractive('init --bind');
         await session.decline('Authorize it in the browser');
+        await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
+        expect(result.exitCode).toBe(0);
         expect(provisionRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
@@ -1642,9 +1705,10 @@ describe('sonar init', () => {
 
         const session = harness.runInteractive('init --bind');
         await session.decline('Authorize it in the browser');
+        await session.decline(INTEGRATE_PROMPT);
         const result = await session.waitFinish();
 
-        expect(result.exitCode).toBe(1);
+        expect(result.exitCode).toBe(0);
         expect(provisionRequests(server)).toHaveLength(0);
         expect(harness.cwd.exists('.sonar-config.json')).toBe(false);
       },
@@ -1848,6 +1912,10 @@ describe('sonar init', () => {
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("Linked this directory to project 'other_project'");
+        expect(result.stdout).toContain('Setup complete. Linked to other_project.');
+        expect(result.stdout.indexOf('\nAnalysis\n')).toBeLessThan(
+          result.stdout.indexOf('\nSummary\n'),
+        );
         expect(harness.cwd.file('.sonar-config.json').asText()).toContain('other_project');
       },
       TIMEOUT,
@@ -2017,7 +2085,7 @@ describe('sonar init', () => {
           'Project dashboard: https://sonarcloud.io/project/overview?id=',
         );
         expect(result.stdout.match(/Project dashboard:/g)).toHaveLength(1);
-        expect(result.stdout.indexOf('Project dashboard:')).toBeLessThan(
+        expect(result.stdout.indexOf('Project dashboard:')).toBeGreaterThan(
           result.stdout.indexOf(INTEGRATE_PROMPT),
         );
         const config = harness.cwd.file('.sonar-config.json').asText();
@@ -2089,7 +2157,7 @@ describe('sonar init', () => {
     );
 
     it(
-      'prints the project dashboard once, before the integrate prompt',
+      'prints the project dashboard once, after the integrate prompt',
       async () => {
         await signInToCloud(withImportableRepo('github', 'example/repository'));
         withRemote(GITHUB_REMOTE);
@@ -2105,7 +2173,7 @@ describe('sonar init', () => {
         const dashboardAt = result.stdout.indexOf('Project dashboard:');
         const integratePromptAt = result.stdout.indexOf(INTEGRATE_PROMPT);
         expect(dashboardAt).toBeGreaterThan(-1);
-        expect(integratePromptAt).toBeGreaterThan(dashboardAt);
+        expect(integratePromptAt).toBeLessThan(dashboardAt);
       },
       TIMEOUT,
     );
@@ -2884,7 +2952,7 @@ describe('sonar init', () => {
         const result = await session.waitFinish();
 
         expect(result.stdout).not.toContain('Onboard it as a monorepo');
-        expect(result.stdout).toContain('Nothing left to set up');
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
         expect(result.stdout).not.toContain('Monorepo onboarding summary:');
       },
       TIMEOUT,

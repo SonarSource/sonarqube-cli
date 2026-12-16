@@ -21,7 +21,6 @@
 import { resolve } from 'node:path';
 
 import { OrganizationCreationDeclined } from '@/commands/auth/organization.ts';
-import { findInstalledIntegrationIds } from '@/commands/integrate/_common/installed-integrations.ts';
 import { FolderSelectionCancelledError } from '@/commands/link/choose-folder.ts';
 import {
   chooseProjectKey,
@@ -37,7 +36,7 @@ import type { Console } from '@/core/ui/console.ts';
 
 import { OnboardingCancelledError } from './answer.ts';
 import { describeSetupTarget, InitGuide } from './guide.ts';
-import type { InitOutcome, InitPath, NoProjectPath } from './init-outcome.ts';
+import type { InitOutcome, InitPath, InitRunResult, NoProjectPath } from './init-outcome.ts';
 import {
   type InitIntent,
   MISSING_PROJECT_HINT,
@@ -56,7 +55,7 @@ import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath } from './steps/detect.ts';
 import { pickMonorepoRoots } from './steps/folder-selection.ts';
-import { offerIntegrate } from './steps/integrate.ts';
+import { type AgentSetupResult, hasCodingAgents, offerIntegrateStep } from './steps/integrate.ts';
 import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
 import { runMonorepo } from './steps/monorepo.ts';
@@ -177,9 +176,9 @@ async function onboard(
     console,
     target: describeSetupTarget(projectRoot, folders),
     enabled: interactive && !dryRun,
-    agentsSetUp: findInstalledIntegrationIds().length > 0,
+    agentsSetUp: await hasCodingAgents(projectRoot),
   });
-  const { outcome, auth } = await run(projectRoot, ctx, console, {
+  const { outcome, auth, signedIn, login } = await run(projectRoot, ctx, console, {
     guide,
     interactive,
     dryRun,
@@ -209,7 +208,7 @@ async function onboard(
       telemetry.stopAt('link', 'no_project_available');
     }
   }
-  renderInitOutcome(outcome, auth, console, dryRun);
+
   // Several folders already answer the hint, and a rerun on a set-up repo should not repeat it.
   const hintAnswered = outcome.kind === 'monorepo' || outcome.kind === 'complete';
   if (
@@ -220,34 +219,31 @@ async function onboard(
   ) {
     showWorkspaceHint(console);
   }
-  if (auth) {
-    const http = new SonarHttpClient(auth.serverUrl, auth.token);
-    await generateCiPipeline(outcome, auth, http, console, dryRun);
-  }
+  const pipeline = auth
+    ? await generateCiPipeline(
+        outcome,
+        auth,
+        new SonarHttpClient(auth.serverUrl, auth.token),
+        console,
+        dryRun,
+      )
+    : undefined;
   if (dryRun) {
+    renderInitOutcome(outcome, auth, console, dryRun);
     console.info('Dry run: nothing was written. Run without --dry-run to apply.');
     return;
   }
-  await offerIntegrateStep(ctx, auth, interactive, telemetry);
-}
-
-/** Without a session (the user declined to create an organization) there is nothing to integrate with. */
-async function offerIntegrateStep(
-  ctx: CommandInvocationContext,
-  auth: ResolvedAuth | undefined,
-  interactive: boolean,
-  telemetry: InitTelemetryRecorder,
-): Promise<void> {
-  if (!interactive || !auth) {
-    telemetry.record('integrate', 'skipped');
-    return;
+  let agents: AgentSetupResult = 'skipped';
+  try {
+    agents = await offerIntegrateStep(ctx, auth, interactive, telemetry, projectRoot);
+  } finally {
+    renderInitOutcome(outcome, auth, console, false, {
+      agents,
+      signedIn,
+      pipeline,
+      login,
+    });
   }
-  if (findInstalledIntegrationIds().length > 0) {
-    telemetry.record('integrate', 'already_done');
-    return;
-  }
-  telemetry.begin('integrate');
-  telemetry.record('integrate', await offerIntegrate(ctx, auth));
 }
 
 interface RunSettings {
@@ -265,11 +261,6 @@ interface RunSettings {
   session: { auth?: ResolvedAuth };
 }
 
-interface RunResult {
-  outcome: InitOutcome;
-  auth?: ResolvedAuth;
-}
-
 async function assertExplicitProject(
   key: string | undefined,
   http: SonarHttpClient,
@@ -285,11 +276,19 @@ async function run(
   ctx: CommandInvocationContext,
   console: Console,
   settings: RunSettings,
-): Promise<RunResult> {
+): Promise<InitRunResult> {
   const { interactive, dryRun, intent, monorepo, monorepoRoots, telemetry } = settings;
   let auth: ResolvedAuth;
+  let signedIn: boolean;
+  let login: string | null;
   try {
-    auth = await resolveInitAuth(ctx, interactive, dryRun, settings.guide, telemetry);
+    ({ auth, signedIn, login } = await resolveInitAuth(
+      ctx,
+      interactive,
+      dryRun,
+      settings.guide,
+      telemetry,
+    ));
   } catch (error) {
     if (error instanceof OrganizationCreationDeclined) {
       telemetry.stopAt('create_org', 'no_org');
@@ -319,7 +318,7 @@ async function run(
     const roots = await monorepoRootsToOnboard(projectRoot, monorepoRoots, deps, interactive);
     const linkOnly = intent?.kind === 'link';
     const outcome = await runMonorepoRoots(projectRoot, deps, roots, linkOnly);
-    return { outcome, auth };
+    return { outcome, auth, signedIn, login };
   }
   // The folders are asked about only once the user agrees to link, so the steps do the asking.
   const pickingDeps: DetectDeps = askFolders(settings, intent)
@@ -334,7 +333,7 @@ async function run(
     settings.pathGiven,
     pickingDeps,
   );
-  return { outcome, auth };
+  return { outcome, auth, signedIn, login };
 }
 
 /**

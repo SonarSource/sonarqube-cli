@@ -18,7 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { AutoscanEligibility } from '@/commands/import/import-api.ts';
 import type { ResolvedOrg } from '@/commands/import/resolve-options.ts';
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 
 import type { LinkedProjectIssue, LinkedProjectProblem } from './steps/linked-projects.ts';
 import type { InitFailureReason } from './telemetry/init-telemetry.ts';
@@ -157,7 +159,12 @@ export type InitOutcome =
   /** The directory `projectRoot` was mapped to a project that already existed on the server. */
   | { kind: 'linked'; projectKey: string; projectRoot: string }
   /** A project bound to the repository was created and mapped to the directory `projectRoot`. */
-  | { kind: 'bound'; projectKey: string; projectRoot: string }
+  | {
+      kind: 'bound';
+      projectKey: string;
+      projectRoot: string;
+      automaticAnalysis?: AutoscanEligibility;
+    }
   /** Nothing was linked or created: the user declined, or no project could be found or created. */
   | { kind: 'declined' }
   /** The account has no organization and the user declined to create one: nothing was created. */
@@ -170,3 +177,11 @@ export type InitOutcome =
 export type LinkExistingPath = Extract<InitPath, { path: 'link-existing' }>;
 export type BoundNewPath = Extract<InitPath, { path: 'bound-new' }>;
 export type NoProjectPath = Extract<InitPath, { path: 'no-project' }>;
+
+export interface InitRunResult {
+  outcome: InitOutcome;
+  auth?: ResolvedAuth;
+  /** This run signed the user in, rather than reusing a login. */
+  signedIn?: boolean;
+  login?: string | null;
+}
