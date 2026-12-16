@@ -37,7 +37,7 @@ import {
   readStatsRuleDescriptions,
 } from '../../../_common/stats-helpers.ts';
 import { readAnalysisEvents } from '../../../_common/telemetry-helpers';
-import { TestHarness } from '../../harness';
+import { IS_WINDOWS, TestHarness } from '../../harness';
 import { readScaScannerInvocations, readSecretsScanArgvs } from '../../harness/recording-stub.ts';
 import { commitFile, initGitRepo, stageFile } from '../hook/git-test-helpers';
 
@@ -847,7 +847,9 @@ describe('analyze secrets', () => {
           secrets: { issues: unknown[]; error?: string };
         };
         expect(report.secrets.issues).toEqual([]);
-        expect(report.secrets.error).toContain('terminated by signal SIGKILL');
+        expect(report.secrets.error).toContain(
+          IS_WINDOWS ? 'unexpected code 1' : 'terminated by signal SIGKILL',
+        );
       },
       { timeout: 30000 },
     );
