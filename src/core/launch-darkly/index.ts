@@ -161,6 +161,12 @@ async function resolveFeatureFlagIdentity(auth: ResolvedAuth): Promise<FeatureFl
   };
 }
 
+/** Organization UUID of the resolved auth; null when the identity is incomplete (always for on-premise). */
+export async function resolveOrganizationUuidV4(auth: ResolvedAuth): Promise<string | null> {
+  const identity = await resolveFeatureFlagIdentity(auth);
+  return identity?.organizationUuidV4 ?? null;
+}
+
 function selectFlagDecisions(
   allFlags: Record<string, boolean>,
   flagKeys: readonly string[],
