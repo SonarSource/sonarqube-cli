@@ -16,10 +16,13 @@
 
   const save = (html, name) => {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    link.href = href;
     link.download = name;
+    document.body.append(link);
     link.click();
-    URL.revokeObjectURL(link.href);
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
   };
 
   const getJSON = async (path) => {
@@ -38,7 +41,13 @@
       const poll = setInterval(() => {
         const app = frame.contentDocument && frame.contentDocument.getElementById('app');
         const text = app ? app.textContent.trim() : '';
-        if (text && !text.startsWith('Loading')) {
+        const failed =
+          app && app.children.length === 1 && app.firstElementChild.classList.contains('empty');
+        if (failed) {
+          clearInterval(poll);
+          frame.remove();
+          reject(new Error(text + ' (' + url + ')'));
+        } else if (text && !text.startsWith('Loading')) {
           clearInterval(poll);
           const html = displayedHtml(frame.contentDocument);
           frame.remove();
@@ -54,14 +63,21 @@
   const runAll = async (jobs, size, onProgress) => {
     let next = 0;
     let done = 0;
+    let failure = null;
     await Promise.all(
       Array.from({ length: size }, async () => {
-        while (next < jobs.length) {
-          await jobs[next++]();
+        while (!failure && next < jobs.length) {
+          try {
+            await jobs[next++]();
+          } catch (error) {
+            failure = failure || error;
+            return;
+          }
           onProgress(++done, jobs.length);
         }
       }),
     );
+    if (failure) throw failure;
   };
 
   const viewer = (pages, start) => {
@@ -75,6 +91,7 @@
       'const show=k=>{if(P[k])f.srcdoc=P[k];};' +
       'f.addEventListener("load",()=>{f.contentDocument.addEventListener("click",e=>{' +
       'const a=e.target.closest("a");if(!a)return;const h=a.getAttribute("href")||"";if(h.startsWith("#"))return;' +
+      'if(/^[a-z][a-z0-9+.-]*:/i.test(h)){a.target="_blank";return;}' +
       'e.preventDefault();const u=new URL(h,"http://x/");const q=u.searchParams;' +
       'if(u.pathname.endsWith("/trial.html"))show("trial|"+q.get("run")+"|"+q.get("trial"));' +
       'else if(u.pathname.endsWith("/run.html"))show("run|"+q.get("run"));' +
@@ -82,6 +99,15 @@
       'show(START);' +
       '<\/script></body></html>'
     );
+  };
+
+  const trialsOf = async (id) => {
+    try {
+      return (await getJSON('runs/' + encodeURIComponent(id) + '/run.json')).trials;
+    } catch {
+      await getJSON('references/' + encodeURIComponent(id) + '.json');
+      return [];
+    }
   };
 
   const snapshot = async () => {
@@ -108,13 +134,13 @@
     }
     const jobs = [];
     for (const id of runIds) {
-      const run = await getJSON('runs/' + encodeURIComponent(id) + '/run.json');
+      const trials = await trialsOf(id);
       if (onHome) {
         jobs.push(async () => {
           pages['run|' + id] = await renderedPage('run.html?run=' + encodeURIComponent(id));
         });
       }
-      for (const trial of run.trials) {
+      for (const trial of trials) {
         jobs.push(async () => {
           pages['trial|' + id + '|' + trial.id] = await renderedPage(
             'trial.html?run=' + encodeURIComponent(id) + '&trial=' + encodeURIComponent(trial.id),
