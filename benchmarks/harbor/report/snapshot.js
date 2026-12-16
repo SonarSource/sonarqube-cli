@@ -40,14 +40,13 @@
       const startedAt = Date.now();
       const poll = setInterval(() => {
         const app = frame.contentDocument && frame.contentDocument.getElementById('app');
-        const text = app ? app.textContent.trim() : '';
-        const failed =
-          app && app.children.length === 1 && app.firstElementChild.classList.contains('empty');
-        if (failed) {
+        const state = app ? app.dataset.state : null;
+        if (state === 'error') {
           clearInterval(poll);
+          const message = app.textContent.trim();
           frame.remove();
-          reject(new Error(text + ' (' + url + ')'));
-        } else if (text && !text.startsWith('Loading')) {
+          reject(new Error(message + ' (' + url + ')'));
+        } else if (state === 'ready') {
           clearInterval(poll);
           const html = displayedHtml(frame.contentDocument);
           frame.remove();
@@ -88,14 +87,19 @@
       '<body><iframe id="f"></iframe><script>' +
       'const P=' + data + ';const START=' + JSON.stringify(start) + ';' +
       'const f=document.getElementById("f");' +
-      'const show=k=>{if(P[k])f.srcdoc=P[k];};' +
-      'f.addEventListener("load",()=>{f.contentDocument.addEventListener("click",e=>{' +
-      'const a=e.target.closest("a");if(!a)return;const h=a.getAttribute("href")||"";if(h.startsWith("#"))return;' +
-      'if(/^[a-z][a-z0-9+.-]*:/i.test(h)){a.target="_blank";return;}' +
-      'e.preventDefault();const u=new URL(h,"http://x/");const q=u.searchParams;' +
-      'if(u.pathname.endsWith("/trial.html"))show("trial|"+q.get("run")+"|"+q.get("trial"));' +
-      'else if(u.pathname.endsWith("/run.html"))show("run|"+q.get("run"));' +
-      'else if(u.pathname.endsWith("/")||u.pathname.endsWith("/index.html"))show(P.home?"home":START);});});' +
+      'const show=k=>{f.srcdoc=P[k];};' +
+      'const external=h=>/^[a-z][a-z0-9+.-]*:/i.test(h);' +
+      'const route=h=>{const u=new URL(h,"http://x/");const q=u.searchParams;let k=null;' +
+      'if(u.pathname.endsWith("/trial.html"))k="trial|"+q.get("run")+"|"+q.get("trial");' +
+      'else if(u.pathname.endsWith("/run.html"))k="run|"+q.get("run");' +
+      'else if(u.pathname.endsWith("/")||u.pathname.endsWith("/index.html"))k=P.home?"home":START;' +
+      'return k&&P[k]?k:null;};' +
+      'f.addEventListener("load",()=>{const d=f.contentDocument;' +
+      'd.querySelectorAll("a[href]").forEach(a=>{const h=a.getAttribute("href");if(h.startsWith("#"))return;' +
+      'if(external(h)){a.target="_blank";return;}' +
+      'if(!route(h)){a.setAttribute("aria-disabled","true");a.title="Not part of this snapshot";a.style.opacity=".45";a.style.cursor="not-allowed";}});' +
+      'd.addEventListener("click",e=>{const a=e.target.closest("a");if(!a)return;const h=a.getAttribute("href")||"";' +
+      'if(h.startsWith("#")||external(h))return;e.preventDefault();const k=route(h);if(k)show(k);});});' +
       'show(START);' +
       '<\/script></body></html>'
     );
@@ -148,6 +152,15 @@
         });
       }
     }
+    if (
+      onHome &&
+      !confirm(
+        'This snapshot has ' +
+          (jobs.length + 1) +
+          ' pages and can take a few minutes. To save a single run, open it and use its button. Continue?',
+      )
+    )
+      return;
     await runAll(jobs, 4, (done, total) => {
       button.textContent = 'Snapshot ' + done + '/' + total;
     });

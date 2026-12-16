@@ -427,6 +427,7 @@ function render(app, ctx) {
 
 function fail(app, title, text) {
   app.replaceChildren(el('div', { class: 'empty' }, el('b', { text: title }), text, ' ', el('a', { href: './', text: 'Back to the home page' }), '.'));
+  app.dataset.state = 'error';
 }
 
 (async () => {
@@ -443,6 +444,7 @@ function fail(app, title, text) {
     const tasks = {}; for (const t of tasksFile.tasks || []) tasks[t.id] = t;
     app.replaceChildren();
     render(app, { run, ref: isFormer ? null : ref, tasks, isFormer });
+    app.dataset.state = 'ready';
   } catch (e) {
     if (e && e.message === 'schema') return fail(app, 'This page cannot read this data.', 'The file uses a newer data format than this page knows.');
     fail(app, 'This run is not on the site.', 'The site keeps the reference run and the 12 latest runs. Older runs leave the site.');

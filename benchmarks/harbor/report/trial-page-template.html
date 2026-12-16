@@ -407,6 +407,7 @@ function render(app, ctx) {
 
 function fail(app, title, text) {
   app.replaceChildren(el('div', { class: 'empty', style: 'margin-top:40px' }, el('b', { text: title }), text, ' ', el('a', { href: './', text: 'Back to the home page' }), '.'));
+  app.dataset.state = 'error';
 }
 
 (async () => {
@@ -425,6 +426,7 @@ function fail(app, title, text) {
     const nextFail = [...(run.trials || []).slice(at + 1), ...(run.trials || []).slice(0, Math.max(at, 0))].find(t => t.status !== 'PASS' && t.id !== trial.id && ID.test(t.id)) || null;
     app.replaceChildren();
     render(app, { run, trial, sum, task, sameTask, nextFail });
+    app.dataset.state = 'ready';
   } catch (e) {
     if (e && e.message === 'schema') return fail(app, 'This page cannot read this data.', 'The file uses a newer data format than this page knows.');
     fail(app, 'This trial is not on the site.', 'The site keeps the reference run and the 12 latest runs in full. Older runs leave the site with their trials.');
