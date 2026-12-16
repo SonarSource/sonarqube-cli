@@ -339,7 +339,7 @@ describe('sonar init telemetry', () => {
   );
 
   it(
-    'reports Ctrl+C at the integrate offer as a cancellation of the run',
+    'reports Ctrl+C at the optional integrate offer as a decline',
     async () => {
       interactive();
       await signInToCloud((s) =>
@@ -355,11 +355,10 @@ describe('sonar init telemetry', () => {
       session.keyCtrlC();
       const result = await session.waitFinish();
 
-      expect(result.exitCode).toBe(1);
+      expect(result.exitCode).toBe(0);
       expect(runEvent()).toMatchObject({
-        steps: ['login:already_done', 'detect:success', 'integrate:failed'],
-        stopped_at: 'integrate',
-        failure_reason: 'cancelled',
+        steps: ['login:already_done', 'detect:success', 'integrate:declined'],
+        failure_reason: null,
       });
       expect(projectEvents()).toEqual([
         expect.objectContaining({ steps: ['link:success'], failure_reason: null }),

@@ -492,7 +492,7 @@ describe('init folder arguments', () => {
     const result = await harness.run(`init ${folders} --link --non-interactive`);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain(
-      folders ? 'Already configured (2):' : 'Nothing left to set up.',
+      folders ? 'Already configured (2):' : 'Already set up. Nothing changed.',
     );
     expect(result.stdout + result.stderr).not.toContain('Choose a project');
     expect(result.stdout + result.stderr).not.toContain('Link it to another project');
@@ -558,7 +558,7 @@ describe('init folder arguments', () => {
     const before = harness.cwd.file('.sonar-config.json').asText();
     const result = await harness.run('init --non-interactive');
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Nothing left to set up.');
+    expect(result.stdout).toContain('Already set up. Nothing changed.');
     expect(result.stdout + result.stderr).not.toContain('This repo may have several projects');
     expect(harness.cwd.file('.sonar-config.json').asText()).toBe(before);
   });
