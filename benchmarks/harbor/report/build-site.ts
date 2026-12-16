@@ -13,6 +13,7 @@ const TASK_PAGE_TEMPLATE = join(HERE, 'task-page-template.html');
 const RUN_PAGE_TEMPLATE = join(HERE, 'run-page-template.html');
 const TRIAL_PAGE_TEMPLATE = join(HERE, 'trial-page-template.html');
 const EVOLUTION_TEMPLATE = join(HERE, 'evolution-page-template.html');
+const SNAPSHOT_SCRIPT = join(HERE, 'snapshot.js');
 const NOT_CHECKS = new Set(['trajectory_present', 'trajectory_ok']);
 const SCHEMA_VERSION = 2;
 const MAX_RECENT_RUNS = 12;
@@ -184,6 +185,7 @@ function build(publishedDir: string, newRunDir: string, outDir: string): void {
   cpSync(RUN_PAGE_TEMPLATE, join(outDir, 'run.html'));
   cpSync(TRIAL_PAGE_TEMPLATE, join(outDir, 'trial.html'));
   cpSync(EVOLUTION_TEMPLATE, join(outDir, 'evolution.html'));
+  cpSync(SNAPSHOT_SCRIPT, join(outDir, 'snapshot.js'));
   writeFileSync(
     join(outDir, 'tasks.json'),
     JSON.stringify({
