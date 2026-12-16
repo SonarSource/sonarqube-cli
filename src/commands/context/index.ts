@@ -155,6 +155,31 @@ function resolveContextToken(
   );
 }
 
+/**
+ * Organization and server URL for `sonar context --help`. Prefers the single project linked at
+ * `cwd`, else the saved login; never prompts, needs no token and makes no network call.
+ */
+async function resolveHelpConnection(
+  cwd: string,
+  console: Console,
+): Promise<{ organization?: string; serverUrl: string } | undefined> {
+  try {
+    // `auth: null` skips the git-remote binding, which is a server round trip.
+    const discovered = await discoverProjects(cwd, { auth: null, silent: true, console });
+    const scoped = discovered.scope(cwd);
+    if (scoped.length === 1 && scoped[0].serverUrl) {
+      return { organization: scoped[0].organization, serverUrl: scoped[0].serverUrl };
+    }
+  } catch (error) {
+    logger.debug(`Could not resolve the linked project for help: ${(error as Error).message}`);
+  }
+  const state = tryLoadState();
+  const active = state ? getActiveConnection(state) : undefined;
+  return active?.serverUrl
+    ? { organization: active.orgKey, serverUrl: active.serverUrl }
+    : undefined;
+}
+
 export interface RunContextPassthroughOptions {
   stdinPayload?: string;
   ctx: CommandInvocationContext;
@@ -171,10 +196,8 @@ export async function runContextPassthrough(
   let env: NodeJS.ProcessEnv;
   if (isHelp) {
     // CAG gates commands such as `compass` on a per-organization cache keyed by URL plus organization, so help needs both but never a token.
-    const state = tryLoadState();
-    const active = state ? getActiveConnection(state) : undefined;
     env = await buildContextAugmentationEnv(
-      active?.serverUrl ? { organization: active.orgKey, serverUrl: active.serverUrl } : undefined,
+      await resolveHelpConnection(process.cwd(), options.ctx.console),
     );
   } else {
     const authResult = await options.ctx.resolveAuth();

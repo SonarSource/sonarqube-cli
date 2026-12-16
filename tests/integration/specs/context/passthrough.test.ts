@@ -512,7 +512,7 @@ describe('sonar context passthrough', () => {
     { timeout: 30000 },
   );
 
-  it('uses the saved login for help even inside a project linked to another organization', async () => {
+  it('uses the linked project for help, ahead of the saved login', async () => {
     harness.withAuth('https://sonarcloud.io', 'stored-token', 'active-org');
     harness.state().withContextAugmentationBinaryInstalled();
     harness.cwd.writeFile(
@@ -533,10 +533,23 @@ describe('sonar context passthrough', () => {
 
     expect(result.exitCode).toBe(0);
     const invocation = findInvocation(readInvocations(harness), ['--help']);
-    expect(invocation.env.SONAR_CONTEXT_URL).toBe('https://sonarcloud.io');
-    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('active-org');
+    expect(invocation.env.SONAR_CONTEXT_URL).toBe('https://sonarqube.us');
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('linked-org');
     expect(invocation.env.SONAR_CONTEXT_PROJECT).toBeUndefined();
     expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+  });
+
+  it('falls back to the saved login for help when the project config is unreadable', async () => {
+    harness.withAuth('https://sonarcloud.io', 'stored-token', 'active-org');
+    harness.state().withContextAugmentationBinaryInstalled();
+    harness.cwd.writeFile('.sonar-config.json', '{ not json');
+
+    const result = await harness.run('context --help');
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['--help']);
+    expect(invocation.env.SONAR_CONTEXT_URL).toBe('https://sonarcloud.io');
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('active-org');
   });
 
   it('forwards subcommand help from an unlinked directory without a login', async () => {
