@@ -251,7 +251,7 @@ describe('link', () => {
     it('rejects a folder outside the repository without a lookup or a write', async () => {
       // eslint-disable-next-line @typescript-eslint/await-thenable
       await expect(link(['../=my_project'], {}, ctxFor(onPremAuth))).rejects.toThrow(
-        'is outside the repository',
+        "Folder in '../=my_project' is outside the repository",
       );
       expect(findSpy).not.toHaveBeenCalled();
       expect(saveSpy).not.toHaveBeenCalled();

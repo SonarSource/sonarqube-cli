@@ -34,6 +34,8 @@ export interface FolderLink {
   /** Forward-slash path relative to `projectRoot` of the request, `.` for the root itself. */
   path: string;
   projectKey: string;
+  /** The argument as typed, so errors name what the user wrote rather than the normalized path. */
+  argument: string;
 }
 
 export type LinkRequest =
@@ -87,7 +89,7 @@ export function parseLinkArguments(args: readonly string[], cwd = process.cwd())
           `Use <folder>=<key>, e.g. ${FOLDER_SYNTAX}`,
         );
       }
-      return { path, projectKey };
+      return { path, projectKey, argument: args[index] };
     }),
   };
 }

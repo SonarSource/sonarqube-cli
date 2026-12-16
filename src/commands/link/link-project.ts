@@ -100,11 +100,11 @@ function folderLinks(
   projectRoot: string,
   folders: readonly FolderLink[],
 ): ProjectLink[] {
-  return folders.map(({ path, projectKey }) => {
+  return folders.map(({ path, projectKey, argument }) => {
     const folder = canonicalizePath(resolve(projectRoot, path));
     if (!isAncestorOrSelf(targetDir, folder)) {
       throw new InvalidOptionError(
-        `Folder '${path}' is outside the repository at ${targetDir}.`,
+        `Folder in '${argument}' is outside the repository at ${targetDir}.`,
         'Run sonar link from inside the repository that holds the folders.',
       );
     }

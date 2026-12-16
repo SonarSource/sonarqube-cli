@@ -49,7 +49,7 @@ function getExpectedRootHelp(): string {
     '    init                         [BETA] Set up SonarQube for this project',
     '    auth <command>               Manage authentication',
     '      login, org, logout, status',
-    '    link [project-key]           Link this directory to a project',
+    '    link [key|folder=key...]     Link this directory to a project',
     '    import                       [BETA] Import repos from your DevOps platform',
     '    integrate [target]           Set up SonarQube with AI coding agents or Git',
     '      git, claude, copilot, codex, antigravity, cursor, opencode, devin, pi',

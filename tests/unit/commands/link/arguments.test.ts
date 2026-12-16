@@ -24,13 +24,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { parseLinkArguments, rejectRemovedLinkOptions } from '@/commands/link/arguments.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
-
-import {
-  parseLinkArguments,
-  rejectRemovedLinkOptions,
-} from '../../../../src/commands/link/arguments.ts';
 
 describe('parseLinkArguments', () => {
   let dir: string;
@@ -72,8 +68,8 @@ describe('parseLinkArguments', () => {
       kind: 'folders',
       projectRoot: dir,
       folders: [
-        { path: 'services/api', projectKey: 'acme_api' },
-        { path: 'services/web', projectKey: 'acme_web' },
+        { path: 'services/api', projectKey: 'acme_api', argument: 'services/api=acme_api' },
+        { path: 'services/web', projectKey: 'acme_web', argument: 'services/web=acme_web' },
       ],
     });
   });

@@ -1021,7 +1021,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     .rootHelp({
       category: 'setup',
       summary: 'Link this directory to a project',
-      label: 'link [project-key]',
+      label: 'link [key|folder=key...]',
     })
     .argument(
       '[projectKeyOrFolders...]',
