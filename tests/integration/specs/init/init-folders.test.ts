@@ -274,11 +274,44 @@ describe('init folder arguments', () => {
     const result = await harness.run('init api=api-key web=missing --bind --non-interactive');
     expect(result.stdout + result.stderr).toContain('web: Project missing not found.');
     expect(result.stdout).toContain('Monorepo onboarding summary:');
+    expect(result.stdout).toContain('1 SonarQube project: 1 linked');
+    expect(result.stdout.trimEnd().split('\n').at(-1)).toContain(
+      'Setup incomplete. 1 of 2 folders set up.',
+    );
     expect(server.getRecordedRequests().some(({ method }) => method === 'POST')).toBe(false);
     expect(JSON.parse(harness.cwd.file('.sonar-config.json').asText()).project).toMatchObject({
       path: 'api',
       projectKey: 'api-key',
     });
+  });
+  it('ends several folders on SonarQube Cloud with the closing blocks, in order', async () => {
+    const server = await harness
+      .newFakeServer()
+      .asSonarCloud()
+      .withAuthToken('folder-test-token')
+      .withOrganizations([{ key: 'my-org', name: 'My org' }])
+      .withProject('api-key')
+      .withProject('web-key')
+      .start();
+    harness.withAuth(server.recordedAuthServerUrl(), 'folder-test-token', 'my-org');
+    const result = await harness.run('init api=api-key web=web-key --non-interactive');
+    expect(result.exitCode).toBe(0);
+    const blocks = [
+      'Monorepo onboarding summary:',
+      'Analysis',
+      'Monorepo projects are analyzed in CI.',
+      'Summary',
+      '2 SonarQube projects: 2 linked',
+      'Saved .sonar-config.json (2 folders)',
+      `Projects: ${server.recordedAuthServerUrl()}/organizations/my-org/projects`,
+      "What's next",
+      'Commit .sonar-config.json.',
+      'Add SonarQube analysis for each folder to your CI: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/monorepo-support',
+      'Setup complete. 2 SonarQube projects.',
+    ];
+    const positions = blocks.map((block) => result.stdout.indexOf(block));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
   it.each([
     ['pnpm-workspace.yaml', 'packages: [api, web]'],

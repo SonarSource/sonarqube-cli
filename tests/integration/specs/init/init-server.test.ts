@@ -711,7 +711,8 @@ describe('sonar init: Server binding', () => {
         });
         const result = await harness.run(`init ${roots} --bind --dry-run`, { extraEnv: ENV });
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('Would be created and bound to the repository (2)');
+        expect(result.stdout).toMatch(/Would create project '.+' for api, bound to the repository/);
+        expect(result.stdout).toMatch(/Would create project '.+' for web, bound to the repository/);
         if (missing) expect(result.stdout).toContain('token would first be connected');
         expectNoCreation(server);
         expect(

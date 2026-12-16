@@ -175,7 +175,11 @@ export class ImportApiClient {
         projectKey,
       })
       .match(
-        (result): AutoscanEligibility => (result?.eligible === true ? 'eligible' : 'ineligible'),
+        // Only a boolean verdict is trusted; any other body must not read as "analyze in CI".
+        (result): AutoscanEligibility => {
+          if (typeof result?.eligible !== 'boolean') return 'unknown';
+          return result.eligible ? 'eligible' : 'ineligible';
+        },
         (error): AutoscanEligibility => {
           logger.debug('Failed to request autoscan eligibility', error);
           return 'unknown';

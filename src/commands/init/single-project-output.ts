@@ -34,8 +34,8 @@ export interface InitRunChanges {
   agents?: AgentSetupResult;
 }
 
-const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';
-const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
+export const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';
+export const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
 const UNKNOWN_ANALYSIS =
   'Could not check whether SonarQube Cloud can analyze this project automatically. If no analysis starts within a few minutes, add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
 const CI_ANALYSIS =
@@ -64,10 +64,7 @@ export function renderSingleProjectOutcome(
   ]);
   renderSummary(outcome, auth, console, changes);
   console.print(`Project dashboard: ${projectDashboardUrl(auth, outcome.projectKey)}`);
-  const integrate =
-    changes.agents === 'success' || changes.agents === 'already_done'
-      ? ''
-      : ' Run sonar integrate to set up coding agents.';
+  const integrate = agentsAreSetUp(changes) ? '' : ' Run sonar integrate to set up coding agents.';
   const pipelineFile = changes.pipeline ? ' and ' + changes.pipeline.path : '';
   console.note(
     [`Commit .sonar-config.json${pipelineFile}.${integrate}`, ...(automatic ? [] : [analysis])],
@@ -127,7 +124,7 @@ function renderSummary(
   console: Console,
   changes: InitRunChanges,
 ): void {
-  const items: PhaseItem[] = [
+  renderSummaryBlock(auth, console, changes, [
     {
       text:
         outcome.kind === 'bound'
@@ -136,7 +133,22 @@ function renderSummary(
       status: 'done',
     },
     { text: 'Saved .sonar-config.json', status: 'done' },
-  ];
+  ]);
+}
+
+/** Coding agents set up before this run or by it: `sonar integrate` is no next step then. */
+export function agentsAreSetUp({ agents }: InitRunChanges): boolean {
+  return agents === 'success' || agents === 'already_done';
+}
+
+/** The Summary block: what this run changed around the project `items`, then one muted line for what it left alone. */
+export function renderSummaryBlock(
+  auth: ResolvedAuth,
+  console: Console,
+  changes: InitRunChanges,
+  projectItems: PhaseItem[],
+): void {
+  const items: PhaseItem[] = [...projectItems];
   if (changes.signedIn) items.unshift({ text: 'Signed in to SonarQube', status: 'done' });
   if (changes.pipeline) items.push({ text: `Generated ${changes.pipeline.path}`, status: 'done' });
   if (changes.agents === 'success')

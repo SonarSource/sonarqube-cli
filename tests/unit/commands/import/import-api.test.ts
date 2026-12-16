@@ -44,8 +44,13 @@ describe('ImportApiClient.importRepository', () => {
 
     expect(await client().importRepository('org', 'install-key')).toEqual({
       projectKey: 'org_repository',
-      automaticAnalysis: 'ineligible',
+      automaticAnalysis: 'unknown',
     });
+  });
+
+  it('reports an unknown eligibility when the response has no boolean verdict', async () => {
+    fetchSpy = mockFetch({});
+    expect(await client().requestAutoscanEligibility('project')).toBe('unknown');
   });
 
   it.each([
