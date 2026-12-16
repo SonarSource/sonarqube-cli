@@ -232,10 +232,12 @@ async function runSecretsScan(
   // Exit 0 (clean) and EXIT_CODE_SECRETS_FOUND (secrets found) are both expected outcomes. Any
   // other exit code is a crash — parseSecretsJson returns [] there, so surface an explicit error
   // to distinguish a crash from a genuine "no findings" result.
-  const error =
-    exitCode === 0 || exitCode === EXIT_CODE_SECRETS_FOUND
-      ? undefined
-      : `secrets binary exited with unexpected code ${String(exitCode)}`;
+  let error: string | undefined;
+  if (result.exitCode === null) {
+    error = `secrets binary was terminated by signal ${result.signal ?? 'unknown'}`;
+  } else if (exitCode !== 0 && exitCode !== EXIT_CODE_SECRETS_FOUND) {
+    error = `secrets binary exited with unexpected code ${String(exitCode)}`;
+  }
 
   return { report: secretsReport(issues, errors, error), exitCode };
 }

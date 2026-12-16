@@ -847,7 +847,7 @@ describe('analyze secrets', () => {
           secrets: { issues: unknown[]; error?: string };
         };
         expect(report.secrets.issues).toEqual([]);
-        expect(report.secrets.error).toContain('unexpected code 1');
+        expect(report.secrets.error).toContain('terminated by signal SIGKILL');
       },
       { timeout: 30000 },
     );
