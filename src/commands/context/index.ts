@@ -46,10 +46,7 @@ function buildForwardedArgs(
   } else {
     forwarded = ['--help'];
   }
-  const separator = forwarded.indexOf('--');
-  const options = separator === -1 ? forwarded : forwarded.slice(0, separator);
-  // `-h` only counts as the first token: elsewhere it may be a subcommand's own flag or an option value.
-  const isHelp = forwarded[0] === '-h' || options.includes('--help');
+  const isHelp = forwarded[0] === '--help' || forwarded[0] === '-h';
   return { forwarded, isHelp };
 }
 

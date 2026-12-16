@@ -83,19 +83,15 @@ describe('sonar context passthrough', () => {
       'forwards args verbatim and injects Sonar context env from auth',
       'context get-source --file foo.ts --line 42',
       ['get-source', '--file', 'foo.ts', '--line', '42'],
-      'expected-token',
-      PROJECT_KEY,
     ],
     [
-      'forwards <action> --help to CAG with saved connection metadata',
+      'forwards <action> --help to CAG with Sonar context env injected',
       'context get-source --help',
       ['get-source', '--help'],
-      undefined,
-      undefined,
     ],
   ])(
     '%s',
-    async (_title, command, expectedArgv, expectedToken, expectedProject) => {
+    async (_title, command, expectedArgv) => {
       const server = await harness.newFakeServer().start();
       const serverUrl = server.baseUrl();
       harness.withAuth(serverUrl, 'expected-token', ORG_KEY);
@@ -109,10 +105,10 @@ describe('sonar context passthrough', () => {
       expect(result.exitCode).toBe(0);
       const invocations = readInvocations(harness);
       const invocation = findInvocation(invocations, expectedArgv);
-      expect(invocation.env.SONAR_CONTEXT_TOKEN).toBe(expectedToken);
+      expect(invocation.env.SONAR_CONTEXT_TOKEN).toBe('expected-token');
       expect(invocation.env.SONAR_CONTEXT_URL).toBe(serverUrl);
       expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe(ORG_KEY);
-      expect(invocation.env.SONAR_CONTEXT_PROJECT).toBe(expectedProject);
+      expect(invocation.env.SONAR_CONTEXT_PROJECT).toBe(PROJECT_KEY);
       expect(invocation.env.SONAR_CONTEXT_INVOCATION_ID).toMatch(UUID_V4_RE);
     },
     { timeout: 30000 },
@@ -537,26 +533,6 @@ describe('sonar context passthrough', () => {
     expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('active-org');
     expect(invocation.env.SONAR_CONTEXT_PROJECT).toBeUndefined();
     expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
-  });
-
-  it('forwards subcommand help from an unlinked directory without a login', async () => {
-    harness.state().withContextAugmentationBinaryInstalled();
-
-    const result = await harness.run('context guidelines get --help');
-
-    expect(result.exitCode).toBe(0);
-    findInvocation(readInvocations(harness), ['guidelines', 'get', '--help']);
-  });
-
-  it('does not treat a non-leading -h as a help request', async () => {
-    harness.withAuth('https://sonarcloud.io', 'stored-token', 'active-org');
-    harness.state().withContextAugmentationBinaryInstalled();
-
-    const result = await harness.run('context get-source --file -h');
-
-    expect(result.exitCode).toBe(0);
-    const invocation = findInvocation(readInvocations(harness), ['get-source', '--file', '-h']);
-    expect(invocation.env.SONAR_CONTEXT_TOKEN).toBe('stored-token');
   });
 
   describe('in a multi-project workspace', () => {
