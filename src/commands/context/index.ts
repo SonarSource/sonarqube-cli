@@ -30,9 +30,8 @@ import { resolveContextAugmentationBinaryPath } from '@/core/host/install/contex
 import logger from '@/core/observability/logger.ts';
 import { discoverProjects } from '@/core/project-discovery/project-info.ts';
 import { unresolvedProjectError } from '@/core/project-discovery/unresolved-project.ts';
+import { getActiveConnection, tryLoadState } from '@/core/state/state-manager.ts';
 import type { Console } from '@/core/ui/console.ts';
-
-import { resolveHelpConnection } from './help-connection.ts';
 
 // Commander may assign --help/-h to the optional [action] positional on some platforms.
 function buildForwardedArgs(
@@ -47,7 +46,9 @@ function buildForwardedArgs(
   } else {
     forwarded = ['--help'];
   }
-  const isHelp = forwarded[0] === '--help' || forwarded[0] === '-h';
+  const separator = forwarded.indexOf('--');
+  const options = separator === -1 ? forwarded : forwarded.slice(0, separator);
+  const isHelp = options.includes('--help') || options.includes('-h');
   return { forwarded, isHelp };
 }
 
@@ -169,9 +170,10 @@ export async function runContextPassthrough(
   let env: NodeJS.ProcessEnv;
   if (isHelp) {
     // CAG gates commands such as `compass` on a per-organization cache keyed by URL plus organization, so help needs both but never a token.
-    const connection = await resolveHelpConnection(process.cwd(), options.ctx.console);
+    const state = tryLoadState();
+    const active = state ? getActiveConnection(state) : undefined;
     env = await buildContextAugmentationEnv(
-      connection && { organization: connection.organization, serverUrl: connection.serverUrl },
+      active?.serverUrl ? { organization: active.orgKey, serverUrl: active.serverUrl } : undefined,
     );
   } else {
     const authResult = await options.ctx.resolveAuth();

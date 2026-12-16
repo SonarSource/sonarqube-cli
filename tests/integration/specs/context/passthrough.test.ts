@@ -83,15 +83,19 @@ describe('sonar context passthrough', () => {
       'forwards args verbatim and injects Sonar context env from auth',
       'context get-source --file foo.ts --line 42',
       ['get-source', '--file', 'foo.ts', '--line', '42'],
+      'expected-token',
+      PROJECT_KEY,
     ],
     [
-      'forwards <action> --help to CAG with Sonar context env injected',
+      'forwards <action> --help to CAG with saved connection metadata',
       'context get-source --help',
       ['get-source', '--help'],
+      undefined,
+      undefined,
     ],
   ])(
     '%s',
-    async (_title, command, expectedArgv) => {
+    async (_title, command, expectedArgv, expectedToken, expectedProject) => {
       const server = await harness.newFakeServer().start();
       const serverUrl = server.baseUrl();
       harness.withAuth(serverUrl, 'expected-token', ORG_KEY);
@@ -105,10 +109,10 @@ describe('sonar context passthrough', () => {
       expect(result.exitCode).toBe(0);
       const invocations = readInvocations(harness);
       const invocation = findInvocation(invocations, expectedArgv);
-      expect(invocation.env.SONAR_CONTEXT_TOKEN).toBe('expected-token');
+      expect(invocation.env.SONAR_CONTEXT_TOKEN).toBe(expectedToken);
       expect(invocation.env.SONAR_CONTEXT_URL).toBe(serverUrl);
       expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe(ORG_KEY);
-      expect(invocation.env.SONAR_CONTEXT_PROJECT).toBe(PROJECT_KEY);
+      expect(invocation.env.SONAR_CONTEXT_PROJECT).toBe(expectedProject);
       expect(invocation.env.SONAR_CONTEXT_INVOCATION_ID).toMatch(UUID_V4_RE);
     },
     { timeout: 30000 },
@@ -507,6 +511,42 @@ describe('sonar context passthrough', () => {
     },
     { timeout: 30000 },
   );
+
+  it('uses the saved login for help even inside a project linked to another organization', async () => {
+    harness.withAuth('https://sonarcloud.io', 'stored-token', 'active-org');
+    harness.state().withContextAugmentationBinaryInstalled();
+    harness.cwd.writeFile(
+      '.sonar-config.json',
+      JSON.stringify({
+        projects: [
+          {
+            projectKey: 'linked-project',
+            path: '.',
+            serverUrl: 'https://sonarqube.us',
+            organization: 'linked-org',
+          },
+        ],
+      }),
+    );
+
+    const result = await harness.run('context --help');
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['--help']);
+    expect(invocation.env.SONAR_CONTEXT_URL).toBe('https://sonarcloud.io');
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('active-org');
+    expect(invocation.env.SONAR_CONTEXT_PROJECT).toBeUndefined();
+    expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+  });
+
+  it('forwards subcommand help from an unlinked directory without a login', async () => {
+    harness.state().withContextAugmentationBinaryInstalled();
+
+    const result = await harness.run('context guidelines get --help');
+
+    expect(result.exitCode).toBe(0);
+    findInvocation(readInvocations(harness), ['guidelines', 'get', '--help']);
+  });
 
   describe('in a multi-project workspace', () => {
     let serverUrl: string;
