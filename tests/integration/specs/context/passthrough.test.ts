@@ -548,6 +548,17 @@ describe('sonar context passthrough', () => {
     findInvocation(readInvocations(harness), ['guidelines', 'get', '--help']);
   });
 
+  it('does not treat a non-leading -h as a help request', async () => {
+    harness.withAuth('https://sonarcloud.io', 'stored-token', 'active-org');
+    harness.state().withContextAugmentationBinaryInstalled();
+
+    const result = await harness.run('context get-source --file -h');
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['get-source', '--file', '-h']);
+    expect(invocation.env.SONAR_CONTEXT_TOKEN).toBe('stored-token');
+  });
+
   describe('in a multi-project workspace', () => {
     let serverUrl: string;
 
