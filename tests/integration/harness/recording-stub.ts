@@ -33,6 +33,7 @@ export interface StubResponse {
   stderr?: string;
   delayMs?: number;
   exitCode?: number;
+  signal?: NodeJS.Signals;
 }
 
 export interface RecordingStubConfig {

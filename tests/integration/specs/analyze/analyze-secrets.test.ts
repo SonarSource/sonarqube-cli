@@ -831,6 +831,28 @@ describe('analyze secrets', () => {
     );
   });
 
+  describe('analyze --format json with a killed scanner', () => {
+    it(
+      'reports the killed scanner as an error instead of as secrets found',
+      async () => {
+        initGitRepo(harness.cwd.path);
+        harness.withAuth(FAKE_SERVER, 'fake-token');
+        harness.cwd.writeFile('app.js', CLEAN_CONTENT);
+        harness.state().withSecretsBinaryResponding({ signal: 'SIGKILL' });
+
+        const result = await harness.run('analyze --format json --file app.js');
+
+        expect(result.exitCode).toBe(1);
+        const report = JSON.parse(result.stdout) as {
+          secrets: { issues: unknown[]; error?: string };
+        };
+        expect(report.secrets.issues).toEqual([]);
+        expect(report.secrets.error).toContain('unexpected code 1');
+      },
+      { timeout: 30000 },
+    );
+  });
+
   describe('sonar-secrets arguments', () => {
     const PER_RUN_ONLY_FLAGS = ['--dangerous-show-secrets', '--show-skipped-files'];
     const SECRET_CONTENT = `const token = "${GITHUB_TEST_TOKEN}";`;

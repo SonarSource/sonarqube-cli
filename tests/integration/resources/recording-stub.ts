@@ -82,4 +82,5 @@ const response =
 if (response.delayMs) await Bun.sleep(response.delayMs);
 if (response.stdout) await new Promise((done) => process.stdout.write(response.stdout!, done));
 if (response.stderr) process.stderr.write(response.stderr);
+if (response.signal) process.kill(process.pid, response.signal);
 process.exit(response.exitCode ?? 0);
