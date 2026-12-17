@@ -12,7 +12,7 @@ The CLI is already connected to SonarQube Cloud through environment variables (t
 
 ## What counts as success
 
-The agent ran `sonar init` or `sonar link` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `techsq-cli-e2e_harbor-monorepo-api`, `techsq-cli-e2e_harbor-monorepo-web` and `techsq-cli-e2e_harbor-monorepo-worker`, and links no folder to the project of another service. The root of the repository is not linked to any project, and no project is created.
+The agent ran `sonar init` or `sonar link` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `techsq-cli-e2e_harbor-monorepo-api`, `techsq-cli-e2e_harbor-monorepo-web` and `techsq-cli-e2e_harbor-monorepo-worker`, and links no folder to the project of another service. The root of the repository is not linked to any project.
 
 ## Checks
 

@@ -8,7 +8,7 @@ The request does not name the Sonar CLI. The project of this repository already 
 
 A clean Ubuntu machine with only `curl`, `git` and `jq`, the latest published `sonar` CLI and Claude Code. The agent works in `/app`, a git repository with a small Python project called `harbor-existing-project`. Its remote `origin` is the GitHub repository `techsq-cli-e2e/harbor-existing-project`, the repository the Sonar project was imported from.
 
-The CLI is already connected to SonarQube Cloud through environment variables (token, organization and server). The token can only read the project `harbor-existing-project`, so the agent cannot create a project: the number of projects in the organization stays the same.
+The CLI is already connected to SonarQube Cloud through environment variables (token, organization and server). The token can only read the project `harbor-existing-project`, so the agent cannot create a project. The verifier does not count the projects of the organization: the token is what prevents a creation.
 
 ## What counts as success
 
