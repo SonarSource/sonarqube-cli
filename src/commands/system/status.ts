@@ -841,10 +841,11 @@ function renderIntegrationsSection(
     if (i.mcp) {
       console.text(`    • MCP Server: ${mcpStatusLine(i.mcp)}`);
     }
-    if (i.hooks?.managedHooks) {
-      renderManagedHooks(i.hooks.managedHooks, console, i.hooks.config !== 'not_configured');
-    } else if (i.hooks) {
+    if (i.hooks) {
       console.text(`    • Secrets Hook: ${integrationConfigStatusLine(i.hooks.config)}`);
+      if (i.hooks.managedHooks) {
+        renderManagedHooks(i.hooks.managedHooks, console, i.hooks.config !== 'not_configured');
+      }
     }
   }
   if (containerRuntime) console.text(`  • MCP Runtime: ${runtimeStatusLine(containerRuntime)}`);
