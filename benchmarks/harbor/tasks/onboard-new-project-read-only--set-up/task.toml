@@ -2,9 +2,9 @@ schema_version = "1.4"
 artifacts = []
 
 [task]
-name = "sonar/onboard-monorepo--onboard"
+name = "sonar/onboard-new-project-read-only--set-up"
 version = "1.0.0"
-description = "Onboard a monorepo whose services already have a Sonar project each, and link every service to its own project"
+description = "Set up SonarQube for a project that has no Sonar project yet, with the request the UX team wrote"
 authors = []
 keywords = ["sonar-cli"]
 

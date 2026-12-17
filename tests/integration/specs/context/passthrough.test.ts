@@ -508,6 +508,76 @@ describe('sonar context passthrough', () => {
     { timeout: 30000 },
   );
 
+  it('uses the saved login for help even inside a project linked to another organization', async () => {
+    harness.withAuth('https://sonarcloud.io', 'stored-token', 'active-org');
+    harness.state().withContextAugmentationBinaryInstalled();
+    harness.cwd.writeFile(
+      '.sonar-config.json',
+      JSON.stringify({
+        projects: [
+          {
+            projectKey: 'linked-project',
+            path: '.',
+            serverUrl: 'https://sonarqube.us',
+            organization: 'linked-org',
+          },
+        ],
+      }),
+    );
+
+    const result = await harness.run('context --help');
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['--help']);
+    expect(invocation.env.SONAR_CONTEXT_URL).toBe('https://sonarcloud.io');
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('active-org');
+    expect(invocation.env.SONAR_CONTEXT_PROJECT).toBeUndefined();
+    expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+  });
+
+  it('passes the environment-authenticated org and server to help, never the token', async () => {
+    harness.state().withContextAugmentationBinaryInstalled();
+
+    const result = await harness.run('context --help', {
+      extraEnv: {
+        SONARQUBE_CLI_TOKEN: 'env-token',
+        SONARQUBE_CLI_ORG: 'env-org',
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['--help']);
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBe('env-org');
+    expect(invocation.env.SONAR_CONTEXT_URL).toBe('https://sonarcloud.io');
+    expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+  });
+
+  it('still prints help without an organization when the saved state is corrupt', async () => {
+    harness.state().withContextAugmentationBinaryInstalled().withRawState('{ not json');
+
+    const result = await harness.run('context --help');
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['--help']);
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBeUndefined();
+    expect(invocation.env.SONAR_CONTEXT_URL).toBeUndefined();
+  });
+
+  it('omits the organization from help when the active connection has no stored token', async () => {
+    harness
+      .state()
+      .withActiveConnection('https://sonarcloud.io', 'cloud', 'tokenless-org')
+      .withContextAugmentationBinaryInstalled();
+
+    const result = await harness.run('context --help');
+
+    expect(result.exitCode).toBe(0);
+    const invocation = findInvocation(readInvocations(harness), ['--help']);
+    expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBeUndefined();
+    expect(invocation.env.SONAR_CONTEXT_URL).toBeUndefined();
+    expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+  });
+
   describe('in a multi-project workspace', () => {
     let serverUrl: string;
 

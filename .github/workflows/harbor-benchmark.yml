@@ -7,20 +7,24 @@ on:
         description: "Task: secrets-context--prompt"
         type: boolean
         default: true
-      task_onboard_new_project_set_up:
-        description: "Task: onboard-new-project--set-up"
+      task_onboard_new_project_read_only_set_up:
+        description: "Task: onboard-new-project-read-only--set-up"
         type: boolean
         default: true
-      task_onboard_new_project_onboard:
-        description: "Task: onboard-new-project--onboard"
+      task_onboard_new_project_read_only_onboard:
+        description: "Task: onboard-new-project-read-only--onboard"
         type: boolean
         default: true
       task_onboard_existing_project_onboard:
         description: "Task: onboard-existing-project--onboard"
         type: boolean
         default: true
-      task_onboard_monorepo_onboard:
-        description: "Task: onboard-monorepo--onboard"
+      task_onboard_existing_monorepo_onboard:
+        description: "Task: onboard-existing-monorepo--onboard"
+        type: boolean
+        default: true
+      task_onboard_not_connected_onboard:
+        description: "Task: onboard-not-connected--onboard"
         type: boolean
         default: true
       task_broken_connection_invalid_token:

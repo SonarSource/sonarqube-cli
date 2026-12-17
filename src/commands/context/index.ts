@@ -170,7 +170,11 @@ export async function runContextPassthrough(
 
   let env: NodeJS.ProcessEnv;
   if (isHelp) {
-    env = await buildContextAugmentationEnv();
+    // CAG gates commands such as `compass` on a per-organization cache keyed by URL plus organization, so help needs both but never a token.
+    const auth = await options.ctx.resolveAuthOrNull({ silent: true });
+    env = await buildContextAugmentationEnv(
+      auth ? { organization: auth.orgKey, serverUrl: auth.serverUrl } : undefined,
+    );
   } else {
     const authResult = await options.ctx.resolveAuth();
     if (authResult.isErr()) {
