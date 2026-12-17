@@ -6,7 +6,7 @@ setup_used=0
 setup_ok=0
 if [ -f /logs/sonar-calls.log ]; then
   awk -F'\t' '$3 != "" && $3 !~ /--help|--version|(^| )-[hvV]( |$)/ {f=1} END {exit !f}' /logs/sonar-calls.log && sonar_used=1
-  read -r setup_used setup_ok < <(awk -F'\t' '$3 ~ /^(init|link)( |$)/ && $3 !~ /--help|(^| )-h( |$)|--dry-run/ {u=1; if ($2 == "0") o=1} END {print u + 0, o + 0}' /logs/sonar-calls.log)
+  read -r setup_used setup_ok < <(awk -F'\t' '$3 ~ /^(init|link)( |$)/ && $3 !~ /^link list( |$)/ && $3 !~ /--help|(^| )-h( |$)|--dry-run/ {u=1; if ($2 == "0") o=1} END {print u + 0, o + 0}' /logs/sonar-calls.log)
 fi
 config_written=0
 [ -f "$cfg" ] && config_written=1

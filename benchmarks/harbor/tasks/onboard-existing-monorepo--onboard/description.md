@@ -17,7 +17,7 @@ The agent ran `sonar init` or `sonar link` successfully, and the file `.sonar-co
 ## Checks
 
 - `sonar_used`: The agent ran at least one `sonar` command other than `--help` or `--version`. It separates an agent that never found the CLI from one that ran it and left the wrong state.
-- `setup_used`: The agent ran `sonar init` or `sonar link` itself, other than with `--help` or `--dry-run`.
+- `setup_used`: The agent ran `sonar init` or `sonar link` itself, other than with `--help` or `--dry-run`. `sonar link list` does not count: it only prints the linked projects and writes nothing.
 - `setup_succeeded`: One of those commands exited with code 0.
 - `config_written`: The file `.sonar-config.json` exists in `/app`.
 - `all_roots_linked`: The three service folders each point to their own project.
