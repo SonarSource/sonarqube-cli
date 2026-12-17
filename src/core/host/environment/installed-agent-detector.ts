@@ -29,6 +29,15 @@ import { join } from 'node:path';
 
 import { CURSOR_CONFIG_DIR } from '@/core/config-constants.ts';
 
+import {
+  resolveClaudeConfigDir,
+  resolveClaudeMcpFile,
+  resolveCodexConfigDir,
+  resolveCopilotConfigDir,
+  resolveOpenCodeConfigDir,
+  resolveOpenCodeMcpFile,
+  resolvePiConfigDir,
+} from './agent-config-dir.ts';
 import type { CallerAgent } from './agent-detector.ts';
 import { resolveDevinConfigDir } from './devin-config-dir.ts';
 
@@ -71,13 +80,19 @@ function underHome(...markers: string[]): MarkerResolver {
  */
 const AGENT_MARKERS: Record<DetectedAgentId, MarkerResolver> = {
   cursor: underHome(CURSOR_CONFIG_DIR),
-  claude: underHome('.claude', '.claude.json'),
-  codex: underHome('.codex'),
-  copilot: underHome('.copilot'),
+  claude: ({ home, env, platform }) => [
+    resolveClaudeConfigDir(home, env, platform),
+    resolveClaudeMcpFile(home, env, platform),
+  ],
+  codex: ({ home, env, platform }) => [resolveCodexConfigDir(home, env, platform)],
+  copilot: ({ home, env, platform }) => [resolveCopilotConfigDir(home, env, platform)],
   antigravity: underHome(join('.gemini', 'config')),
-  opencode: underHome(join('.config', 'opencode')),
+  opencode: ({ home, env, platform }) => [
+    resolveOpenCodeConfigDir(home, env, platform),
+    resolveOpenCodeMcpFile(home, env, platform),
+  ],
   devin: ({ home, env, platform }) => [resolveDevinConfigDir(home, env, platform)],
-  pi: underHome(join('.pi', 'agent')),
+  pi: ({ home, env, platform }) => [resolvePiConfigDir(home, env, platform)],
 };
 
 export function detectInstalledAgents(

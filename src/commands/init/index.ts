@@ -35,6 +35,7 @@ import { ProjectsClient } from '@/core/server/projects.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import { OnboardingCancelledError } from './answer.ts';
+import { renderDryRunClosing } from './ending-output.ts';
 import { describeSetupTarget, InitGuide } from './guide.ts';
 import type { InitOutcome, InitPath, InitRunResult, NoProjectPath } from './init-outcome.ts';
 import {
@@ -219,6 +220,10 @@ async function onboard(
   ) {
     showWorkspaceHint(console);
   }
+  // Dry run order: the outcome, then the pipeline's "Would" lines, then the closing.
+  if (dryRun) {
+    renderInitOutcome(outcome, auth, console, true);
+  }
   const pipeline = auth
     ? await generateCiPipeline(
         outcome,
@@ -229,21 +234,18 @@ async function onboard(
       )
     : undefined;
   if (dryRun) {
-    renderInitOutcome(outcome, auth, console, dryRun);
-    console.info('Dry run: nothing was written. Run without --dry-run to apply.');
+    renderDryRunClosing(outcome, console);
     return;
   }
-  let agents: AgentSetupResult = 'skipped';
-  try {
-    agents = await offerIntegrateStep(ctx, auth, interactive, telemetry, projectRoot);
-  } finally {
-    renderInitOutcome(outcome, auth, console, false, {
-      agents,
-      signedIn,
-      pipeline,
-      login,
-    });
-  }
+  // A throw here skips the closing: a success outro must not precede the error.
+  const agents: AgentSetupResult = await offerIntegrateStep(
+    ctx,
+    auth,
+    interactive,
+    telemetry,
+    projectRoot,
+  );
+  renderInitOutcome(outcome, auth, console, false, { agents, signedIn, pipeline, login });
 }
 
 interface RunSettings {
@@ -292,7 +294,7 @@ async function run(
   } catch (error) {
     if (error instanceof OrganizationCreationDeclined) {
       telemetry.stopAt('create_org', 'no_org');
-      return { outcome: { kind: 'no-organization' } };
+      return { outcome: { kind: 'no-organization', serverUrl: error.serverUrl } };
     }
     throw error;
   }

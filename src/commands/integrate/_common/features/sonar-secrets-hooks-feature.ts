@@ -111,7 +111,7 @@ export function resolveAgentHooksConfigPath(
   configDir: string,
   fileName: string,
 ): string {
-  return join(context.targetRoot, configDir, fileName);
+  return join(context.hookConfigRoot ?? join(context.targetRoot, configDir), fileName);
 }
 
 export function createSonarSecretsHooksResources(

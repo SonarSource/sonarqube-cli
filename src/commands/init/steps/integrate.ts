@@ -77,7 +77,7 @@ export type AgentSetupResult = Extract<
   'success' | 'already_done' | 'declined' | 'failed' | 'skipped'
 >;
 
-/** Without a session (the user declined to create an organization) there is nothing to integrate with. */
+/** Without a session (the user declined to create an organization) or a terminal, nothing is offered: the result only says whether agents were already set up. */
 export async function offerIntegrateStep(
   ctx: CommandInvocationContext,
   auth: ResolvedAuth | undefined,
@@ -85,12 +85,8 @@ export async function offerIntegrateStep(
   telemetry: InitTelemetryRecorder,
   projectRoot = process.cwd(),
 ): Promise<AgentSetupResult> {
-  if (!auth) {
-    telemetry.record('integrate', 'skipped');
-    return 'skipped';
-  }
   const configured = await hasCodingAgents(projectRoot);
-  if (configured || !interactive) {
+  if (!auth || configured || !interactive) {
     const result = configured ? 'already_done' : 'skipped';
     telemetry.record('integrate', result);
     return result;

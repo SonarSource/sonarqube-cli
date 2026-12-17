@@ -22,6 +22,7 @@ import { homedir } from 'node:os';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { InspectInstalledContext } from '@/core/framework/features/types.ts';
+import { resolveAgentConfigEnvOverrides } from '@/core/host/environment/agent-config-dir.ts';
 import { ProcessTimedOutError, spawnProcessWithTimeout } from '@/core/process/process.ts';
 import type { Console } from '@/core/ui/console.ts';
 
@@ -61,6 +62,10 @@ export function agentPluginManualInstructions(integrationId: string): string[] {
   ];
 }
 
+function pluginProcessEnv(): NodeJS.ProcessEnv {
+  return { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', ...resolveAgentConfigEnvOverrides() };
+}
+
 type RemovalTarget = { command: string; args: string[] };
 /** `incomplete` means the check ran out of time; `undefined` means it failed. */
 type RemovalInspection = RemovalTarget | null | string | { incomplete: string } | undefined;
@@ -93,7 +98,7 @@ async function inspectRemoval(
           cwd: installer.listFromWorkspace ? process.cwd() : homedir(),
           stdin: 'ignore',
           killProcessTree: true,
-          env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+          env: pluginProcessEnv(),
         },
         timeout,
         'Plugin list timed out',
@@ -159,7 +164,7 @@ export async function inspectAgentPlugin(
           cwd: homedir(),
           stdin: 'ignore',
           killProcessTree: true,
-          env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+          env: pluginProcessEnv(),
         },
         INSTALL_TIMEOUT_MS,
         'Plugin removal timed out',
@@ -229,7 +234,7 @@ export async function ensureAgentPlugin(
             : installRoot,
         stdin: 'ignore',
         killProcessTree: true,
-        env: { NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+        env: pluginProcessEnv(),
       },
       timeout,
       `"${installer.command} ${args.join(' ')}" timed out after ${timeout / 1000}s.`,

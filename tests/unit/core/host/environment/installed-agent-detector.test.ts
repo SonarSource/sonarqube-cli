@@ -47,6 +47,87 @@ function hermeticEnv(): NodeJS.ProcessEnv {
 }
 
 describe('detectInstalledAgents', () => {
+  it('detects relocated Claude and Pi without checking their default directories', () => {
+    const env = {
+      CLAUDE_CONFIG_DIR: join(home, 'custom claude'),
+      PI_CODING_AGENT_DIR: join(home, 'custom pi'),
+    };
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(home, '.pi', 'agent'), { recursive: true });
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.CLAUDE_CONFIG_DIR);
+    mkdirSync(env.PI_CODING_AGENT_DIR);
+    expect(detectInstalledAgents(home, env)).toEqual(['claude', 'pi']);
+  });
+
+  it('detects relocated Codex via CODEX_HOME without checking ~/.codex', () => {
+    const env = {
+      ...hermeticEnv(),
+      CODEX_HOME: join(home, 'custom codex'),
+    };
+    mkdirSync(join(home, '.codex'));
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.CODEX_HOME);
+    expect(detectInstalledAgents(home, env)).toEqual(['codex']);
+  });
+
+  it('falls back to ~/.codex when CODEX_HOME is empty or whitespace', () => {
+    mkdirSync(join(home, '.codex'));
+    expect(detectInstalledAgents(home, { ...hermeticEnv(), CODEX_HOME: '   ' })).toEqual(['codex']);
+  });
+
+  it('detects relocated Copilot via COPILOT_HOME without checking ~/.copilot', () => {
+    const env = {
+      ...hermeticEnv(),
+      COPILOT_HOME: join(home, 'custom copilot'),
+    };
+    mkdirSync(join(home, '.copilot'));
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.COPILOT_HOME);
+    expect(detectInstalledAgents(home, env)).toEqual(['copilot']);
+  });
+
+  it('falls back to ~/.copilot when COPILOT_HOME is empty or whitespace', () => {
+    mkdirSync(join(home, '.copilot'));
+    expect(detectInstalledAgents(home, { ...hermeticEnv(), COPILOT_HOME: '   ' })).toEqual([
+      'copilot',
+    ]);
+  });
+
+  it('detects relocated OpenCode via OPENCODE_CONFIG_DIR without checking ~/.config/opencode', () => {
+    const env = {
+      ...hermeticEnv(),
+      OPENCODE_CONFIG_DIR: join(home, 'custom opencode'),
+    };
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.OPENCODE_CONFIG_DIR);
+    expect(detectInstalledAgents(home, env)).toEqual(['opencode']);
+  });
+
+  it('detects OpenCode from OPENCODE_CONFIG file even when config dir does not exist', () => {
+    const configFile = join(home, 'custom-opencode.json');
+    const env = {
+      ...hermeticEnv(),
+      OPENCODE_CONFIG_DIR: join(home, 'missing opencode'),
+      OPENCODE_CONFIG: configFile,
+    };
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    writeFileSync(configFile, '{}');
+    expect(detectInstalledAgents(home, env)).toEqual(['opencode']);
+  });
+
+  it('falls back to ~/.config/opencode when OpenCode overrides are empty or whitespace', () => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
+    expect(
+      detectInstalledAgents(home, {
+        ...hermeticEnv(),
+        OPENCODE_CONFIG_DIR: '  ',
+        OPENCODE_CONFIG: '',
+      }),
+    ).toEqual(['opencode']);
+  });
+
   it('detects nothing in an empty home directory', () => {
     expect(detectInstalledAgents(home, hermeticEnv())).toEqual([]);
   });

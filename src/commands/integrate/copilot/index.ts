@@ -19,6 +19,7 @@
  */
 
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolveCopilotConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 import { printAgentNonInteractiveAlternativeHint } from '@/core/ui/components/agent-prompt-hint.ts';
 
 import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
@@ -39,6 +40,7 @@ export async function integrateCopilot(
 
   await finalizeAgentInstall<CopilotIntegrationOptions>({
     integrationId: COPILOT_INTEGRATION_ID,
+    attrs: { copilotConfigDir: resolveCopilotConfigDir() },
     options,
     auth,
     ctx,
