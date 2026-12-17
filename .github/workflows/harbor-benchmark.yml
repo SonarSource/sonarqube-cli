@@ -23,6 +23,10 @@ on:
         description: "Task: onboard-existing-monorepo--onboard"
         type: boolean
         default: true
+      task_onboard_not_connected_onboard:
+        description: "Task: onboard-not-connected--onboard"
+        type: boolean
+        default: true
       task_broken_connection_invalid_token:
         description: "Task: broken-connection--invalid-token"
         type: boolean
