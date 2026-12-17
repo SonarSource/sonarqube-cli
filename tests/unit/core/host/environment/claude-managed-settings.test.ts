@@ -153,4 +153,22 @@ describe('Claude managed hook settings', () => {
     write({ disableAllHooks: true, allowManagedHooksOnly: true });
     expect(detect().blockingSetting).toBe('disableAllHooks');
   });
+  it('does not block hooks from a force-enabled Sonar plugin', () => {
+    write({
+      allowManagedHooksOnly: true,
+      enabledPlugins: { 'sonarqube@claude-plugins-official': true },
+    });
+    expect(detect()).toMatchObject({
+      blocked: false,
+      settings: { allowManagedHooksOnly: { state: 'on' } },
+    });
+  });
+  it('does not exempt a force-enabled plugin from disableAllHooks', () => {
+    write({
+      allowManagedHooksOnly: true,
+      disableAllHooks: true,
+      enabledPlugins: { 'sonarqube@claude-plugins-official': true },
+    });
+    expect(detect()).toMatchObject({ blocked: true, blockingSetting: 'disableAllHooks' });
+  });
 });

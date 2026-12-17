@@ -54,6 +54,15 @@ describe('Claude managed hook policy', () => {
       blocked: true,
       key: 'allowManagedHooksOnly',
     },
+    {
+      settings: {
+        allowManagedHooksOnly: true,
+        enabledPlugins: { 'sonarqube@claude-plugins-official': true },
+      },
+      state: 'on',
+      blocked: false,
+      key: '',
+    },
     { settings: { allowManagedHooksOnly: false }, state: 'off', blocked: false, key: '' },
     { settings: {}, state: 'not-found', blocked: false, key: '' },
   ])(

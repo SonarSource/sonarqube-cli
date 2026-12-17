@@ -27,6 +27,8 @@ import type { ManagedHooksPolicy, ManagedSettingState } from './managed-hooks.ts
 
 type BlockingSetting = 'allowManagedHooksOnly' | 'disableAllHooks';
 
+const SONARQUBE_CLAUDE_PLUGIN = 'sonarqube@claude-plugins-official';
+
 interface DetectionOptions {
   platform?: NodeJS.Platform;
   rootDirectory?: string;
@@ -64,6 +66,19 @@ function settingState(
   return result;
 }
 
+function forceEnabledSonarPlugin(
+  files: Array<{ settings: Record<string, unknown> }>,
+): boolean {
+  let enabled = false;
+  for (const { settings } of files) {
+    const plugins = settings.enabledPlugins;
+    if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) continue;
+    const value = (plugins as Record<string, unknown>)[SONARQUBE_CLAUDE_PLUGIN];
+    if (typeof value === 'boolean') enabled = value;
+  }
+  return enabled;
+}
+
 function dropIns(root: string): string[] {
   try {
     return readdirSync(join(root, 'managed-settings.d'))
@@ -87,9 +102,11 @@ export function detectClaudeManagedHooks(options: DetectionOptions = {}): Manage
   }));
   const managedHooksOnly = settingState(files, 'allowManagedHooksOnly');
   const disableAllHooks = settingState(files, 'disableAllHooks');
+  const sonarPluginForceEnabled = forceEnabledSonarPlugin(files);
   let blockingSetting: BlockingSetting | undefined;
   if (disableAllHooks.state === 'on') blockingSetting = 'disableAllHooks';
-  else if (managedHooksOnly.state === 'on') blockingSetting = 'allowManagedHooksOnly';
+  else if (managedHooksOnly.state === 'on' && !sonarPluginForceEnabled)
+    blockingSetting = 'allowManagedHooksOnly';
   return {
     settings: { allowManagedHooksOnly: managedHooksOnly, disableAllHooks },
     blocked: blockingSetting !== undefined,
