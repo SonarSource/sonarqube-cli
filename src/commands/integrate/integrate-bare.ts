@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
+import { CancelledByUserError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
 import {
   agentDisplayName,
@@ -53,6 +53,8 @@ import { piIntegration } from './pi/declaration.ts';
 
 export interface IntegrateBareOptions {
   nonInteractive?: boolean;
+  /** Limits onboarding offers to coding agents. */
+  agentsOnly?: boolean;
   /** Marks handlers as invoked via the bare router; forwarded to telemetry only. */
   isFromRouter?: boolean;
 }
@@ -154,10 +156,13 @@ export async function integrateBare(
 
   const selected = await console.selectPrompt(
     'Select the tool you want to integrate with',
-    TOOLS.map((tool) => ({ value: tool, label: tool.label })),
+    TOOLS.filter((tool) => !options.agentsOnly || tool.handler !== integrateGit).map((tool) => ({
+      value: tool,
+      label: tool.label,
+    })),
   );
 
-  if (!selected) throw new CommandFailedError('No integration selected');
+  if (!selected) throw new CancelledByUserError('No integration selected');
 
   await selected.handler({ ...options, isFromRouter: true }, ctx);
 }

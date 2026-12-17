@@ -21,7 +21,6 @@
 import { resolve } from 'node:path';
 
 import { OrganizationCreationDeclined } from '@/commands/auth/organization.ts';
-import { findInstalledIntegrationIds } from '@/commands/integrate/_common/installed-integrations.ts';
 import { FolderSelectionCancelledError } from '@/commands/link/choose-folder.ts';
 import {
   chooseProjectKey,
@@ -30,41 +29,42 @@ import {
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
-import { findGitRoot, getGitRemote } from '@/core/host/git/discover.ts';
-import { relativeProjectPath } from '@/core/project-discovery/link-target.ts';
-import { stripGitRemoteUrlUserinfo } from '@/core/server/git-remote-url.ts';
+import { relativeProjectPath, resolveProjectTarget } from '@/core/project-discovery/link-target.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
 import { ProjectsClient } from '@/core/server/projects.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import { OnboardingCancelledError } from './answer.ts';
-import type { InitOutcome, InitPath, NoProjectPath } from './init-outcome.ts';
+import { renderDryRunClosing } from './ending-output.ts';
+import { describeSetupTarget, InitGuide } from './guide.ts';
+import type { InitOutcome, InitPath, InitRunResult, NoProjectPath } from './init-outcome.ts';
 import {
   type InitIntent,
   MISSING_PROJECT_HINT,
   type MonorepoRootOption,
   parseFolders,
   rejectRemovedFolderOptions,
+  validateDopSetting,
   validateIntentOptions,
   warnIgnoredIntent,
   warnLinkKeyNamesFolder,
 } from './options.ts';
-import { renderInitOutcome } from './output.ts';
-import { classifyRemoteHost } from './remote-host.ts';
+import { renderInitOutcome, showWorkspaceHint } from './output.ts';
 import { resolveInitAuth } from './steps/auth.ts';
 import { runBoundNew } from './steps/bind.ts';
 import { assignBoundProjects } from './steps/bound-projects.ts';
 import { generateCiPipeline } from './steps/ci-pipeline.ts';
 import { type DetectDeps, detectInitPath } from './steps/detect.ts';
 import { pickMonorepoRoots } from './steps/folder-selection.ts';
-import { offerIntegrate } from './steps/integrate.ts';
+import { type AgentSetupResult, hasCodingAgents, offerIntegrateStep } from './steps/integrate.ts';
 import { runLinkExisting } from './steps/link-existing.ts';
 import { findLinkedProjectIssues, isUnavailable } from './steps/linked-projects.ts';
 import { runMonorepo } from './steps/monorepo.ts';
 import { runNoProject } from './steps/no-project.ts';
+import { hasWorkspaceMarkers } from './steps/workspace-markers.ts';
 import type { InitPathId } from './telemetry/init-telemetry.ts';
 import {
-  type InitRunContext,
+  describeInitRun,
   InitTelemetryRecorder,
   type ProjectInitRecorder,
 } from './telemetry/init-telemetry-recorder.ts';
@@ -90,17 +90,16 @@ export interface InitOptions {
 export async function init(options: InitOptions, ctx: CommandInvocationContext): Promise<void> {
   const interactive = !options.nonInteractive && ctx.console.canPrompt();
   const dryRun = options.dryRun === true;
-  const telemetry = new InitTelemetryRecorder(
-    options.monorepo === true || (options.folders?.length ?? 0) > 1,
-  );
+  const telemetry = new InitTelemetryRecorder();
   const session: { auth?: ResolvedAuth } = {};
   let projectRoot: string | undefined;
   // Argument errors are init failures too, so the validation runs inside the telemetry scope.
   try {
+    // Marked before validation and sign-in, so a several-folder run that fails early still counts.
+    if ((options.folders?.length ?? 0) > 1) telemetry.markMonorepo();
     rejectRemovedFolderOptions(options);
     const parsed = parseFolders(options.folders);
-    const single =
-      parsed.folders.length === 1 && !options.monorepo ? parsed.folders.at(0) : undefined;
+    const single = parsed.folders.length === 1 ? parsed.folders.at(0) : undefined;
     if (
       parsed.folders.length === 1 &&
       parsed.folders.at(0)?.projectKey &&
@@ -108,17 +107,17 @@ export async function init(options: InitOptions, ctx: CommandInvocationContext):
     ) {
       throw new InvalidOptionError('Name the project once: either <folder>=<key> or --link <key>.');
     }
-    if (parsed.folders.length === 1 && parsed.folders.at(0)?.projectKey && options.bind) {
-      throw new InvalidOptionError(
-        '--link, --bind cannot be combined: each picks a different onboarding path.',
-        'A <folder>=<key> argument links an existing project; drop --bind.',
+    validateIntentOptions({ ...options, monorepo: parsed.folders.length > 1 });
+    warnLinkKeyNamesFolder(options, ctx.console);
+    if (single?.projectKey && options.bind) {
+      ctx.console.warn(
+        `--bind will not create a project: ${single.path}=${single.projectKey} names an existing project to link.`,
       );
     }
-    warnLinkKeyNamesFolder(options, ctx.console);
     projectRoot = single ? resolve(parsed.projectRoot, single.path) : parsed.projectRoot;
     options = {
       ...options,
-      monorepo: options.monorepo === true || parsed.folders.length > 1,
+      monorepo: parsed.folders.length > 1,
       link: single?.projectKey ?? options.link,
       bind: single?.projectKey ? undefined : options.bind,
     };
@@ -137,7 +136,7 @@ export async function init(options: InitOptions, ctx: CommandInvocationContext):
   } finally {
     // A preview changes nothing, so it would only blur what onboarding runs reach.
     if (!dryRun) {
-      const repository = await describeRun(projectRoot, interactive, session.auth);
+      const repository = await describeInitRun(projectRoot, interactive, session.auth);
       await telemetry.emit(ctx, repository);
     }
   }
@@ -174,7 +173,14 @@ async function onboard(
     console.info('DRY RUN: no changes will be made.');
   }
 
-  const { outcome, auth } = await run(projectRoot, ctx, console, {
+  const guide = new InitGuide({
+    console,
+    target: describeSetupTarget(projectRoot, folders),
+    enabled: interactive && !dryRun,
+    agentsSetUp: await hasCodingAgents(projectRoot),
+  });
+  const { outcome, auth, signedIn, login } = await run(projectRoot, ctx, console, {
+    guide,
     interactive,
     dryRun,
     intent,
@@ -186,6 +192,12 @@ async function onboard(
     telemetry,
     session,
   });
+  if (
+    (outcome.kind === 'monorepo' && outcome.roots.length > 1) ||
+    (outcome.kind === 'complete' && outcome.projectKeys.length > 1)
+  ) {
+    telemetry.markMonorepo();
+  }
   if (outcome.kind === 'complete') {
     warnIgnoredIntent(intent, console);
   }
@@ -197,61 +209,47 @@ async function onboard(
       telemetry.stopAt('link', 'no_project_available');
     }
   }
-  renderInitOutcome(outcome, auth, console, dryRun);
-  if (auth) {
-    const http = new SonarHttpClient(auth.serverUrl, auth.token);
-    await generateCiPipeline(outcome, auth, http, console, dryRun);
+
+  // Several folders already answer the hint, and a rerun on a set-up repo should not repeat it.
+  const hintAnswered = outcome.kind === 'monorepo' || outcome.kind === 'complete';
+  if (
+    !interactive &&
+    !options.folders?.length &&
+    !hintAnswered &&
+    hasWorkspaceMarkers(projectRoot)
+  ) {
+    showWorkspaceHint(console);
   }
+  // Dry run order: the outcome, then the pipeline's "Would" lines, then the closing.
   if (dryRun) {
-    console.info('Dry run: nothing was written. Run without --dry-run to apply.');
+    renderInitOutcome(outcome, auth, console, true);
+  }
+  const pipeline = auth
+    ? await generateCiPipeline(
+        outcome,
+        auth,
+        new SonarHttpClient(auth.serverUrl, auth.token),
+        console,
+        dryRun,
+      )
+    : undefined;
+  if (dryRun) {
+    renderDryRunClosing(outcome, console);
     return;
   }
-  await offerIntegrateStep(ctx, auth, interactive, telemetry);
-}
-
-/** Without a session (the user declined to create an organization) there is nothing to integrate with. */
-async function offerIntegrateStep(
-  ctx: CommandInvocationContext,
-  auth: ResolvedAuth | undefined,
-  interactive: boolean,
-  telemetry: InitTelemetryRecorder,
-): Promise<void> {
-  if (!interactive || !auth) {
-    telemetry.record('integrate', 'skipped');
-    return;
-  }
-  if (findInstalledIntegrationIds().length > 0) {
-    telemetry.record('integrate', 'already_done');
-    return;
-  }
-  telemetry.begin('integrate');
-  telemetry.record('integrate', await offerIntegrate(ctx, auth));
-}
-
-/** The repository facts the run event carries; any lookup failure leaves them out. */
-async function describeRun(
-  pathOption: string | undefined,
-  isInteractive: boolean,
-  auth: ResolvedAuth | undefined,
-): Promise<InitRunContext> {
-  try {
-    const { gitRoot, isGit } = findGitRoot(resolve(process.cwd(), pathOption ?? '.'));
-    if (!isGit) {
-      return { auth, isInteractive, remoteHost: null, repoRoot: null };
-    }
-    const remote = await getGitRemote(gitRoot);
-    return {
-      auth,
-      isInteractive,
-      remoteHost: classifyRemoteHost(remote ? stripGitRemoteUrlUserinfo(remote) : undefined),
-      repoRoot: gitRoot,
-    };
-  } catch {
-    return { auth, isInteractive, remoteHost: null, repoRoot: null };
-  }
+  // A throw here skips the closing: a success outro must not precede the error.
+  const agents: AgentSetupResult = await offerIntegrateStep(
+    ctx,
+    auth,
+    interactive,
+    telemetry,
+    projectRoot,
+  );
+  renderInitOutcome(outcome, auth, console, false, { agents, signedIn, pipeline, login });
 }
 
 interface RunSettings {
+  guide: InitGuide;
   explicitProjectKey?: string;
   interactive: boolean;
   dryRun: boolean;
@@ -263,11 +261,6 @@ interface RunSettings {
   pathGiven: boolean;
   telemetry: InitTelemetryRecorder;
   session: { auth?: ResolvedAuth };
-}
-
-interface RunResult {
-  outcome: InitOutcome;
-  auth?: ResolvedAuth;
 }
 
 async function assertExplicitProject(
@@ -285,21 +278,27 @@ async function run(
   ctx: CommandInvocationContext,
   console: Console,
   settings: RunSettings,
-): Promise<RunResult> {
+): Promise<InitRunResult> {
   const { interactive, dryRun, intent, monorepo, monorepoRoots, telemetry } = settings;
   let auth: ResolvedAuth;
+  let signedIn: boolean;
+  let login: string | null;
   try {
-    auth = await resolveInitAuth(ctx, interactive, dryRun, telemetry);
+    ({ auth, signedIn, login } = await resolveInitAuth(
+      ctx,
+      interactive,
+      dryRun,
+      settings.guide,
+      telemetry,
+    ));
   } catch (error) {
     if (error instanceof OrganizationCreationDeclined) {
       telemetry.stopAt('create_org', 'no_org');
-      return { outcome: { kind: 'no-organization' } };
+      return { outcome: { kind: 'no-organization', serverUrl: error.serverUrl } };
     }
     throw error;
   }
-  if (settings.dopSetting !== undefined && auth.connectionType === 'cloud') {
-    throw new InvalidOptionError('--dop-setting is only supported on SonarQube Server.');
-  }
+  validateDopSetting(settings.dopSetting, auth.connectionType);
   settings.session.auth = auth;
   const http = new SonarHttpClient(auth.serverUrl, auth.token);
   await assertExplicitProject(settings.explicitProjectKey, http, auth.orgKey);
@@ -312,36 +311,64 @@ async function run(
     intent,
     dopSetting: settings.dopSetting,
     telemetry,
+    chooseProject: interactive ? projectChooser(ctx, auth) : undefined,
+    offerSeveralProjects: !settings.pathGiven,
   };
+  settings.guide.projectHeader();
   telemetry.begin('detect');
   if (monorepo) {
     const roots = await monorepoRootsToOnboard(projectRoot, monorepoRoots, deps, interactive);
     const linkOnly = intent?.kind === 'link';
-    const monorepoDeps: DetectDeps =
-      linkOnly && interactive ? { ...deps, chooseProject: projectChooser(ctx, auth) } : deps;
-    const outcome = await runMonorepoRoots(projectRoot, monorepoDeps, roots, linkOnly);
-    return { outcome, auth };
+    const outcome = await runMonorepoRoots(projectRoot, deps, roots, linkOnly);
+    return { outcome, auth, signedIn, login };
   }
   // The folders are asked about only once the user agrees to link, so the steps do the asking.
   const pickingDeps: DetectDeps = askFolders(settings, intent)
     ? { ...deps, pickLinkFolder: true }
     : deps;
   const detected = await detectInitPath(projectRoot, pickingDeps);
+  const outcome = await onboardDetected(
+    detected,
+    projectRoot,
+    deps,
+    telemetry,
+    settings.pathGiven,
+    pickingDeps,
+  );
+  return { outcome, auth, signedIn, login };
+}
+
+/**
+ * Onboards what detection found. `singleDeps` serve the single-project paths, which may still ask
+ * which folder to link; the several-folder paths use `deps`. `monorepoRoot` is where roots resolve.
+ */
+async function onboardDetected(
+  detected: InitPath,
+  monorepoRoot: string,
+  deps: DetectDeps,
+  telemetry: InitTelemetryRecorder,
+  pathGiven: boolean,
+  singleDeps: DetectDeps = deps,
+): Promise<InitOutcome> {
+  if (detected.path === 'choose-folders') {
+    const roots = await monorepoRootsToOnboard(monorepoRoot, [], deps, deps.interactive);
+    // `newProjectChoice` keeps a single picked folder from offering several projects again.
+    return runPickedFolders(monorepoRoot, { ...deps, newProjectChoice: true }, telemetry, roots);
+  }
   if (detected.path === 'bound-several') {
-    const assigned = await assignBoundOrBackOut(detected, deps, telemetry, settings.pathGiven);
+    const assigned = await assignBoundOrBackOut(detected, deps, telemetry, pathGiven);
     if ('complete' in assigned) {
       const project = telemetry.detected(initPathIdOf(assigned.complete));
-      return { outcome: await runDetectedPath(assigned.complete, deps, project), auth };
+      return runDetectedPath(assigned.complete, deps, project);
     }
-    // `--link` maps folders to existing projects only, as `--monorepo --link` does.
-    const linkOnly = intent?.kind === 'link';
-    return { outcome: await runMonorepoRoots(projectRoot, deps, assigned.roots, linkOnly), auth };
+    // `--link` maps folders to existing projects only, as several folder arguments with `--link` do.
+    return runMonorepoRoots(monorepoRoot, deps, assigned.roots, deps.intent?.kind === 'link');
   }
   const project = telemetry.detected(initPathIdOf(detected));
   if (detected.path === 'no-project' && !project.has('project_bind')) {
     project.record('project_bind', 'skipped');
   }
-  return { outcome: await runDetectedPath(detected, pickingDeps, project), auth };
+  return runDetectedPath(detected, singleDeps, project);
 }
 
 /**
@@ -363,7 +390,7 @@ async function assignBoundOrBackOut(
       deps,
       pathGiven ? detected.projectRoot : undefined,
     );
-    telemetry.markMonorepo();
+    if (roots.length > 1) telemetry.markMonorepo();
     return { roots };
   } catch (error) {
     if (error instanceof OnboardingCancelledError && detected.complete) {
@@ -389,7 +416,7 @@ async function runMonorepoRoots(
 }
 
 /** The paths that onboard the one directory `sonar init` points at. */
-type SingleProjectPath = Exclude<InitPath, { path: 'bound-several' }>;
+type SingleProjectPath = Exclude<InitPath, { path: 'bound-several' | 'choose-folders' }>;
 
 function initPathIdOf(detected: SingleProjectPath): InitPathId {
   switch (detected.path) {
@@ -422,7 +449,7 @@ function projectChooser(
 }
 
 /**
- * Without folder arguments, an interactive `--monorepo` run asks which folders to onboard. Nothing is
+ * An explicit request to set up several projects opens the folder picker. Nothing is
  * pre-ticked: `runMonorepo` reports the roots `.sonar-config.json` maps that the user leaves unticked.
  */
 async function monorepoRootsToOnboard(
@@ -539,4 +566,20 @@ function fallBack(
   project: ProjectInitRecorder,
 ): InitOutcome | Promise<InitOutcome> {
   return 'kind' in result ? result : noProject(result, deps, project);
+}
+
+async function runPickedFolders(
+  projectRoot: string,
+  deps: DetectDeps,
+  telemetry: InitTelemetryRecorder,
+  roots: readonly MonorepoRootOption[],
+): Promise<InitOutcome> {
+  if (roots.length !== 1) {
+    if (roots.length > 1) telemetry.markMonorepo();
+    return runMonorepoRoots(projectRoot, deps, roots, deps.intent?.kind === 'link');
+  }
+  // One ticked folder is the usual single-project run for that folder.
+  const { targetDir } = await resolveProjectTarget(projectRoot);
+  const detected = await detectInitPath(resolve(targetDir, roots[0].path), deps);
+  return onboardDetected(detected, targetDir, deps, telemetry, true);
 }

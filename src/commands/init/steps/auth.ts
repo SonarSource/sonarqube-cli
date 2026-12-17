@@ -24,6 +24,7 @@ import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { UsersClient } from '@/core/server/users.ts';
 
+import type { InitGuide } from '../guide.ts';
 import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder.ts';
 
 /**
@@ -35,9 +36,10 @@ import type { InitTelemetryRecorder } from '../telemetry/init-telemetry-recorder
 export async function resolveInitAuth(
   ctx: CommandInvocationContext,
   interactive: boolean,
-  dryRun = false,
+  dryRun: boolean,
+  guide: InitGuide,
   telemetry?: InitTelemetryRecorder,
-): Promise<ResolvedAuth> {
+): Promise<{ auth: ResolvedAuth; signedIn: boolean; login: string | null }> {
   telemetry?.begin('login');
   const current = await ctx.resolveAuth({ silent: true });
   if (current.isErr()) {
@@ -46,7 +48,11 @@ export async function resolveInitAuth(
   if (current.value) {
     await validateActiveConnection(ctx, current.value);
     telemetry?.record('login', 'already_done');
-    return current.value;
+    const login = guide.enabled ? await currentLogin(ctx, current.value) : null;
+    if (guide.enabled) {
+      guide.signedInAlready(current.value, login);
+    }
+    return { auth: current.value, signedIn: false, login };
   }
 
   // Signing in saves credentials, and the preview needs the server to check keys and projects.
@@ -67,12 +73,27 @@ export async function resolveInitAuth(
     });
   }
 
-  await authLogin({}, ctx, telemetry);
+  await authLogin({}, ctx, telemetry, (server, asked) => {
+    guide.connectionChosen(server, asked);
+  });
   const fresh = await resolveFreshAuth();
   if (telemetry && !telemetry.has('login')) {
     telemetry.record('login', 'success');
   }
-  return fresh;
+  const login = guide.enabled ? await currentLogin(ctx, fresh) : null;
+  if (guide.enabled) {
+    guide.signedIn(fresh, login);
+  }
+  return { auth: fresh, signedIn: true, login };
+}
+
+/** The name is a courtesy for the guidance: a failed lookup leaves the line without it. */
+function currentLogin(ctx: CommandInvocationContext, auth: ResolvedAuth): Promise<string | null> {
+  const { httpClient } = ctx.withAuth(auth).connection;
+  return new UsersClient(httpClient).getCurrentUserLogin().match(
+    (login) => login,
+    () => null,
+  );
 }
 
 /** Saved credentials may have expired or been revoked since login. */

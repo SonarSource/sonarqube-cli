@@ -18,7 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { AutoscanEligibility } from '@/commands/import/import-api.ts';
 import type { ResolvedOrg } from '@/commands/import/resolve-options.ts';
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 
 import type { LinkedProjectIssue, LinkedProjectProblem } from './steps/linked-projects.ts';
 import type { InitFailureReason } from './telemetry/init-telemetry.ts';
@@ -29,6 +31,7 @@ import type { InitFailureReason } from './telemetry/init-telemetry.ts';
  * `remote` is the git origin URL without embedded credentials.
  */
 export type InitPath =
+  | { path: 'choose-folders'; projectRoot: string }
   /**
    * Nothing to do: `.sonar-config.json` already links this directory to the active connection.
    * `projects` is a list because `.sonar-config.json` can map several projects, for a monorepo.
@@ -125,6 +128,12 @@ export type MonorepoRootResult =
   /** `failure` classifies the error for telemetry, which never sees `reason`. */
   | { path: string; kind: 'failed'; reason: string; failure?: InitFailureReason };
 
+export type DryRunRootResult = Extract<MonorepoRootResult, { kind: 'would-link' | 'would-bind' }>;
+
+export function isDryRunRootResult(root: MonorepoRootResult): root is DryRunRootResult {
+  return root.kind === 'would-link' || root.kind === 'would-bind';
+}
+
 /** What a `--dry-run` found it would do on the selected path, for the directory `projectRoot`. */
 export type DryRunAction =
   | { type: 'link'; projectKey: string; projectRoot: string }
@@ -156,11 +165,19 @@ export type InitOutcome =
   /** The directory `projectRoot` was mapped to a project that already existed on the server. */
   | { kind: 'linked'; projectKey: string; projectRoot: string }
   /** A project bound to the repository was created and mapped to the directory `projectRoot`. */
-  | { kind: 'bound'; projectKey: string; projectRoot: string }
+  | {
+      kind: 'bound';
+      projectKey: string;
+      projectRoot: string;
+      automaticAnalysis?: AutoscanEligibility;
+    }
   /** Nothing was linked or created: the user declined, or no project could be found or created. */
   | { kind: 'declined' }
-  /** The account has no organization and the user declined to create one: nothing was created. */
-  | { kind: 'no-organization' }
+  /**
+   * The account has no organization and the user declined to create one: nothing was created.
+   * `serverUrl` is the SonarQube Cloud server that was signed in to, when known.
+   */
+  | { kind: 'no-organization'; serverUrl?: string }
   /** The user is onboarding a monorepo: each mapped root ran its own path, in file order. */
   | { kind: 'monorepo'; roots: readonly MonorepoRootResult[] }
   /** The user is onboarding a monorepo, but `.sonar-config.json` maps no root. */
@@ -169,3 +186,11 @@ export type InitOutcome =
 export type LinkExistingPath = Extract<InitPath, { path: 'link-existing' }>;
 export type BoundNewPath = Extract<InitPath, { path: 'bound-new' }>;
 export type NoProjectPath = Extract<InitPath, { path: 'no-project' }>;
+
+export interface InitRunResult {
+  outcome: InitOutcome;
+  auth?: ResolvedAuth;
+  /** This run signed the user in, rather than reusing a login. */
+  signedIn?: boolean;
+  login?: string | null;
+}

@@ -74,6 +74,13 @@ type CiPlan =
 
 type WritePlan = Extract<CiPlan, { kind: 'write' }>;
 
+export interface GeneratedCiPipeline {
+  path: string;
+  platform: WritePlan['platform'];
+  /** What the user still has to do, for the final output. */
+  nextSteps: string;
+}
+
 function skip(reason: string): CiPlan {
   return { kind: 'skip', reason };
 }
@@ -108,32 +115,33 @@ export async function generateCiPipeline(
   http: SonarHttpClient,
   console: Console,
   dryRun: boolean,
-): Promise<void> {
+): Promise<GeneratedCiPipeline | undefined> {
   // SonarQube Cloud may analyze the project with Autoscan instead, which is not decided here yet.
   if (auth.connectionType === 'cloud') {
-    return;
+    return undefined;
   }
   const target = ciTarget(outcome);
   if (!target) {
-    return;
+    return undefined;
   }
   try {
     const plan = await planPipeline(target, http);
     if (plan.kind === 'skip') {
       console.info(`No CI pipeline was generated: ${plan.reason}.`);
-      return;
+      return undefined;
     }
     const change = describeChange(plan);
     if (dryRun || target.projectKey === undefined) {
       console.info(`Would ${change.toDo}.`);
-      return;
+      return undefined;
     }
     writePipeline(plan, target.projectKey, auth.serverUrl);
     console.success(`${change.done}.`);
-    console.info(nextSteps(plan));
+    return { path: plan.path, platform: plan.platform, nextSteps: nextSteps(plan) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`No CI pipeline was generated: ${reason}`);
+    return undefined;
   }
 }
 
@@ -231,5 +239,5 @@ function nextSteps(plan: WritePlan): string {
     plan.platform === 'github'
       ? `the repository secret ${SONAR_TOKEN}`
       : `the CI/CD variable ${SONAR_TOKEN}`;
-  return `Next: add a SonarQube analysis token as ${secret}, review ${plan.path}, then commit and push it.`;
+  return `Add a SonarQube analysis token as ${secret}, review ${plan.path}, then commit and push it.`;
 }

@@ -453,7 +453,7 @@ describe('sonar init: repository bound to several projects', () => {
         expect(result.exitCode).toBe(0);
         const output = result.stdout + result.stderr;
         expect(output).toContain('This directory is already linked to the SonarQube projects');
-        expect(output).not.toContain('Nothing left to set up.');
+        expect(output).not.toContain('Already set up. Nothing changed.');
         expect(output).toContain(
           "1 SonarQube project of this repo has no folder here: docs-key. If that is not intentional, run 'sonar init' to choose its folder",
         );
@@ -489,7 +489,7 @@ describe('sonar init: repository bound to several projects', () => {
         const result = await session.waitFinish();
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).not.toContain('Nothing left to set up.');
+        expect(result.stdout).not.toContain('Already set up. Nothing changed.');
         expect(linkedPaths()).toEqual([
           [apiKey, 'api'],
           [webKey, 'web'],
@@ -735,7 +735,7 @@ describe('sonar init: repository bound to several projects', () => {
         const result = await harness.run('init --non-interactive');
 
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain('Nothing left to set up.');
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
         expect(result.stdout + result.stderr).not.toContain('no folder here');
       },
       TIMEOUT,

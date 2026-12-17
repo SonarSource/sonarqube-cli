@@ -68,9 +68,7 @@ export class CloudImportPlan implements ImportPlan {
   }
 
   async importRepo(repo: ResolvedRepo): Promise<ImportRepoOutcome> {
-    return {
-      projectKey: await this.client.importRepository(this.organization, repo.installationKey),
-    };
+    return this.client.importRepository(this.organization, repo.installationKey);
   }
 
   async listBoundProjectKeys(repo: ResolvedRepo): Promise<{ keys: string[]; elsewhere: number }> {

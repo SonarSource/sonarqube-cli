@@ -86,7 +86,7 @@ async function emit(
 
 describe('InitTelemetryRecorder', () => {
   it('reports a successful single-project run with its project', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.record('login', 'already_done');
     recorder.record('detect', 'success');
     const [project] = recorder.setProjects(['bound_new']);
@@ -120,7 +120,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('emits no project event when the run stops before the roots are known', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.begin('login');
     recorder.fail(new CommandFailedError('Not signed in.'));
 
@@ -137,7 +137,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('stops a single-project run at the failed project step', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.record('login', 'success');
     recorder.record('detect', 'success');
     const [project] = recorder.setProjects(['bound_new']);
@@ -157,7 +157,8 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('never names a project step at run level on a monorepo run', async () => {
-    const recorder = new InitTelemetryRecorder(true);
+    const recorder = new InitTelemetryRecorder();
+    recorder.markMonorepo();
     recorder.record('login', 'already_done');
     recorder.record('detect', 'success');
     const [linked, failed] = recorder.setProjects(['link_existing', 'bound_new']);
@@ -186,7 +187,8 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('leaves the run-level step empty when a monorepo root ends the run', async () => {
-    const recorder = new InitTelemetryRecorder(true);
+    const recorder = new InitTelemetryRecorder();
+    recorder.markMonorepo();
     const [root] = recorder.setProjects(['link_existing']);
     recorder.setActiveProject(root);
     root.begin('link');
@@ -200,7 +202,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('reports declining every option as cancelled at the last refusal', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.record('login', 'already_done');
     recorder.record('detect', 'success');
     const [project] = recorder.setProjects(['bound_new']);
@@ -219,7 +221,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('does not report a run as cancelled when nothing was declined', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.record('detect', 'success');
     const [project] = recorder.setProjects(['no_project']);
     project.record('project_bind', 'skipped');
@@ -234,7 +236,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('keeps the first stop when a later error reaches it', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.record('login', 'already_done');
     recorder.stopAt('create_org', 'no_org');
     recorder.fail(new TransportError('offline'));
@@ -246,7 +248,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('records detection once for a single-project run and follows its path changes', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.begin('detect');
     recorder.detected('bound_new').record('project_bind', 'declined');
     recorder.detected('no_project').record('link', 'skipped');
@@ -262,7 +264,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('records an already set up directory as an already done detection', async () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.detected('already_done');
 
     const { run } = await emit(recorder);
@@ -271,7 +273,8 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('finds monorepo roots by their label', () => {
-    const recorder = new InitTelemetryRecorder(true);
+    const recorder = new InitTelemetryRecorder();
+    recorder.markMonorepo();
     const [api, web] = recorder.setProjects(['link_existing', 'bound_new'], ['api', 'web']);
 
     expect(recorder.projectLabelled('web')).toBe(web);
@@ -280,7 +283,7 @@ describe('InitTelemetryRecorder', () => {
   });
 
   it('tells which steps were reached', () => {
-    const recorder = new InitTelemetryRecorder(false);
+    const recorder = new InitTelemetryRecorder();
     recorder.record('login', 'success');
     const [project] = recorder.setProjects(['bound_new']);
     project.record('project_bind', 'skipped');

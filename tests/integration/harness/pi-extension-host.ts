@@ -40,6 +40,7 @@ export interface PiExtensionRun {
   registered: string[];
   results: unknown[];
   sentMessages: unknown[];
+  stderr: string;
 }
 
 export async function runPiExtension(
@@ -75,7 +76,7 @@ export async function runPiExtension(
       throw new Error(`Pi extension driver failed with exit code ${exitCode}: ${stderr}`);
     }
     try {
-      return JSON.parse(stdout) as PiExtensionRun;
+      return { ...(JSON.parse(stdout) as Omit<PiExtensionRun, 'stderr'>), stderr };
     } catch {
       throw new Error(`Pi extension driver printed unexpected output: ${stdout}\n${stderr}`);
     }
