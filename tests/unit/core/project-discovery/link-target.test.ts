@@ -27,28 +27,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { SONARCLOUD_AU_URL, SONARCLOUD_URL, SONARCLOUD_US_URL } from '@/core/config-constants.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
-import {
-  InvalidLinkPathError,
-  linkItem,
-  relativeProjectPath,
-  resolveLinkTarget,
-  withLink,
-} from '@/core/project-discovery/link-target.ts';
+import { linkItem, relativeProjectPath, withLink } from '@/core/project-discovery/link-target.ts';
 import type {
   ConfigItem,
   SharedProjectConfigEntry,
 } from '@/core/project-discovery/shared-project-config.ts';
 
 let dir: string;
-
-async function rejection(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-}
 
 beforeEach(() => {
   dir = canonicalizePath(mkdtempSync(join(tmpdir(), 'link-target-')));
@@ -57,29 +42,6 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
-});
-
-describe('resolveLinkTarget', () => {
-  it('falls back to the start directory outside a git repository', async () => {
-    const target = await resolveLinkTarget(dir, 'services/api');
-
-    expect(target).toEqual({
-      targetDir: dir,
-      projectRoot: join(dir, 'services', 'api'),
-      inGitRepository: false,
-    });
-  });
-
-  it('rejects a path that escapes the config directory', async () => {
-    mkdirSync(join(dir, 'repo'));
-    expect(await rejection(resolveLinkTarget(join(dir, 'repo'), '../services'))).toBeInstanceOf(
-      InvalidLinkPathError,
-    );
-  });
-
-  it('rejects a path that does not exist', async () => {
-    expect(await rejection(resolveLinkTarget(dir, 'missing'))).toBeInstanceOf(InvalidLinkPathError);
-  });
 });
 
 describe('relativeProjectPath', () => {

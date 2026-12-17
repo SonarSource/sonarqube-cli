@@ -154,6 +154,10 @@ function resolveContextToken(
 export interface RunContextPassthroughOptions {
   stdinPayload?: string;
   ctx: CommandInvocationContext;
+  /** Organization UUID v4 handed to CAG so it skips the lookup. */
+  organizationId?: string;
+  /** Explicit project key; wins over the discovered one. */
+  projectKey?: string;
 }
 
 export async function runContextPassthrough(
@@ -188,7 +192,8 @@ export async function runContextPassthrough(
     const organization = recordedConfig.organization ?? auth.orgKey;
     env = await buildContextAugmentationEnv({
       organization,
-      projectKey: recordedConfig.projectKey,
+      organizationId: options.organizationId,
+      projectKey: options.projectKey ?? recordedConfig.projectKey,
       serverUrl,
       token: resolveContextToken(auth, serverUrl, organization),
       workspaceDir: recordedConfig.workspaceDir,

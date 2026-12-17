@@ -136,7 +136,7 @@ describe('sonar integrate <agent> — CAG pre-flight skip paths (real CLI, fake 
     expect(findRecordedCagFeature(harness.stateJsonFile.asJson() as CliState)).toBeUndefined();
   });
 
-  it('skips CAG entirely for `integrate cursor` on a SonarQube Server connection', async () => {
+  it('skips CAG entirely for `integrate grok-build` on a SonarQube Server connection', async () => {
     const server = await harness
       .newFakeServer()
       .withAuthToken(TOKEN)
@@ -149,7 +149,7 @@ describe('sonar integrate <agent> — CAG pre-flight skip paths (real CLI, fake 
       [`sonar.host.url=${server.baseUrl()}`, `sonar.projectKey=${PROJECT_KEY}`].join('\n'),
     );
 
-    const result = await harness.run('integrate cursor --non-interactive', {
+    const result = await harness.run('integrate grok-build --non-interactive', {
       timeoutMs: INTEGRATE_TIMEOUT_MS,
     });
 

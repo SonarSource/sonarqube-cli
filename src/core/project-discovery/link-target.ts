@@ -27,7 +27,6 @@ import { cloudRegionFromUrl, cloudRegionToUrl } from '@/core/server/sonarcloud-r
 
 import {
   type ConfigItem,
-  resolveContainedPath,
   SHARED_PROJECT_CONFIG_ENTRY_FIELDS,
   type SharedProjectConfigEntry,
 } from './shared-project-config.ts';
@@ -37,17 +36,6 @@ export interface LinkTarget {
   targetDir: string;
   projectRoot: string;
   inGitRepository: boolean;
-}
-
-/** The requested project path is absolute, escapes the config directory or is not a directory. */
-export class InvalidLinkPathError extends Error {
-  constructor(
-    readonly path: string,
-    readonly targetDir: string,
-  ) {
-    super(`--path "${path}" must point to an existing directory inside ${targetDir}.`);
-    this.name = 'InvalidLinkPathError';
-  }
 }
 
 export interface ProjectLink {
@@ -85,16 +73,6 @@ export async function resolveConfigDir(
 /** The target for a project root that is already known, as `sonar init` has it. */
 export async function resolveProjectTarget(projectRoot: string): Promise<LinkTarget> {
   const { targetDir, inGitRepository } = await resolveConfigDir(projectRoot);
-  return { targetDir, projectRoot, inGitRepository };
-}
-
-/** Resolves `path` (relative to the config directory) to the project root it names. */
-export async function resolveLinkTarget(startDir: string, path: string): Promise<LinkTarget> {
-  const { targetDir, inGitRepository } = await resolveConfigDir(startDir);
-  const projectRoot = resolveContainedPath(targetDir, path);
-  if (projectRoot === null) {
-    throw new InvalidLinkPathError(path, targetDir);
-  }
   return { targetDir, projectRoot, inGitRepository };
 }
 

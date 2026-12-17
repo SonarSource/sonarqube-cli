@@ -21,6 +21,7 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import { findGitRoot } from '@/core/host/git/discover.ts';
@@ -61,7 +62,7 @@ export function validateProjectName(name: string, label = '--name'): string {
 export type InitIntent =
   /** Link an existing project: the one found for the directory, or `projectKey`. */
   | { kind: 'link'; projectKey?: string }
-  /** Create a project bound to the repository. */
+  /** Link the existing project, or create one bound to the repository. */
   | { kind: 'bind' };
 
 export function validateIntentOptions(rawOptions: {
@@ -97,8 +98,8 @@ export function validateIntentOptions(rawOptions: {
 /** A monorepo run maps many roots, so one project key cannot serve them. */
 function assertMonorepoLinkKey(): never {
   throw new InvalidOptionError(
-    '--link <key> does not apply with --monorepo: one key cannot serve several roots.',
-    'Use a bare --link, and name each folder with sonar init <folder>=<project key>.',
+    '--link <key> names one project, but several folders are given.',
+    "Name each folder's project: sonar init <folder>=<key> ...",
   );
 }
 
@@ -223,11 +224,21 @@ function isDirectory(path: string): boolean {
 export function rejectRemovedFolderOptions(options: {
   path?: string;
   root?: readonly string[];
+  monorepo?: boolean;
 }): void {
-  if (options.path !== undefined || options.root !== undefined) {
+  if (options.path !== undefined || options.root !== undefined || options.monorepo) {
     throw new InvalidOptionError(
-      '--path and --root are no longer supported.',
-      'Name the folders instead: sonar init services/api services/web.',
+      '--path, --root and --monorepo are no longer supported.',
+      'Name the folders instead: sonar init services/api services/web',
     );
+  }
+}
+
+export function validateDopSetting(
+  dopSetting: string | undefined,
+  connectionType: ResolvedAuth['connectionType'],
+): void {
+  if (dopSetting !== undefined && connectionType === 'cloud') {
+    throw new InvalidOptionError('--dop-setting is only supported on SonarQube Server.');
   }
 }

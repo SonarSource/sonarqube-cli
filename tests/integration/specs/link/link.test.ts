@@ -44,7 +44,7 @@ describe('sonar link', () => {
   });
 
   it('exits with code 1 and prompts to authenticate when no auth is configured', async () => {
-    const result = await harness.run('link my_project --path .');
+    const result = await harness.run('link my_project');
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout + result.stderr).toContain('Not authenticated');
@@ -53,7 +53,7 @@ describe('sonar link', () => {
   it('writes to the current directory and warns when not run inside a git repository', async () => {
     harness.withAuth(SERVER_URL, 'test-token');
 
-    const result = await harness.run('link my_project --path .');
+    const result = await harness.run('link my_project');
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout + result.stderr).toContain('No git repository found');
@@ -64,25 +64,28 @@ describe('sonar link', () => {
     });
   });
 
-  it('rejects an empty --path without writing anything', async () => {
-    harness.withAuth(SERVER_URL, 'test-token');
+  it.each(['--path services/api', '--path', '--monorepo'])(
+    'rejects the removed %s with a hint to name the folders, without writing',
+    async (option) => {
+      harness.withAuth(SERVER_URL, 'test-token');
 
-    const result = await harness.run('link my_project --path " "');
+      const result = await harness.run(`link my_project ${option}`);
 
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain('--path must not be empty');
-    expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
-  });
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain('--path and --monorepo are no longer supported.');
+      expect(result.stderr).toContain(
+        'Name the folders instead: sonar link services/api=<key> services/web=<key>',
+      );
+      expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+    },
+  );
 
-  it('validates --path before warning about the missing git repository', async () => {
-    harness.withAuth(SERVER_URL, 'test-token');
+  it('rejects the removed options before sign-in, so a logged-out run gets the hint too', async () => {
+    const result = await harness.run('link --path services/api');
 
-    const result = await harness.run('link my_project --path ../../../../etc');
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain('must point to an existing directory inside');
-    expect(result.stdout + result.stderr).not.toContain('No git repository found');
-    expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--path and --monorepo are no longer supported.');
+    expect(result.stderr).not.toContain('Not authenticated');
   });
 
   describe('inside a git repository', () => {
@@ -94,7 +97,7 @@ describe('sonar link', () => {
     it('writes a Server entry derived from an on-premise connection', async () => {
       harness.withAuth(SERVER_URL, 'test-token');
 
-      const result = await harness.run('link my_project --path .');
+      const result = await harness.run('link my_project');
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain(`Linked ${harness.cwd.path} to project my_project`);
@@ -107,7 +110,7 @@ describe('sonar link', () => {
       });
     });
 
-    it('defaults --path to the repository root when omitted', async () => {
+    it('links the repository root for a bare key', async () => {
       harness.withAuth(SERVER_URL, 'test-token');
 
       const result = await harness.run('link my_project');
@@ -120,18 +123,12 @@ describe('sonar link', () => {
 
     it('writes a Cloud entry derived from a Cloud connection', async () => {
       harness.withAuth(SONARCLOUD_URL, 'test-token', 'my-org');
-      harness.cwd.writeFile('services/api/.keep', '');
 
-      const result = await harness.run('link my_project --path services/api');
+      const result = await harness.run('link my_project');
 
       expect(result.exitCode).toBe(0);
       expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
-        project: {
-          region: 'eu',
-          organization: 'my-org',
-          projectKey: 'my_project',
-          path: 'services/api',
-        },
+        project: { region: 'eu', organization: 'my-org', projectKey: 'my_project', path: '.' },
       });
     });
 
@@ -144,7 +141,7 @@ describe('sonar link', () => {
     ] as const)('keeps a region entry for production Cloud URL %s', async (serverUrl, region) => {
       harness.withAuth(serverUrl, 'test-token', 'my-org');
 
-      const result = await harness.run('link my_project --path .');
+      const result = await harness.run('link my_project');
 
       expect(result.exitCode).toBe(0);
       expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
@@ -165,7 +162,7 @@ describe('sonar link', () => {
         }),
       );
 
-      const result = await harness.run('link my_project --path .');
+      const result = await harness.run('link my_project');
 
       expect(result.exitCode).toBe(0);
       const file = harness.cwd.file('.sonar-config.json').asJson() as {
@@ -179,7 +176,7 @@ describe('sonar link', () => {
       async (serverUrl) => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
-        const result = await harness.run('link my_project --path .');
+        const result = await harness.run('link my_project');
 
         expect(result.exitCode).toBe(0);
         expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
@@ -191,24 +188,24 @@ describe('sonar link', () => {
     it('fails when the Cloud connection URL host is not a known Cloud host', async () => {
       harness.withAuth('https://custom-cloud.example.com', 'test-token', 'my-org');
 
-      const result = await harness.run('link my_project --path .');
+      const result = await harness.run('link my_project');
 
       expect(result.exitCode).not.toBe(0);
       expect(result.stdout + result.stderr).toContain('SonarQube Cloud server URL host');
     });
 
-    it('fails with a helpful message when --path escapes the repository root', async () => {
+    it('fails for a folder outside the repository, before any lookup or write', async () => {
       harness.withAuth(SERVER_URL, 'test-token');
 
-      const result = await harness.run('link my_project --path ../../../../etc');
+      const result = await harness.run('link ..=my_project');
 
-      expect(result.exitCode).not.toBe(0);
-      expect(result.stdout + result.stderr).toContain('must point to an existing directory inside');
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain('is outside the repository');
       expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
     });
   });
 
-  it('replaces an existing projects array without --monorepo, warning which mappings it removed', async () => {
+  it('replaces an existing projects array for a bare key, warning which mappings it removed', async () => {
     harness.withAuth(SERVER_URL, 'test-token');
     harness.cwd.writeFile('services/api/.keep', '');
     harness.cwd.writeFile(
@@ -221,7 +218,7 @@ describe('sonar link', () => {
       }),
     );
 
-    const result = await harness.run('link my_project --path .');
+    const result = await harness.run('link my_project');
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout + result.stderr).toContain('Removed the other mappings');
@@ -232,57 +229,135 @@ describe('sonar link', () => {
     });
   });
 
-  it('keeps the settings of the relinked folder without --monorepo, replacing the others', async () => {
+  it('keeps the settings of the relinked root for a bare key, replacing the others', async () => {
     harness.withAuth(SERVER_URL, 'test-token');
-    harness.cwd.writeFile('services/native/.keep', '');
     harness.cwd.writeFile('services/api/.keep', '');
     const settings = { 'sonar.cfamily.compile-commands': 'build/compile_commands.json' };
     harness.cwd.writeFile(
       '.sonar-config.json',
       JSON.stringify({
         projects: [
-          { serverUrl: SERVER_URL, projectKey: 'native', path: 'services/native', settings },
+          { serverUrl: SERVER_URL, projectKey: 'native', path: '.', settings },
           { serverUrl: SERVER_URL, projectKey: 'api', path: 'services/api' },
         ],
       }),
     );
 
-    const result = await harness.run('link native2 --path services/native');
+    const result = await harness.run('link native2');
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout + result.stderr).toContain('(api)');
     expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
-      project: { serverUrl: SERVER_URL, projectKey: 'native2', path: 'services/native', settings },
+      project: { serverUrl: SERVER_URL, projectKey: 'native2', path: '.', settings },
     });
   });
 
-  describe('monorepo', () => {
-    it('adds directories to the existing link, updates repeats in place, and writes a projects array', async () => {
-      harness.withAuth(SERVER_URL, 'test-token');
+  describe('folder arguments', () => {
+    beforeEach(() => {
+      initGitRepo(harness.cwd.path);
       harness.cwd.writeFile('services/api/.keep', '');
       harness.cwd.writeFile('services/web/.keep', '');
-      expect((await harness.run('link legacy --path .')).exitCode).toBe(0);
-      expect((await harness.run('link api --monorepo --path services/api')).exitCode).toBe(0);
-      expect((await harness.run('link web --monorepo --path services/web')).exitCode).toBe(0);
+    });
 
-      const result = await harness.run('link api2 --monorepo --path ./services/api/');
+    async function signInWithProjects(...keys: string[]): Promise<string> {
+      const builder = harness.newFakeServer().withAuthToken('test-token');
+      for (const key of keys) {
+        builder.withProject(key);
+      }
+      const server = await builder.start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      return server.baseUrl();
+    }
+
+    it('adds a folder to the existing links, updates repeats in place, and writes a projects array', async () => {
+      const serverUrl = await signInWithProjects('legacy', 'api', 'web', 'api2');
+      expect((await harness.run('link legacy')).exitCode).toBe(0);
+      expect((await harness.run('link services/api=api')).exitCode).toBe(0);
+      expect((await harness.run('link services/web=web')).exitCode).toBe(0);
+
+      const result = await harness.run('link ./services/api/=api2');
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('(monorepo mapping)');
       expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
         projects: [
-          { serverUrl: SERVER_URL, projectKey: 'legacy', path: '.' },
-          { serverUrl: SERVER_URL, projectKey: 'api2', path: 'services/api' },
-          { serverUrl: SERVER_URL, projectKey: 'web', path: 'services/web' },
+          { serverUrl, projectKey: 'legacy', path: '.' },
+          { serverUrl, projectKey: 'api2', path: 'services/api' },
+          { serverUrl, projectKey: 'web', path: 'services/web' },
         ],
       });
     });
 
+    it('links several folders in one run', async () => {
+      const serverUrl = await signInWithProjects('api', 'web');
+
+      const result = await harness.run('link services/api=api services/web=web');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain(
+        'Linked 2 folders (monorepo mappings):\n  services/api → api\n  services/web → web',
+      );
+      expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
+        projects: [
+          { serverUrl, projectKey: 'api', path: 'services/api' },
+          { serverUrl, projectKey: 'web', path: 'services/web' },
+        ],
+      });
+    });
+
+    it('does not look up the key of a bare key, as before', async () => {
+      const serverUrl = await signInWithProjects('other');
+
+      const result = await harness.run('link not_on_the_server');
+
+      expect(result.exitCode).toBe(0);
+      expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
+        project: { serverUrl, projectKey: 'not_on_the_server', path: '.' },
+      });
+    });
+
+    it('writes nothing when a key does not exist, naming it', async () => {
+      await signInWithProjects('api');
+
+      const result = await harness.run('link services/api=api services/web=ghost');
+
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain('Project ghost not found.');
+      expect(result.stderr).not.toContain('Project api not found.');
+      expect(result.stderr).toContain("'sonar link' only links existing projects.");
+      expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+    });
+
+    it.each([
+      [
+        'a folder named twice',
+        'services/api=a services/api=b',
+        "Folder 'services/api' is named more than once.",
+      ],
+      [
+        'a key named twice',
+        'services/api=a services/web=a',
+        "Folder arguments name project 'a' more than once.",
+      ],
+      ['a folder that does not exist', 'missing=a', "Folder 'missing' does not exist."],
+      ['a bare key mixed with a folder', 'root_key services/api=a', 'cannot be combined'],
+      ['a folder without a key', 'services/api', "'services/api' is not a valid project key."],
+      ['a folder with an empty key', 'services/api=', 'Folder key must contain only letters'],
+    ])('rejects %s before any lookup or write', async (_name, args, message) => {
+      await signInWithProjects('a');
+
+      const result = await harness.run(`link ${args}`);
+
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain(message);
+      expect(harness.cwd.file('.sonar-config.json').exists()).toBe(false);
+    });
+
     it('does not overwrite a malformed configuration', async () => {
-      harness.withAuth(SERVER_URL, 'test-token');
+      await signInWithProjects('api');
       harness.cwd.writeFile('.sonar-config.json', JSON.stringify({ projects: {} }));
 
-      const result = await harness.run('link api --monorepo');
+      const result = await harness.run('link .=api');
 
       expect(result.exitCode).not.toBe(0);
       expect(harness.cwd.file('.sonar-config.json').asText()).toBe(
@@ -291,23 +366,22 @@ describe('sonar link', () => {
     });
 
     it('keeps the settings of an entry, also when its folder is linked again', async () => {
-      harness.withAuth(SERVER_URL, 'test-token');
+      const serverUrl = await signInWithProjects('api', 'native2');
       harness.cwd.writeFile('services/native/.keep', '');
-      harness.cwd.writeFile('services/api/.keep', '');
       const settings = { 'sonar.cfamily.compile-commands': 'build/compile_commands.json' };
       const native = {
         projectKey: 'native_project',
         path: 'services/native',
-        serverUrl: SERVER_URL,
+        serverUrl,
         settings,
       };
-      const api = { projectKey: 'api', path: 'services/api', serverUrl: SERVER_URL };
+      const api = { projectKey: 'api', path: 'services/api', serverUrl };
       harness.cwd.writeFile('.sonar-config.json', JSON.stringify({ project: native }));
 
-      expect((await harness.run('link api --monorepo --path services/api')).exitCode).toBe(0);
+      expect((await harness.run('link services/api=api')).exitCode).toBe(0);
       expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({ projects: [native, api] });
 
-      const relinked = await harness.run('link native2 --monorepo --path services/native');
+      const relinked = await harness.run('link services/native=native2');
 
       expect(relinked.exitCode).toBe(0);
       expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
@@ -315,11 +389,12 @@ describe('sonar link', () => {
       });
     });
 
-    it('is documented in link --help', async () => {
+    it('documents the folder syntax in link --help, without the removed options', async () => {
       const result = await harness.run('link --help');
 
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('--monorepo');
+      expect(result.stdout).toContain('sonar link services/api=api_project');
+      expect(result.stdout).not.toContain('--monorepo');
     });
   });
 
@@ -586,7 +661,8 @@ describe('sonar link', () => {
           const serverUrl = await signInToServer();
           harness.cwd.writeFile('web/My App/package.json', '{}');
 
-          const session = harness.runInteractive('link --monorepo');
+          const session = harness.runInteractive('link');
+          await chooseFolders(session);
           await session.waitText('Choose the project folders');
           session.write('api');
           await session.waitText('1 match');
@@ -622,30 +698,12 @@ describe('sonar link', () => {
       );
 
       it(
-        'skips the folder picker when --path is given',
-        async () => {
-          const serverUrl = await signInToServer();
-
-          const session = harness.runInteractive('link --path web');
-          await session.waitText('2 projects');
-          session.keyEnter();
-          const result = await session.waitFinish();
-
-          expect(result.exitCode).toBe(0);
-          expect(result.stdout).not.toContain('Choose the project folder');
-          expect(harness.cwd.file('.sonar-config.json').asJson()).toEqual({
-            project: { serverUrl, projectKey: 'alpha', path: 'web' },
-          });
-        },
-        TIMEOUT,
-      );
-
-      it(
         'links each folder ticked at any depth in a monorepo to its own project',
         async () => {
           const serverUrl = await signInToServer();
 
-          const session = harness.runInteractive('link --monorepo');
+          const session = harness.runInteractive('link');
+          await chooseFolders(session);
           await session.waitText('Choose the project folders');
           await session.waitText('web');
           session.keyEnter();
@@ -689,7 +747,8 @@ describe('sonar link', () => {
         async () => {
           await signInToServer();
 
-          const session = harness.runInteractive('link --monorepo');
+          const session = harness.runInteractive('link');
+          await chooseFolders(session);
           await session.waitText('Choose the project folders');
           await session.waitText('web');
           session.keyDown();
@@ -717,7 +776,8 @@ describe('sonar link', () => {
         async () => {
           await signInToServer();
 
-          const session = harness.runInteractive('link --monorepo');
+          const session = harness.runInteractive('link');
+          await chooseFolders(session);
           await session.waitText('Choose the project folders');
           session.keyCtrlC();
           const result = await session.waitFinish();

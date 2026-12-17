@@ -18,20 +18,19 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import { requireCloudOrganization, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { requireCloudOrganization } from '@/core/auth/auth-resolver.ts';
+import { InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
+import { canonicalizePath, isAncestorOrSelf } from '@/core/io/fs-utils.ts';
 import {
-  InvalidLinkPathError,
   linkItem,
   type LinkTarget,
   type ProjectLink,
   relativeProjectPath,
   resolveConfigDir,
-  resolveLinkTarget,
   withLink,
 } from '@/core/project-discovery/link-target.ts';
 import {
@@ -39,42 +38,38 @@ import {
   sharedProjectConfigFile,
   throwOnInvalidConfig,
 } from '@/core/project-discovery/shared-project-config.ts';
+import { ProjectsClient } from '@/core/server/projects.ts';
 
+import {
+  type FolderLink,
+  type LinkRequest,
+  parseLinkArguments,
+  rejectRemovedLinkOptions,
+  type RemovedLinkOptions,
+} from './arguments.ts';
 import { chooseProjectFolders } from './choose-folder.ts';
 import { assertCanChooseProject, chooseProjectKey } from './choose-project.ts';
 import { TreeFolderPicker } from './folder-picker.ts';
 
-export interface LinkOptions {
-  /** Omitted: offered in a tree when no project key is given either, else the root. */
-  path?: string;
-  monorepo?: boolean;
+/** The removed `--path` and `--monorepo`, still parsed so they fail with a hint. */
+export type LinkOptions = RemovedLinkOptions;
+
+/** Rejects a malformed request before login, a prompt, a server call or a write. */
+export function validateLinkRequest(args: readonly string[], options: LinkOptions): LinkRequest {
+  rejectRemovedLinkOptions(options);
+  return parseLinkArguments(args);
 }
 
-function assertLinkableConnection(auth: ResolvedAuth): void {
-  if (auth.connectionType === 'cloud') {
-    requireCloudOrganization(auth);
+function assertLinkable(request: LinkRequest, ctx: CommandAuthenticatedInvocationContext): void {
+  if (ctx.auth.connectionType === 'cloud') {
+    requireCloudOrganization(ctx.auth);
   }
-}
-
-/** Fails before any prompt, server call or write when the request cannot be carried out. */
-function assertLinkable(
-  givenKey: string | undefined,
-  { path }: LinkOptions,
-  ctx: CommandAuthenticatedInvocationContext,
-): void {
-  if (path?.trim().length === 0) {
-    throw new CommandFailedError('--path must not be empty.', {
-      remediationHint: "Use '--path .' for a project at the repository root.",
-    });
-  }
-
-  assertLinkableConnection(ctx.auth);
-  if (givenKey === undefined) {
+  if (request.kind === 'prompt') {
     assertCanChooseProject(ctx);
   }
 }
 
-async function resolvePickerRoot({
+async function resolveConfigTarget({
   console,
 }: CommandAuthenticatedInvocationContext): Promise<LinkTarget> {
   const { targetDir, inGitRepository } = await resolveConfigDir(process.cwd());
@@ -88,41 +83,54 @@ async function resolvePickerRoot({
 async function chooseTargets(
   { targetDir, inGitRepository }: LinkTarget,
   items: readonly ConfigItem[],
-  monorepo: boolean,
   { console }: CommandAuthenticatedInvocationContext,
 ): Promise<LinkTarget[] | undefined> {
   const folders = await chooseProjectFolders(
     targetDir,
-    { inGitRepository, items, monorepo },
+    { inGitRepository, items },
     new TreeFolderPicker(console),
     console,
   );
   return folders?.map((projectRoot) => ({ targetDir, projectRoot, inGitRepository }));
 }
 
-async function resolveTarget(
-  path: string,
-  { console }: CommandAuthenticatedInvocationContext,
-): Promise<LinkTarget> {
-  let target: LinkTarget;
-  try {
-    target = await resolveLinkTarget(process.cwd(), path);
-  } catch (error) {
-    if (!(error instanceof InvalidLinkPathError)) {
-      throw error;
+/** The named folders as links, each inside the directory `.sonar-config.json` goes in. */
+function folderLinks(
+  { targetDir }: LinkTarget,
+  projectRoot: string,
+  folders: readonly FolderLink[],
+): ProjectLink[] {
+  return folders.map(({ path, projectKey, argument }) => {
+    const folder = canonicalizePath(resolve(projectRoot, path));
+    if (!isAncestorOrSelf(targetDir, folder)) {
+      throw new InvalidOptionError(
+        `Folder in '${argument}' is outside the repository at ${targetDir}.`,
+        'Run sonar link from inside the repository that holds the folders.',
+      );
     }
-    throw new CommandFailedError(error.message, {
-      remediationHint:
-        'Use a path relative to the repository root, e.g. --path . or --path services/api.',
-    });
-  }
+    return { projectRoot: folder, projectKey };
+  });
+}
 
-  // Raised only after the path validated, so a rejected path never gets the
-  // misleading "writing to cwd instead" message.
-  if (!target.inGitRepository) {
-    console.warn('No git repository found. Writing to the current directory instead.');
+/** Linking never creates a project, so every named key must exist before any link is written. */
+async function assertProjectsExist(
+  links: readonly ProjectLink[],
+  { auth, connection }: CommandAuthenticatedInvocationContext,
+): Promise<void> {
+  const projects = new ProjectsClient(connection.httpClient);
+  const checked = await Promise.all(
+    links.map(async ({ projectKey }) => ({
+      projectKey,
+      found: await projects.findProject(projectKey, auth.orgKey).orThrow(),
+    })),
+  );
+  const missing = checked.filter(({ found }) => !found);
+  if (missing.length > 0) {
+    throw new InvalidOptionError(
+      missing.map(({ projectKey }) => `Project ${projectKey} not found.`).join('\n'),
+      "Check the key: 'sonar link' only links existing projects.",
+    );
   }
-  return target;
 }
 
 function savedConfigLines({ targetDir, inGitRepository }: LinkTarget): string[] {
@@ -144,7 +152,7 @@ function reportLinked(
   if (removed.length > 0) {
     const removedNames = removed.map((item) => item.entry.projectKey);
     console.warn(
-      `Removed the other mappings in ${SHARED_PROJECT_CONFIG_FILE_NAME} (${removedNames.join(', ')}). Use 'sonar link --monorepo' to add a link without replacing them.`,
+      `Removed the other mappings in ${SHARED_PROJECT_CONFIG_FILE_NAME} (${removedNames.join(', ')}). Use 'sonar link <folder>=<key>' to add a link without replacing them.`,
     );
   }
   const [first] = links;
@@ -173,23 +181,29 @@ function reportLinked(
 
 /** Validates the request, picks the project key when none was given, writes the link, reports it. */
 export async function linkProject(
-  givenKey: string | undefined,
+  args: readonly string[],
   options: LinkOptions,
   ctx: CommandAuthenticatedInvocationContext,
 ): Promise<void> {
-  assertLinkable(givenKey, options, ctx);
-  const picking = options.path === undefined && givenKey === undefined;
-  const target = picking
-    ? await resolvePickerRoot(ctx)
-    : await resolveTarget(options.path ?? '.', ctx);
+  const request = validateLinkRequest(args, options);
+  assertLinkable(request, ctx);
+  const target = await resolveConfigTarget(ctx);
   // Read once: the prompts show these links, and the write applies the user's choices to them.
   const items = await sharedProjectConfigFile.readItems(target.targetDir, throwOnInvalidConfig);
-  const picked = picking
-    ? await chooseTargets(target, items, options.monorepo === true, ctx)
-    : undefined;
+
+  if (request.kind === 'folders') {
+    const links = folderLinks(target, request.projectRoot, request.folders);
+    await assertProjectsExist(links, ctx);
+    // Named folders join what is already linked.
+    await saveLinks(target, links, items, true, ctx);
+    return;
+  }
+
+  const givenKey = request.kind === 'key' ? request.projectKey : undefined;
+  const picked = request.kind === 'prompt' ? await chooseTargets(target, items, ctx) : undefined;
   const targets = picked ?? [target];
   // Folders picked in the tree join what is already linked; a plain 'sonar link <key>' replaces it.
-  const monorepo = picked !== undefined || options.monorepo === true;
+  const monorepo = picked !== undefined;
 
   const links = await chooseLinks(
     givenKey,
@@ -197,14 +211,23 @@ export async function linkProject(
     { monorepo, announce: targets.length > 1, items },
     ctx,
   );
-  if (links.length === 0) {
-    return;
+  if (links.length > 0) {
+    await saveLinks(target, links, items, monorepo, ctx);
   }
+}
+
+async function saveLinks(
+  target: LinkTarget,
+  links: readonly ProjectLink[],
+  items: readonly ConfigItem[],
+  keepOthers: boolean,
+  ctx: CommandAuthenticatedInvocationContext,
+): Promise<void> {
   const linked = links.map(({ projectRoot, projectKey }) =>
     linkItem(ctx.auth, target.targetDir, projectRoot, projectKey),
   );
   // A plain link replaces the others, but a relinked folder keeps its entry's extra fields.
-  const kept = monorepo
+  const kept = keepOthers
     ? items
     : items.filter((existing) => linked.some((item) => item.root === existing.root));
   const updated = linked.reduce<ConfigItem[]>(

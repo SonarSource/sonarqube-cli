@@ -91,7 +91,7 @@ describe('sonar-context-augmentation cursor hook refresh (offline, real binary)'
     );
     expect(feature).toBeDefined();
     if (!feature) {
-      throw new Error('Expected a recorded declarative Cursor CAG feature');
+      throw new Error('Expected a recorded declarative Grok Build CAG feature');
     }
     expect(findRecordedSessionStartScriptResource(feature)?.path).toBe(
       sessionStartScriptPath(harness.cwd.path, 'cursor'),

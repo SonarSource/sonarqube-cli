@@ -20,6 +20,7 @@
 
 import { describe, expect, it } from 'bun:test';
 
+import { renderDryRunClosing } from '@/commands/init/ending-output.ts';
 import type { InitOutcome } from '@/commands/init/init-outcome.ts';
 import { renderInitOutcome, renderProjectDashboards } from '@/commands/init/output.ts';
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
@@ -82,13 +83,14 @@ describe('renderProjectDashboards', () => {
 });
 
 describe('renderInitOutcome', () => {
-  it('renders a no-organization run without credentials and without any integrate hint', () => {
+  it('renders a no-organization run without credentials, keeping a preview to the plain fact', () => {
     const console = new FakeConsole();
 
-    renderInitOutcome({ kind: 'no-organization' }, undefined, console);
+    renderInitOutcome({ kind: 'no-organization' }, undefined, console, true);
 
     const printed = console.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
     expect(printed).toEqual(['No organization was created.']);
+    expect(console.calls.some((c) => c.method === 'note')).toBe(false);
   });
 
   it('summarizes a monorepo run by outcome and explains how to resume', () => {
@@ -143,10 +145,8 @@ describe('renderInitOutcome', () => {
     expect(printed).toEqual([
       '',
       'Monorepo onboarding preview:',
-      '  Would be created and bound to the repository (1):',
-      '    api: api-key',
-      '  Would be mapped to the existing project (1):',
-      '    web: web-key',
+      "Would create project 'api-key' for api, bound to the repository",
+      "Would link web to the existing project 'web-key'",
       '  Would fail (1):',
       '    docs: Key is taken',
     ]);
@@ -251,7 +251,7 @@ describe('renderInitOutcome', () => {
     expect(printed.join('\n')).toContain("then run 'sonar init' again");
   });
 
-  it('only notes, and still completes, when a linked project could not be checked', () => {
+  it('does not claim verified setup when a linked project could not be checked', () => {
     const console = new FakeConsole();
     const auth = { orgKey: 'my-org', serverUrl: 'https://sonarcloud.io' } as ResolvedAuth;
 
@@ -268,7 +268,7 @@ describe('renderInitOutcome', () => {
     expect(console.calls.some((c) => c.method === 'warn')).toBe(false);
     expect(console.calls.some((c) => c.method === 'info')).toBe(true);
     const printed = console.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
-    expect(printed.join('\n')).toContain('Nothing left to set up');
+    expect(printed.join('\n')).not.toContain('Already set up. Nothing changed.');
   });
 
   it('lists the roots left as they are under Skipped with a short reason, without repeating the warnings', () => {
@@ -318,5 +318,409 @@ describe('renderInitOutcome', () => {
     const printed = console.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
     expect(printed).toContain('  Created and bound to the repository (1):');
     expect(printed).toContain('    api: api-key');
+  });
+});
+
+describe('single-project final output', () => {
+  const auth = {
+    serverUrl: 'https://sonarcloud.io',
+    orgKey: 'org',
+    connectionType: 'cloud',
+  } as ResolvedAuth;
+
+  it.each(['eligible', 'ineligible', 'unknown'] as const)(
+    'orders final blocks for automatic analysis %s',
+    (automaticAnalysis) => {
+      const console = new FakeConsole();
+      renderInitOutcome(
+        { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
+        auth,
+        console,
+        false,
+        { agents: 'declined' },
+      );
+      expect(console.calls.map((call) => call.method)).toEqual([
+        'phase',
+        'phase',
+        'text',
+        'print',
+        'note',
+        'outro',
+      ]);
+      expect(console.calls[0]?.args[0]).toBe('Analysis');
+      expect(console.calls[1]?.args[0]).toBe('Summary');
+      expect(console.calls[4]?.args).toEqual([
+        expect.arrayContaining([
+          expect.stringContaining('Commit .sonar-config.json. Run sonar integrate'),
+        ]),
+        "What's next",
+      ]);
+      expect(console.calls[5]?.args[0]).toBe(
+        automaticAnalysis === 'eligible'
+          ? 'Setup complete. Results in a few minutes.'
+          : 'Setup complete. Created project key.',
+      );
+    },
+  );
+
+  it('tells a failed eligibility check apart from a refusal', () => {
+    const render = (automaticAnalysis: 'ineligible' | 'unknown') => {
+      const console = new FakeConsole();
+      renderInitOutcome(
+        { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
+        auth,
+        console,
+      );
+      return JSON.stringify(console.calls);
+    };
+    expect(render('ineligible')).toContain('This project should be analyzed in CI');
+    expect(render('unknown')).toContain('Could not check whether SonarQube Cloud');
+    expect(render('unknown')).not.toContain('This project should be analyzed in CI');
+  });
+
+  it('reports agent changes and omits the integration next step after success', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'linked', projectKey: 'key', projectRoot: '/repo' },
+      auth,
+      console,
+      false,
+      { agents: 'success', signedIn: true },
+    );
+    const output = JSON.stringify(console.calls);
+    expect(output).toContain('Configured coding agents');
+    expect(output).toContain('Signed in to SonarQube');
+    expect(output).not.toContain('Run sonar integrate');
+    expect(output).toContain('Push a commit or open a pull request');
+  });
+
+  it('names the unchanged sign-in when the login is known', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'linked', projectKey: 'key', projectRoot: '/repo' },
+      auth,
+      console,
+      false,
+      { login: 'alex' },
+    );
+    expect(JSON.stringify(console.calls)).toContain('Unchanged: active sign-in as alex');
+  });
+
+  it('uses administrator guidance for Server', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis: 'eligible' },
+      { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
+      console,
+    );
+    expect(JSON.stringify(console.calls)).toContain('Ask your SonarQube admin');
+    expect(JSON.stringify(console.calls)).not.toContain('Automatic analysis started');
+  });
+
+  it('uses the generated pipeline in Server analysis and next steps', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'linked', projectKey: 'key', projectRoot: '/repo' },
+      { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
+      console,
+      false,
+      {
+        pipeline: {
+          path: '.github/workflows/sonarqube.yml',
+          platform: 'github',
+          nextSteps: 'Add a SonarQube analysis token as the repository secret SONAR_TOKEN.',
+        },
+      },
+    );
+    const output = JSON.stringify(console.calls);
+    expect(output).toContain('CI analysis is configured in .github/workflows/sonarqube.yml');
+    expect(console.findCall('phase', 'Summary')?.args[1]).toContainEqual({
+      text: 'Generated .github/workflows/sonarqube.yml',
+      status: 'done',
+    });
+    expect(output).toContain('Commit .sonar-config.json and .github/workflows/sonarqube.yml');
+    expect(output).toContain('SONAR_TOKEN');
+    expect(output).not.toContain('Ask your SonarQube admin');
+  });
+
+  it('uses administrator guidance for a verified Server rerun', () => {
+    const console = new FakeConsole();
+    renderInitOutcome(
+      { kind: 'complete', projectKeys: ['key'], issues: [] },
+      { ...auth, connectionType: 'on-premise' } as ResolvedAuth,
+      console,
+    );
+    expect(JSON.stringify(console.calls)).toContain('Ask your SonarQube admin');
+    expect(JSON.stringify(console.calls)).not.toContain('Push a commit');
+  });
+
+  it('keeps a verified rerun short and ends with its outcome', () => {
+    const console = new FakeConsole();
+    renderInitOutcome({ kind: 'complete', projectKeys: ['key'], issues: [] }, auth, console);
+    expect(console.calls.map((call) => call.method)).toEqual([
+      'print',
+      'print',
+      'print',
+      'print',
+      'outro',
+    ]);
+    expect(console.calls.at(-1)?.args[0]).toBe('Already set up. Nothing changed.');
+  });
+});
+
+describe('endings that do not end on a single project', () => {
+  const cloud = {
+    serverUrl: 'https://sonarcloud.io',
+    orgKey: 'org',
+    connectionType: 'cloud',
+  } as ResolvedAuth;
+  const server = {
+    serverUrl: 'https://sq.example.com',
+    connectionType: 'on-premise',
+  } as ResolvedAuth;
+
+  function lines(console: FakeConsole, method: string): string[] {
+    return console.calls.filter((c) => c.method === method).map((c) => String(c.args[0]));
+  }
+  function note(console: FakeConsole): { lines: string[]; title: unknown } {
+    const call = console.calls.find((c) => c.method === 'note');
+    return { lines: (call?.args[0] ?? []) as string[], title: call?.args[1] };
+  }
+
+  describe('declined', () => {
+    it('lists the next steps and ends on the stop line', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome({ kind: 'declined' }, cloud, console);
+
+      expect(note(console)).toEqual({
+        title: "What's next",
+        lines: [
+          "Run 'sonar init' again when you're ready to set up a project",
+          'Run sonar integrate for secrets scanning in your coding agents. It works without a project',
+        ],
+      });
+      expect(lines(console, 'info')).toEqual(['Setup stopped. No project was set up.']);
+      expect(console.calls.at(-1)?.method).toBe('info');
+      expect(lines(console, 'print')).toEqual([]);
+    });
+
+    it.each(['success', 'already_done'] as const)(
+      'leaves out sonar integrate when coding agents are set up (%s)',
+      (agents) => {
+        const console = new FakeConsole();
+
+        renderInitOutcome({ kind: 'declined' }, cloud, console, false, { agents });
+
+        expect(note(console).lines).toEqual([
+          "Run 'sonar init' again when you're ready to set up a project",
+        ]);
+      },
+    );
+  });
+
+  describe('no organization', () => {
+    it.each([
+      ['https://sonarcloud.io', 'https://sonarcloud.io/create-organization'],
+      ['https://sonarqube.us', 'https://sonarqube.us/create-organization'],
+      ['https://sonarqube.au', 'https://sonarqube.au/create-organization'],
+      [undefined, 'https://sonarqube.us/create-organization'],
+      ['https://not-a-cloud-host.example.com', 'https://sonarqube.us/create-organization'],
+    ])('links the region of %s as %s', (serverUrl, expected) => {
+      const console = new FakeConsole();
+
+      renderInitOutcome({ kind: 'no-organization', serverUrl }, undefined, console);
+
+      expect(note(console).lines).toEqual([
+        `Create or join an organization, then run 'sonar init' again: ${expected}`,
+        'Run sonar integrate for secrets scanning. It works without an organization',
+      ]);
+      expect(lines(console, 'info')).toEqual(['Setup stopped at Organization.']);
+    });
+
+    it('leaves out sonar integrate when coding agents are set up', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome({ kind: 'no-organization' }, undefined, console, false, {
+        agents: 'already_done',
+      });
+
+      expect(note(console).lines).toHaveLength(1);
+    });
+  });
+
+  describe('several folders', () => {
+    const created = { path: 'services/api', kind: 'bound', projectKey: 'api' } as const;
+    const linkedRoot = { path: 'services/web', kind: 'linked', projectKey: 'web' } as const;
+
+    function blocks(console: FakeConsole): string[] {
+      return console.calls
+        .filter((c) => ['phase', 'print', 'note', 'outro', 'info'].includes(c.method))
+        .filter((c) => c.method !== 'print' || String(c.args[0]).startsWith('Projects:'))
+        .map((c) => (c.method === 'phase' ? `phase:${String(c.args[0])}` : c.method));
+    }
+
+    it("ends with Analysis, Summary, link, What's next and the outcome, counting what changed", () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome({ kind: 'monorepo', roots: [created, linkedRoot] }, cloud, console, false, {
+        signedIn: false,
+        agents: 'already_done',
+      });
+
+      expect(blocks(console)).toEqual([
+        'phase:Analysis',
+        'phase:Summary',
+        'print',
+        'note',
+        'outro',
+      ]);
+      const phases = console.calls.filter((c) => c.method === 'phase');
+      expect(phases[0].args[1]).toEqual([
+        { text: 'Monorepo projects are analyzed in CI.', status: 'info' },
+      ]);
+      expect(phases[1].args[1]).toEqual([
+        { text: '2 SonarQube projects: 1 created, 1 linked', status: 'done' },
+        { text: 'Saved .sonar-config.json (2 folders)', status: 'done' },
+      ]);
+      expect(lines(console, 'print')).toContain(
+        'Projects: https://sonarcloud.io/organizations/org/projects',
+      );
+      expect(note(console).lines).toEqual([
+        'Commit .sonar-config.json.',
+        'Add SonarQube analysis for each folder to your CI: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/monorepo-support',
+      ]);
+      expect(lines(console, 'outro')).toEqual(['Setup complete. 2 SonarQube projects.']);
+      expect(lines(console, 'text')).toEqual([
+        'Unchanged: active sign-in, organization org, coding agents',
+      ]);
+    });
+
+    it('suggests sonar integrate while coding agents are not set up', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome({ kind: 'monorepo', roots: [created] }, cloud, console, false, {
+        agents: 'declined',
+      });
+
+      expect(note(console).lines[0]).toBe(
+        'Commit .sonar-config.json. Run sonar integrate to set up coding agents.',
+      );
+    });
+
+    it('tells a SonarQube Server admin to add the analysis, without a link to an organization', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome({ kind: 'monorepo', roots: [linkedRoot] }, server, console);
+
+      const analysis = console.calls.find((c) => c.method === 'phase');
+      expect(analysis?.args[1]).toEqual([
+        { text: 'No analysis yet. Results come from CI.', status: 'info' },
+      ]);
+      expect(note(console).lines[1]).toBe(
+        'Ask your SonarQube admin to add SonarQube analysis to your CI.',
+      );
+      expect(lines(console, 'print').some((line) => line.startsWith('Projects:'))).toBe(false);
+    });
+
+    it('counts only the folders that are set up, and ends on Setup incomplete', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome(
+        {
+          kind: 'monorepo',
+          roots: [
+            created,
+            { path: 'docs', kind: 'failed', reason: 'boom' },
+            { path: 'x', kind: 'skipped' },
+          ],
+        },
+        cloud,
+        console,
+      );
+
+      const summary = console.calls.filter((c) => c.method === 'phase')[1];
+      expect(summary.args[1]).toEqual([
+        { text: '1 SonarQube project: 1 created', status: 'done' },
+        { text: 'Saved .sonar-config.json (1 folder)', status: 'done' },
+      ]);
+      expect(lines(console, 'outro')).toEqual([]);
+      expect(lines(console, 'info')).toEqual(['Setup incomplete. 1 of 3 folders set up.']);
+    });
+
+    it('shows no Analysis or Summary when no folder is set up', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome(
+        { kind: 'monorepo', roots: [{ path: 'docs', kind: 'failed', reason: 'boom' }] },
+        cloud,
+        console,
+      );
+
+      expect(console.calls.some((c) => c.method === 'phase' || c.method === 'note')).toBe(false);
+      expect(lines(console, 'info')).toEqual(['Setup incomplete. 0 of 1 folder set up.']);
+    });
+
+    it('reports already configured folders as nothing changed', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome(
+        { kind: 'monorepo', roots: [{ path: 'a', kind: 'configured', projectKey: 'a' }] },
+        cloud,
+        console,
+      );
+
+      expect(console.calls.some((c) => c.method === 'phase')).toBe(false);
+      // Nothing was written, so there is no config file to commit.
+      expect(note(console).lines).toEqual([
+        'Push a commit or open a pull request to start a new analysis.',
+      ]);
+      expect(lines(console, 'outro')).toEqual(['Already set up. Nothing changed.']);
+    });
+  });
+
+  describe('dry run', () => {
+    it('ends on how to apply the preview and says nothing changed', () => {
+      const console = new FakeConsole();
+
+      renderDryRunClosing(
+        { kind: 'dry-run', action: { type: 'link', projectKey: 'k', projectRoot: '/repo' } },
+        console,
+      );
+
+      expect(note(console)).toEqual({
+        title: "What's next",
+        lines: ['Run without --dry-run to apply'],
+      });
+      expect(lines(console, 'info')).toEqual(['Dry run complete. Nothing was changed.']);
+      expect(console.calls.at(-1)?.method).toBe('info');
+    });
+
+    it('offers nothing to apply when the preview would change nothing', () => {
+      const console = new FakeConsole();
+
+      renderDryRunClosing(
+        { kind: 'monorepo', roots: [{ path: 'a', kind: 'configured', projectKey: 'a' }] },
+        console,
+      );
+
+      expect(console.calls.some((c) => c.method === 'note')).toBe(false);
+      expect(lines(console, 'info')).toEqual(['Dry run complete. Nothing was changed.']);
+    });
+
+    it('prints none of the real run blocks in a preview', () => {
+      const console = new FakeConsole();
+
+      renderInitOutcome(
+        { kind: 'monorepo', roots: [{ path: 'a', kind: 'would-bind', projectKey: 'a' }] },
+        cloud,
+        console,
+        true,
+      );
+
+      expect(console.calls.some((c) => ['phase', 'note', 'outro', 'info'].includes(c.method))).toBe(
+        false,
+      );
+    });
   });
 });

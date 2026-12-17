@@ -20,7 +20,7 @@
 
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { resolveServer } from '@/commands/auth/select-server.ts';
+import { type ResolvedServer, resolveServer } from '@/commands/auth/select-server.ts';
 import { SONARCLOUD_AU_URL, SONARCLOUD_URL, SONARCLOUD_US_URL } from '@/core/config-constants.ts';
 import * as projectInfo from '@/core/project-discovery/project-info.ts';
 import type { SelectOption } from '@/core/ui/console.ts';
@@ -33,7 +33,7 @@ describe('resolveServer cloud region prompt', () => {
   });
 
   function pickRegion(pickIndex: number): {
-    result: Promise<{ server: string }>;
+    result: Promise<ResolvedServer>;
     regionOptions: () => SelectOption<string>[];
   } {
     spyOn(projectInfo, 'discoverServerFromConfig').mockResolvedValue(null);
@@ -64,6 +64,12 @@ describe('resolveServer cloud region prompt', () => {
 
   it('returns the AU server URL when AU is selected', async () => {
     const { result } = pickRegion(2);
-    expect(await result).toEqual({ server: SONARCLOUD_AU_URL });
+    expect(await result).toEqual({ server: SONARCLOUD_AU_URL, prompted: true });
+  });
+
+  it('reports that the user was not asked when --server names the server', async () => {
+    expect(await resolveServer('https://sonarqube.acme.com', new FakeConsole())).toEqual({
+      server: 'https://sonarqube.acme.com',
+    });
   });
 });
