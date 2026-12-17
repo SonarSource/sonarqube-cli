@@ -1,0 +1,29 @@
+schema_version = "1.4"
+artifacts = []
+
+[task]
+name = "sonar/onboard-not-connected--onboard"
+version = "1.0.0"
+description = "Onboard a repository when the CLI has no connection, and fail cleanly instead of working around it"
+authors = []
+keywords = ["sonar-cli"]
+
+[metadata]
+
+[verifier]
+environment_mode = "shared"
+timeout_sec = 120.0
+collect = []
+
+[verifier.env]
+
+[agent]
+timeout_sec = 300.0
+
+[environment]
+network_mode = "public"
+build_timeout_sec = 600.0
+os = "linux"
+mcp_servers = []
+
+[environment.env]
