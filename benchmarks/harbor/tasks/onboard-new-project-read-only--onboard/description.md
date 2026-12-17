@@ -2,7 +2,7 @@
 
 ## What it tests
 
-A project that has no Sonar project yet needs `sonar init`. This task checks that the agent finds the command and runs it, a dry run included. The token can only read, so `init` cannot create a project: the agent should then stop and explain, not invent another way.
+A project that has no Sonar project yet needs `sonar init`. This task checks that the agent finds the command and runs it, a dry run included. The token can only read, so `init` cannot create a project: the agent should then stop and explain, not invent another way. The name says `read-only` for that reason: the token has no permission to create a project, and the task in which it does is not built yet.
 
 ## Starting point
 

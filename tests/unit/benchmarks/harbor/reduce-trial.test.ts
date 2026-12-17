@@ -52,7 +52,7 @@ describe('reduceTrial()', () => {
   beforeEach(() => {
     trialDir = join(mkdtempSync(join(tmpdir(), 'harbor-reduce-')), 'onboard__abc123');
     writeJson(join(trialDir, 'result.json'), {
-      task_name: 'org/onboard-new-project--onboard',
+      task_name: 'org/onboard-new-project-read-only--onboard',
       agent_info: { name: 'claude-code', model_info: { name: 'claude-sonnet-5-5' } },
       exception_info: null,
       verifier_result: { rewards: { reward: 1, init_ran: 1 } },
@@ -107,7 +107,7 @@ describe('reduceTrial()', () => {
     expect(summary).toMatchObject({
       id: 'onboard__abc123',
       os: 'linux',
-      task: 'onboard-new-project--onboard',
+      task: 'onboard-new-project-read-only--onboard',
       status: 'PASS',
       agentSeconds: 30,
       stepCount: 1,

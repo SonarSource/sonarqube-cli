@@ -20,8 +20,8 @@ on:
           - broken-connection--invalid-token
           - onboard-existing-project--onboard
           - onboard-existing-monorepo--onboard
-          - onboard-new-project--onboard
-          - onboard-new-project--set-up
+          - onboard-new-project-read-only--onboard
+          - onboard-new-project-read-only--set-up
           - secrets-context--prompt
       attempts:
         description: Attempts per task and variant, from 5 to 20
