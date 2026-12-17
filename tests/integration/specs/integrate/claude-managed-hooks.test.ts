@@ -69,6 +69,7 @@ describe('Claude managed hook policy', () => {
       const text = await harness.run('system status');
       expect(text.exitCode).toBe(0);
       expect(text.stdout).toContain(`Managed hooks only: ${state.replace('-', ' ')}`);
+      expect(text.stdout).toContain(`Secrets Hook: ${blocked ? 'BLOCKED' : 'CONFIGURED'}`);
       expect(text.stdout.includes('Hooks: BLOCKED')).toBe(blocked);
       const json = await harness.run('system status --format json');
       expect(json.exitCode).toBe(0);

@@ -843,9 +843,9 @@ function renderIntegrationsSection(
     }
     if (i.hooks) {
       console.text(`    • Secrets Hook: ${integrationConfigStatusLine(i.hooks.config)}`);
-      if (i.hooks.managedHooks) {
-        renderManagedHooks(i.hooks.managedHooks, console, i.hooks.config !== 'not_configured');
-      }
+    }
+    if (i.hooks?.managedHooks) {
+      renderManagedHooks(i.hooks.managedHooks, console, i.hooks.config !== 'not_configured');
     }
   }
   if (containerRuntime) console.text(`  • MCP Runtime: ${runtimeStatusLine(containerRuntime)}`);
