@@ -48,6 +48,8 @@ The SonarQube CLI integrates enterprise-grade static analysis into your developm
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
   - [Step 1: Install](#step-1-install)
+  - [Fastest path: `sonar init` (beta)](#fastest-path-sonar-init-beta)
+  - [Manual / step-by-step path](#manual--step-by-step-path)
   - [Step 2: Authenticate](#step-2-authenticate)
   - [Step 3: Try Basic Commands](#step-3-try-basic-commands)
   - [Step 4: Analyze Local Changes](#step-4-analyze-local-changes-sonarqube-cloud-only)
@@ -74,7 +76,7 @@ The SonarQube CLI is designed for three distinct use cases:
    # Now Claude Code will automatically scan for secrets before processing your code
    ```
 
-2. **🖥️ Interactive CLI** — Run commands directly in your terminal to scan code, check issues, and manage SonarQube projects manually
+2. **🖥️ Interactive CLI** — Start with `sonar init` (beta) to set up your repository, then run commands directly in your terminal to scan code, check issues, and manage SonarQube projects
 
    ```bash
    sonar list issues --project my-app
@@ -146,7 +148,25 @@ sonar --version
 
 **Note:** Restart your terminal after using the install scripts so your updated `PATH` is reloaded. Homebrew manages `PATH` automatically, and Mise assumes its shell activation is already configured.
 
+### Fastest path: `sonar init` (beta)
+
+Run this command from your repository:
+
+```bash
+cd your-repo && sonar init
+```
+
+`sonar init` logs you in, helps you select an organization, links or creates a SonarQube project for your repository, and offers coding-agent setup.
+To set up several projects, pass their folders as arguments: `sonar init services/api services/web`.
+See the [command reference](https://sonarsource.com/sonarqube/cli/commands.html#sonar-init) for `--non-interactive` and `--dry-run` options.
+
+### Manual / step-by-step path
+
+Use Steps 2–4 for CI, scripting, token authentication, or individual commands.
+
 ### Step 2: Authenticate
+
+`sonar init` runs `sonar auth login` for you. For manual setup, run it directly:
 
 ```bash
 sonar auth login
