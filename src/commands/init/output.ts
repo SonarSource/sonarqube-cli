@@ -22,28 +22,30 @@ import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { SHARED_PROJECT_CONFIG_FILE_NAME } from '@/core/config-constants.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-import type { DryRunAction, InitOutcome, MonorepoRootResult } from './init-outcome.ts';
-import { warnUnassigned } from './steps/bound-projects.ts';
+import { renderMonorepoClosing, renderStopped } from './ending-output.ts';
 import {
-  isUnavailable,
-  type LinkedProjectIssue,
-  reportLinkedProjectIssues,
-} from './steps/linked-projects.ts';
+  type DryRunAction,
+  type DryRunRootResult,
+  type InitOutcome,
+  isDryRunRootResult,
+  type MonorepoRootResult,
+} from './init-outcome.ts';
+import { type InitRunChanges, renderSingleProjectOutcome } from './single-project-output.ts';
+import { warnUnassigned } from './steps/bound-projects.ts';
+import { type LinkedProjectIssue, reportLinkedProjectIssues } from './steps/linked-projects.ts';
 import { dashboardUrlOn, projectDashboardUrl } from './steps/mapping.ts';
 
 const NO_MONOREPO_ROOTS = [
   'No project root is mapped in .sonar-config.json, so nothing was changed.',
-  "Name the folders with 'sonar init <folder>[=<project key>] ...'.",
+  'Name the folders: sonar init <folder> <folder>..., optionally with <folder>=<project key>.',
 ];
 const MONOREPO_RESUME =
-  "To resume, run 'sonar init' again with the same folder arguments: folders that are already configured are left as they are.";
+  "To resume, run 'sonar init' again with the same folders: folders that are already set up are left as they are.";
 
 /** In display order; a root belongs to the section of its outcome, so a line does not repeat it. */
 const MONOREPO_SECTIONS: { title: string; kinds: MonorepoRootResult['kind'][] }[] = [
   { title: 'Created and bound to the repository', kinds: ['bound'] },
   { title: 'Mapped to the existing project', kinds: ['linked'] },
-  { title: 'Would be created and bound to the repository', kinds: ['would-bind'] },
-  { title: 'Would be mapped to the existing project', kinds: ['would-link'] },
   { title: 'Already configured', kinds: ['configured'] },
   // The warnings printed while checking the roots say why a root was left as it is.
   { title: 'Skipped', kinds: ['skipped', 'unavailable', 'conflict'] },
@@ -62,6 +64,7 @@ function describeMonorepo(
   dryRun: boolean,
 ): string[] {
   const lines = ['', dryRun ? 'Monorepo onboarding preview:' : 'Monorepo onboarding summary:'];
+  lines.push(...roots.filter(isDryRunRootResult).map(describeDryRunRootResult));
   for (const { title, kinds } of MONOREPO_SECTIONS) {
     const matching = roots.filter((root) => kinds.includes(root.kind));
     if (matching.length > 0) {
@@ -81,6 +84,12 @@ function describeMonorepo(
   return lines;
 }
 
+function describeDryRunRootResult(root: DryRunRootResult): string {
+  return root.kind === 'would-bind'
+    ? `Would create project '${root.projectKey}' for ${root.path}, bound to the repository`
+    : `Would link ${root.path} to the existing project '${root.projectKey}'`;
+}
+
 /** The dashboard link sits on the root's own line, so the summary does not repeat each project. */
 function describeMonorepoRoot(root: MonorepoRootResult, auth: ResolvedAuth | undefined): string {
   switch (root.kind) {
@@ -96,7 +105,7 @@ function describeMonorepoRoot(root: MonorepoRootResult, auth: ResolvedAuth | und
     }
     case 'would-link':
     case 'would-bind':
-      return `${root.path}: ${root.projectKey}`;
+      return describeDryRunRootResult(root);
     case 'skipped':
       return root.path;
     case 'unavailable':
@@ -145,18 +154,19 @@ function describe(outcome: InitOutcome, auth: ResolvedAuth | undefined, dryRun: 
               `This directory is already linked to the SonarQube ${noun} ${keys} in .sonar-config.json.`,
             ]
           : []),
-        ...(outcome.issues.some((issue) => isUnavailable(issue)) || outcome.unassignedKeys?.length
+        ...(outcome.issues.length > 0 || outcome.unassignedKeys?.length
           ? []
-          : ['Nothing left to set up.']),
+          : ['Already set up. Nothing changed.']),
       ];
     }
     case 'linked':
     case 'bound':
       return [];
+    // A real run says how to carry on in `renderStopped`; a preview never asks, so it keeps the plain fact.
     case 'declined':
-      return ['No project was created.'];
+      return dryRun ? ['No project was created.'] : [];
     case 'no-organization':
-      return ['No organization was created.'];
+      return dryRun ? ['No organization was created.'] : [];
     case 'monorepo':
       return describeMonorepo(outcome.roots, auth, dryRun);
     case 'no-monorepo-roots':
@@ -164,13 +174,15 @@ function describe(outcome: InitOutcome, auth: ResolvedAuth | undefined, dryRun: 
   }
 }
 
-/** Prints what the run did, then the project dashboard link. The integrate offer follows it. */
+/** Prints final output after the optional coding-agent setup. */
 export function renderInitOutcome(
   outcome: InitOutcome,
   auth: ResolvedAuth | undefined,
   console: Console,
   dryRun = false,
+  changes: InitRunChanges = {},
 ): void {
+  if (!dryRun && auth && renderSingleProjectOutcome(outcome, auth, console, changes)) return;
   for (const line of describe(outcome, auth, dryRun)) {
     console.print(line);
   }
@@ -180,6 +192,23 @@ export function renderInitOutcome(
   if (auth) {
     reportLinkedProjectIssues(linkedProjectIssues(outcome), auth, console);
     renderProjectDashboards(outcome, auth, console);
+  }
+  if (!dryRun) {
+    renderEnding(outcome, auth, console, changes);
+  }
+}
+
+/** The next steps and last line of the runs that do not end on a single project. */
+function renderEnding(
+  outcome: InitOutcome,
+  auth: ResolvedAuth | undefined,
+  console: Console,
+  changes: InitRunChanges,
+): void {
+  if (outcome.kind === 'declined' || outcome.kind === 'no-organization') {
+    renderStopped(outcome, console, changes);
+  } else if (outcome.kind === 'monorepo' && auth) {
+    renderMonorepoClosing(outcome.roots, auth, console, changes);
   }
 }
 
@@ -218,4 +247,10 @@ export function renderProjectDashboards(
     const label = keys.length === 1 ? 'Project dashboard' : `Project dashboard (${key})`;
     console.print(`${label}: ${projectDashboardUrl(auth, key)}`);
   }
+}
+
+export function showWorkspaceHint(console: Console): void {
+  console.info(
+    'This repo may have several projects. Name the folders: sonar init services/api services/web',
+  );
 }

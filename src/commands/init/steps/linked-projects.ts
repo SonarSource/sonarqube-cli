@@ -127,7 +127,7 @@ function describeIssue(issue: LinkedProjectIssue, auth: ResolvedAuth): string {
   }
 }
 
-const FIX_HINT = `Relink with 'sonar link <project key>' ('sonar link --monorepo <project key> --path <directory>' for one directory of a monorepo), or delete ${SHARED_PROJECT_CONFIG_FILE_NAME}, then run 'sonar init' again.`;
+const FIX_HINT = `Relink with 'sonar link <project key>' ('sonar link <directory>=<project key>' for one directory of a monorepo), or delete ${SHARED_PROJECT_CONFIG_FILE_NAME}, then run 'sonar init' again.`;
 
 /** Warns about each unavailable project, notes the unverified ones, and says once how to fix a missing project. */
 export function reportLinkedProjectIssues(

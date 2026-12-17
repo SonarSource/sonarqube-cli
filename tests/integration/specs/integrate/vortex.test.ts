@@ -179,6 +179,11 @@ describe('integrate claude — Vortex entitlement', () => {
 
       expect(result.exitCode).toBe(0);
       expect(isVortexInstalled()).toBe(true);
+      expect(result.stdout).toContain('What will be installed');
+      expect(result.stdout.replace(/\s+/g, ' ')).toContain(
+        'Analyzes the code your agent writes, and enriches its prompts with SonarQube context: issues and rules for the file at hand.',
+      );
+      expect(result.stdout).not.toMatch(/hotspot/i);
       expect(harness.userHome.file('.claude', 'CLAUDE.md').exists()).toBe(false);
     },
     { timeout: 30000 },

@@ -32,6 +32,8 @@ export interface ResolvedServer {
   server: string;
   /** Absolute path of the project file that supplied `server`, when one did. */
   configFile?: string;
+  /** The user was asked where to connect; no option or project file named the server. */
+  prompted?: boolean;
 }
 
 export async function confirmServerTrust(
@@ -76,7 +78,7 @@ export async function resolveServer(
     server,
     "Run 'sonar auth login' again and enter an HTTP(S) URL with a host.",
   );
-  return { server };
+  return { server, prompted: true };
 }
 
 const SERVER_SELECTION_CANCELLED = 'Server selection cancelled';

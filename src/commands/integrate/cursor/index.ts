@@ -34,13 +34,16 @@ export async function integrateCursor(
 ): Promise<void> {
   const { auth, console } = ctx;
   if (!options.nonInteractive) {
-    printAgentNonInteractiveAlternativeHint(console, 'sonar integrate cursor --non-interactive');
+    printAgentNonInteractiveAlternativeHint(
+      console,
+      'sonar integrate grok-build --non-interactive',
+    );
   }
 
-  await displayAgentIntegratePrelude('Cursor', auth, console);
+  await displayAgentIntegratePrelude('Grok Build', auth, console);
 
   console.warn(
-    "Cursor's cloud/background agents only pick up project-level hooks, not global ones.",
+    "Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",
   );
 
   await finalizeAgentInstall<CursorIntegrationOptions>({
