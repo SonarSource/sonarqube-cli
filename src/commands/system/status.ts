@@ -82,11 +82,14 @@ import {
   SECRETS_DETECTION_FEATURE_ID,
 } from '../integrate/_common/features/secrets-detection-feature.ts';
 import { isVortexFeature } from '../integrate/_common/vortex.ts';
-import { checkAntigravitySecretsHookFile } from '../integrate/antigravity/health.ts';
-import { resolveAntigravityHooksJsonPathForScope } from '../integrate/antigravity/hooks.ts';
 import { OPENCODE_INTEGRATION_ID } from '../integrate/opencode/declaration.ts';
 import { checkForUpdate, type UpdateCheckResult } from '../update/update-check.ts';
 import { renderCodexInstallation } from './status-codex.ts';
+import {
+  getIntegrationHooksStatusMap,
+  type HooksStatus,
+  renderManagedHooks,
+} from './status-managed-hooks.ts';
 import {
   buildVortexJson,
   buildVortexRecommendation,
@@ -139,10 +142,6 @@ export interface SystemStatusOptions {
 type IntegrationConfigStatus = 'configured' | 'invalid' | 'not_configured';
 
 interface McpStatus {
-  config: IntegrationConfigStatus;
-}
-
-interface HooksStatus {
   config: IntegrationConfigStatus;
 }
 
@@ -329,18 +328,7 @@ function findAntigravitySecretsHookFeatures(
 }
 
 function getHooksStatusMap(state: CliState): Map<string, HooksStatus> {
-  const hookFeatures = findAntigravitySecretsHookFeatures(state);
-  if (hookFeatures.length === 0) {
-    return new Map();
-  }
-
-  const statusMap = new Map<string, HooksStatus>();
-  for (const feature of hookFeatures) {
-    const key = `antigravity:${feature.targetRoot}`;
-    const hooksPath = resolveAntigravityHooksJsonPathForScope(feature.scope, feature.targetRoot);
-    statusMap.set(key, { config: checkAntigravitySecretsHookFile(hooksPath) });
-  }
-  return statusMap;
+  return getIntegrationHooksStatusMap(state, findAntigravitySecretsHookFeatures(state));
 }
 
 function getInstalledIntegrations(state: CliState): IntegrationInfo[] {
@@ -355,7 +343,7 @@ function getInstalledIntegrations(state: CliState): IntegrationInfo[] {
     const name = supportedIntegrations.get(i.integrationId)?.displayName ?? i.integrationId;
 
     // Collect all unique targetRoots across all features (project and global)
-    const allRoots = [...new Set(i.features.map((f) => f.targetRoot))];
+    const allRoots: string[] = [...new Set(i.features.map((f) => f.targetRoot))];
 
     for (const root of allRoots) {
       const features = i.features.filter((f) => f.targetRoot === root);
@@ -365,7 +353,7 @@ function getInstalledIntegrations(state: CliState): IntegrationInfo[] {
         path: pathFromFeatures(features),
         mcp: mcpStatusMap.get(`${i.integrationId}:${root}`),
         hooks:
-          i.integrationId === 'antigravity'
+          i.integrationId === 'antigravity' || i.integrationId === 'claude-code'
             ? hooksStatusMap.get(`${i.integrationId}:${root}`)
             : undefined,
       });
@@ -419,7 +407,8 @@ function mcpStatusLine(mcp: McpStatus): string {
   return integrationConfigStatusLine(mcp.config);
 }
 
-function integrationConfigStatusLine(status: IntegrationConfigStatus): string {
+function integrationConfigStatusLine(status: IntegrationConfigStatus | 'blocked'): string {
+  if (status === 'blocked') return 'BLOCKED';
   if (status === 'not_configured') return 'NOT CONFIGURED';
   if (status === 'invalid') return 'CONFIGURED / INVALID CONFIG';
   return 'CONFIGURED';
@@ -525,7 +514,9 @@ export async function systemStatus(
       (startupError !== null ||
         (containerRuntime !== null && containerRuntime.status !== 'ready'))) ||
     integrations.some((integration) => integration.mcp?.config === 'invalid');
-  const hasHooksIssues = integrations.some((i) => i.hooks?.config === 'invalid');
+  const hasHooksIssues = integrations.some(
+    (i) => i.hooks?.config === 'invalid' || i.hooks?.config === 'blocked',
+  );
 
   const network = await getNetworkConfig();
 
@@ -745,6 +736,7 @@ function printJsonStatus(version: string, data: StatusData, console: Console): v
                 hooks: {
                   configured: hooks.config !== 'not_configured',
                   valid: hooks.config === 'configured',
+                  ...(hooks.managedHooks ? { managedHooks: hooks.managedHooks } : {}),
                 },
               }
             : {}),
@@ -849,7 +841,9 @@ function renderIntegrationsSection(
     if (i.mcp) {
       console.text(`    • MCP Server: ${mcpStatusLine(i.mcp)}`);
     }
-    if (i.hooks) {
+    if (i.hooks?.managedHooks) {
+      renderManagedHooks(i.hooks.managedHooks, console, i.hooks.config !== 'not_configured');
+    } else if (i.hooks) {
       console.text(`    • Secrets Hook: ${integrationConfigStatusLine(i.hooks.config)}`);
     }
   }

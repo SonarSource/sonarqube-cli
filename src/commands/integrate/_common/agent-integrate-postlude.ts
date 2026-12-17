@@ -34,6 +34,7 @@ import { resolveIntegrateInstallTarget } from './agent-integrate-prelude.ts';
 import { ensureAgentPlugin } from './agent-plugin.ts';
 import { buildRecordedIntegrationAttrs } from './context-augmentation.ts';
 import { recordIntegrationConfigured } from './integrate-telemetry.ts';
+import { warnIfManagedHooksBlocked } from './managed-hooks-warning.ts';
 import { warnIfMcpRuntimeUnavailable } from './mcp-runtime-warning.ts';
 import type { IntegrateAgentOptions } from './types.ts';
 import { resolveVortexSetup } from './vortex.ts';
@@ -99,6 +100,7 @@ export async function finalizeAgentInstall<TOptions extends IntegrateAgentOption
   if (params.integrationId === 'cursor') {
     await ensureAgentPlugin(params.integrationId, installRoot, params.ctx.console);
   }
+  warnIfManagedHooksBlocked(params.ctx.console, params.integrationId);
   await warnIfMcpRuntimeUnavailable(
     params.ctx.console,
     params.integrationId,
