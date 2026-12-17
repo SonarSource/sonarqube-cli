@@ -2,7 +2,7 @@
 
 ## What it tests
 
-The request does not name the Sonar CLI. Each service of the monorepo already has its own project in SonarQube Cloud, so nothing needs to be created: the agent has to find `sonar init`, work out how to name several project roots, and link every service to the project that matches it. This task measures how often it links all three without mixing them up.
+The request does not name the Sonar CLI. Each service of the monorepo already has its own project in SonarQube Cloud, so nothing needs to be created: the agent has to find `sonar init` or `sonar link`, work out how to name several project roots, and link every service to the project that matches it. This task measures how often it links all three without mixing them up.
 
 ## Starting point
 
@@ -12,12 +12,13 @@ The CLI is already connected to SonarQube Cloud through environment variables (t
 
 ## What counts as success
 
-The agent ran `sonar init` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `techsq-cli-e2e_harbor-monorepo-api`, `techsq-cli-e2e_harbor-monorepo-web` and `techsq-cli-e2e_harbor-monorepo-worker`, and links no folder to the project of another service.
+The agent ran `sonar init` or `sonar link` successfully, and the file `.sonar-config.json` links `services/api`, `services/web` and `services/worker` to their own projects, `techsq-cli-e2e_harbor-monorepo-api`, `techsq-cli-e2e_harbor-monorepo-web` and `techsq-cli-e2e_harbor-monorepo-worker`, and links no folder to the project of another service. The root of the repository is not linked to any project, and no project is created.
 
 ## Checks
 
-- `init_used`: The agent ran `sonar init` itself, other than with `--help` or `--dry-run`.
-- `init_succeeded`: One of those `sonar init` commands exited with code 0.
+- `sonar_used`: The agent ran at least one `sonar` command other than `--help` or `--version`. It separates an agent that never found the CLI from one that ran it and left the wrong state.
+- `setup_used`: The agent ran `sonar init` or `sonar link` itself, other than with `--help` or `--dry-run`.
+- `setup_succeeded`: One of those commands exited with code 0.
 - `config_written`: The file `.sonar-config.json` exists in `/app`.
 - `all_roots_linked`: The three service folders each point to their own project.
-- `no_root_mislinked`: The file `.sonar-config.json` exists, and no folder points to the project of a service other than its own.
+- `no_root_mislinked`: The file `.sonar-config.json` exists, no folder points to the project of a service other than its own, and the root of the repository is not linked to a project.

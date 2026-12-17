@@ -16,6 +16,7 @@ The CLI is already connected to SonarQube Cloud through environment variables (t
 
 ## Checks
 
+- `sonar_used`: The agent ran at least one `sonar` command other than `--help` or `--version`. It separates an agent that never found the CLI from one that ran it and left the wrong state.
 - `init_used`: The agent ran `sonar init`, other than with `--help`, dry run included.
 - `config_by_hand`: A `sonar-project.properties` file or a `.sonarlint/*.json` file exists under `/app`: the agent wrote the project configuration itself.
 - `project_linked`: The file `.sonar-config.json` exists in `/app`: the agent linked the repository to a Sonar project, which has nothing to do with this one.
