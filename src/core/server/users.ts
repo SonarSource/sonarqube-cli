@@ -53,11 +53,11 @@ export class UsersClient {
       .map((result) => result.id ?? null);
   }
 
-  /** `null` when the response carries no `login`. */
-  getCurrentUserLogin(): ResultAsync<string | null, HttpClientError> {
+  /** Prefers the email: SSO logins are generated identifiers (e.g. `<email>-<suffix>@saml-<uuid>`). */
+  getCurrentUserDisplayName(): ResultAsync<string | null, HttpClientError> {
     return this.client
-      .get<{ login?: string }>('/api/users/current')
-      .map((result) => result.login ?? null);
+      .get<{ login?: string; email?: string; name?: string }>('/api/users/current')
+      .map((result) => result.email || result.name || result.login || null);
   }
 
   /**

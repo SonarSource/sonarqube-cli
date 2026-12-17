@@ -64,7 +64,7 @@ export function renderStopped(
       `Run sonar integrate for secrets scanning${declined ? ' in your coding agents' : ''}. It works without ${declined ? 'a project' : 'an organization'}`,
     );
   }
-  console.note(steps, NEXT_STEPS);
+  console.note(steps, NEXT_STEPS, { wrap: true });
   console.info(
     declined ? 'Setup stopped. No project was set up.' : 'Setup stopped at Organization.',
   );
@@ -170,7 +170,7 @@ export function renderMonorepoClosing(
       `Projects: ${serverBaseUrl(auth)}/organizations/${encodeURIComponent(auth.orgKey)}/projects`,
     );
   }
-  console.note(nextSteps(server, counts.changed, changes), NEXT_STEPS);
+  console.note(nextSteps(server, counts.changed, changes), NEXT_STEPS, { wrap: true });
   lastLine(console, counts, changes);
 }
 

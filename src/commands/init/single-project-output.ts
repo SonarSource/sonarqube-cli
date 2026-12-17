@@ -69,6 +69,7 @@ export function renderSingleProjectOutcome(
   console.note(
     [`Commit .sonar-config.json${pipelineFile}.${integrate}`, ...(automatic ? [] : [analysis])],
     "What's next",
+    { wrap: true },
   );
   console.outro(completionMessage(outcome, automatic));
   return true;
