@@ -18,8 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { readdirSync } from 'node:fs';
-
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -31,6 +29,7 @@ import type {
 } from '../../harness/fake-sonarqube-server.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
 import { git, initGitRepo } from './git-test-helpers.ts';
+import { registerDatabaseTests } from './stop-database-cases.ts';
 
 const BLOCKING_STOP_PROTOCOL = {
   payloadFields: (cwd: unknown) => ({ cwd, hook_event_name: 'Stop' }),
@@ -137,7 +136,7 @@ describe('agent stop hook', () => {
   }
   function expectAgentContinuation(agent: Agent, result: CliResult) {
     expect(result.exitCode).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual(agent.expectedContinuationOutput);
+    expect(JSON.parse(result.stdout)).toMatchObject(agent.expectedContinuationOutput);
   }
   function analyses() {
     return server
@@ -173,7 +172,10 @@ describe('agent stop hook', () => {
 
   function expectSilentStop(result: CliResult): void {
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim()).toBe('');
+    const output = result.stdout.trim();
+    expect(output ? JSON.parse(output) : {}).toEqual(
+      output ? { systemMessage: expect.any(String) } : {},
+    );
   }
 
   describe('shared handler', () => {
@@ -247,277 +249,25 @@ describe('agent stop hook', () => {
       );
     }
 
-    function databaseFiles() {
-      return readdirSync(harness.cliHome.file('db/hooks').path);
-    }
-
-    describe('database setup and recovery', () => {
-      it('creates the analysis tables once and reuses them on later hook calls', async () => {
-        expectSilentStop(await invoke());
-        expect(analyses()).toHaveLength(0);
-        expect(queryState()).toEqual({ count: 0, locks: 0, successful: 0 });
-        const metadata = () =>
-          withDb((db) => ({
-            version: db.query('PRAGMA user_version').get(),
-            journal: db.query('PRAGMA journal_mode').get(),
-            tables: db
-              .query("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
-              .all(),
-          }));
-        const created = metadata();
-        expect(created.version).toEqual({ user_version: 1 });
-        expect(created.journal).toEqual({ journal_mode: 'wal' });
-        expect(created.tables).toHaveLength(3);
-        harness.cwd.writeFile('src/new.ts', BAD);
-        expectContinuation(await invoke());
-        expect(metadata()).toEqual(created);
-        expect(queryState()).toEqual({ count: 1, locks: 0, successful: 1 });
-      }, 30000);
-
-      it('prevents invalid counts, timestamps, and empty identifiers from being stored', async () => {
-        await invoke();
-        withDb((db) => {
-          for (const count of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-            expect(() =>
-              db.run('INSERT INTO vortex_analysis_counters VALUES (?, ?, ?, ?)', [
-                agent,
-                'invalid',
-                count,
-                1,
-              ]),
-            ).toThrow();
-          }
-          for (const agent of ['', null]) {
-            expect(() =>
-              db.run('INSERT INTO vortex_analysis_counters VALUES (?, ?, ?, ?)', [
-                agent,
-                'invalid',
-                1,
-                1,
-              ]),
-            ).toThrow();
-          }
-          expect(() =>
-            db.run('INSERT INTO vortex_analysis_counters VALUES (?, ?, ?, ?)', [
-              agent,
-              'invalid',
-              1,
-              -1,
-            ]),
-          ).toThrow();
-          expect(() =>
-            db.run('INSERT INTO vortex_successful_analyses VALUES (?, ?)', ['invalid', -1]),
-          ).toThrow();
-          expect(() =>
-            db.run('INSERT INTO vortex_successful_analyses VALUES (?, ?)', ['', 1]),
-          ).toThrow();
-          expect(() =>
-            db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?)', [
-              'invalid',
-              'owner',
-              -1,
-              agent,
-              'invalid',
-            ]),
-          ).toThrow();
-          expect(() =>
-            db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?)', [
-              'invalid',
-              '',
-              1,
-              agent,
-              'invalid',
-            ]),
-          ).toThrow();
-        });
-        expect(queryState()).toEqual({ count: 0, locks: 0, successful: 0 });
-      }, 15000);
-
-      it.each([-1, 2])(
-        'skips analysis and preserves the database when its schema version is %i',
-        async (version) => {
-          await invoke();
-          withDb((db) => db.run(`PRAGMA user_version = ${version}`));
-          harness.cwd.writeFile('src/new.ts', BAD);
-          const result = await invoke();
-          expectSilentStop(result);
-          expect(analyses()).toHaveLength(0);
-          expect(withDb((db) => db.query('PRAGMA user_version').get())).toEqual({
-            user_version: version,
-          });
-          expect(databaseFiles().some((name) => name.includes('.corrupted-'))).toBe(false);
-        },
-        30000,
-      );
-
-      it('skips analysis without overwriting data in an unversioned database', async () => {
-        harness.cliHome.writeFile(DATABASE_PATH, '');
-        withDb((db) => {
-          db.run('CREATE TABLE existing_data (value TEXT)');
-          db.run("INSERT INTO existing_data VALUES ('preserve me')");
-        });
-        harness.cwd.writeFile('src/new.ts', BAD);
-        const result = await invoke();
-        expectSilentStop(result);
-        expect(analyses()).toHaveLength(0);
-        expect(withDb((db) => db.query('SELECT * FROM existing_data').all())).toEqual([
-          { value: 'preserve me' },
-        ]);
-        expect(withDb((db) => db.query('PRAGMA user_version').get())).toEqual({
-          user_version: 0,
-        });
-      }, 15000);
-
-      it.each([
-        ['the counter table is missing', 'DROP TABLE vortex_analysis_counters'],
-        ['the results table is missing', 'DROP TABLE vortex_successful_analyses'],
-        ['the locks table is missing', 'DROP TABLE vortex_analysis_locks'],
-        [
-          'a required column is missing',
-          'ALTER TABLE vortex_analysis_counters RENAME COLUMN updated_at TO wrong_column',
-        ],
-        [
-          'the counter table has no primary key',
-          `DROP TABLE vortex_analysis_counters;
-     CREATE TABLE vortex_analysis_counters (agent TEXT NOT NULL, session_id TEXT NOT NULL,
-       analysis_count INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
-        ],
-        [
-          'lock tokens can be null',
-          `DROP TABLE vortex_analysis_locks;
-     CREATE TABLE vortex_analysis_locks (fingerprint TEXT PRIMARY KEY NOT NULL, lock_token TEXT,
-       lock_expires_at INTEGER NOT NULL, agent TEXT NOT NULL, session_id TEXT NOT NULL)`,
-        ],
-        [
-          'the attempt count column has the wrong type',
-          `DROP TABLE vortex_analysis_counters;
-     CREATE TABLE vortex_analysis_counters (agent TEXT NOT NULL, session_id TEXT NOT NULL,
-       analysis_count TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (agent, session_id))`,
-        ],
-      ])(
-        'skips analysis and preserves the database when %s',
-        async (_description, sql) => {
-          await invoke();
-          withDb((db) => db.exec(sql));
-          const schema = () =>
-            withDb((db) => db.query('SELECT name, sql FROM sqlite_master ORDER BY name').all());
-          const before = schema();
-          harness.cwd.writeFile('src/new.ts', BAD);
-          const result = await invoke();
-          expectSilentStop(result);
-          expect(analyses()).toHaveLength(0);
-          expect(schema()).toEqual(before);
-          expect(databaseFiles().some((name) => name.includes('.corrupted-'))).toBe(false);
-        },
-        30000,
-      );
-
-      it.each([
-        ['a file blocks creation of the database directory', 'db/hooks'],
-        ['the database path is a directory', 'db/hooks/stop-hook-vortex-analysis.db/marker'],
-      ])(
-        'allows stopping when %s',
-        async (_description, path) => {
-          harness.cliHome.writeFile(path, 'conflicting entry');
-          harness.cwd.writeFile('src/new.ts', BAD);
-          const result = await invoke();
-          expectSilentStop(result);
-          expect(analyses()).toHaveLength(0);
-        },
-        15000,
-      );
-
-      it('skips analysis while the database is locked and retries after it is unlocked', async () => {
-        await invoke();
-        const blocker = new Database(harness.cliHome.file(DATABASE_PATH).path);
-        harness.cwd.writeFile('src/new.ts', BAD);
-        blocker.run('BEGIN IMMEDIATE');
-        try {
-          const result = await invoke();
-          expectSilentStop(result);
-          expect(analyses()).toHaveLength(0);
-          expect(databaseFiles().some((name) => name.includes('.corrupted-'))).toBe(false);
-        } finally {
-          blocker.run('ROLLBACK');
-          blocker.close();
-        }
-        expectContinuation(await invoke());
-        expect(queryState()).toEqual({ count: 1, locks: 0, successful: 1 });
-      }, 30000);
-
-      it('removes the new lock if saving the attempt count fails', async () => {
-        await invoke();
-        withDb((db) =>
-          db.run(`CREATE TRIGGER fail_counter BEFORE INSERT ON vortex_analysis_counters
-      BEGIN SELECT RAISE(ABORT, 'Test counter write failure'); END`),
-        );
-        harness.cwd.writeFile('src/new.ts', BAD);
-        const result = await invoke();
-        expectSilentStop(result);
-        expect(analyses()).toHaveLength(0);
-        expect(queryState()).toEqual({ count: 0, locks: 0, successful: 0 });
-        withDb((db) => db.run('DROP TRIGGER fail_counter'));
-        expectContinuation(await invoke());
-        expect(queryState()).toEqual({ count: 1, locks: 0, successful: 1 });
-      }, 30000);
-
-      it.each([
-        ['analysis result', 'vortex_successful_analyses'],
-        ['attempt count', 'vortex_analysis_counters'],
-      ])(
-        'keeps the lock and cached results unchanged when saving the %s fails',
-        async (_description, table) => {
-          harness.cwd.writeFile('src/new.ts', GOOD);
-          response.issues = [];
-          expectSilentStop(await invoke());
-          const cachedResults = () =>
-            withDb((db) => db.query('SELECT * FROM vortex_successful_analyses').all());
-          const before = cachedResults();
-          harness.cwd.writeFile('src/new.ts', BAD);
-          response.issues = [{ ...ISSUE }];
-          let locks: ReturnType<typeof readLocks> = [];
-          const result = await whileAnalysisRuns(() => {
-            locks = readLocks();
-            withDb((db) =>
-              db.run(`CREATE TRIGGER fail_completion BEFORE INSERT ON ${table}
-            BEGIN SELECT RAISE(ABORT, 'Test completion write failure'); END`),
-            );
-          });
-          expectSilentStop(result);
-          expect(analyses()).toHaveLength(2);
-          expect(queryState()).toEqual({ count: 1, locks: 1, successful: 1 });
-          expect(readLocks()).toEqual(locks);
-          expect(cachedResults()).toEqual(before);
-        },
-        30000,
-      );
-
-      it('allows stopping after corruption and analyzes on a later invocation', async () => {
-        harness.cwd.writeFile('src/new.ts', BAD);
-        harness.cliHome.writeFile(DATABASE_PATH, 'corrupt database');
-        expectSilentStop(await invoke());
-        expect(analyses()).toHaveLength(0);
-        expect(queryState()).toEqual({ count: undefined, locks: 0, successful: 0 });
-        const result = await invoke();
-        expectContinuation(result);
-        expect(analyses()).toHaveLength(1);
-        expect(queryState()).toEqual({ count: 1, locks: 0, successful: 1 });
-        expect(
-          readdirSync(harness.cliHome.file('db/hooks').path).some((name) =>
-            name.startsWith('stop-hook-vortex-analysis.db.corrupted-'),
-          ),
-        ).toBe(true);
-      }, 15000);
-
-      it('allows stopping when corruption recurs across hook invocations', async () => {
-        harness.cwd.writeFile('src/new.ts', BAD);
-        for (let attempt = 0; attempt < 4; attempt++) {
-          harness.cliHome.writeFile(DATABASE_PATH, 'corrupt database');
-          expectSilentStop(await invoke());
-          expect(analyses()).toHaveLength(0);
-          expect(queryState()).toEqual({ count: undefined, locks: 0, successful: 0 });
-        }
-      }, 30000);
+    registerDatabaseTests({
+      get harness() {
+        return harness;
+      },
+      invoke,
+      expectSilentStop,
+      expectContinuation,
+      analyses,
+      queryState,
+      withDb,
+      BAD,
+      GOOD,
+      ISSUE,
+      DATABASE_PATH,
+      readLocks,
+      whileAnalysisRuns,
+      get response() {
+        return response;
+      },
     });
 
     describe('session counters and cached analyses', () => {
@@ -690,6 +440,12 @@ describe('agent stop hook', () => {
           await invoke();
           withDb((db) => {
             if (count === null) db.run('DELETE FROM vortex_analysis_counters');
+            else
+              db.run('INSERT INTO vortex_analysis_counters VALUES (?, ?, 0, ?)', [
+                agent,
+                'session',
+                Math.floor(Date.now() / 1000),
+              ]);
             db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?)', [
               'in-flight',
               'owner',

@@ -96,6 +96,13 @@ describe('fingerprintGitChangeSet', () => {
     expect(await fingerprintGitChangeSet(join(secondRoot, 'src'))).toBe(fingerprint);
   });
 
+  it('includes the baseline even when selected files have identical content', async () => {
+    selectFiles(tempDir, [['a.ts', 'same content']]);
+    expect(await fingerprintGitChangeSet(tempDir, { base: 'first' })).not.toBe(
+      await fingerprintGitChangeSet(tempDir, { base: 'second' }),
+    );
+  });
+
   it('hashes an empty change set deterministically', async () => {
     selectFiles(tempDir, []);
     expect(await fingerprintGitChangeSet(tempDir)).toBe(

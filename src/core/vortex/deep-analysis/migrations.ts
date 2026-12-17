@@ -51,10 +51,28 @@ export const ANALYSIS_MIGRATIONS: readonly AnalysisMigration[] = [
       ) STRICT`);
     },
   },
+  {
+    version: 2,
+    up: (db) => {
+      db.run(`CREATE TABLE vortex_turn_baselines (
+        agent TEXT NOT NULL CHECK (length(agent) > 0),
+        session_id TEXT NOT NULL CHECK (length(session_id) > 0),
+        baseline_sha TEXT NOT NULL CHECK (length(baseline_sha) > 0),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0),
+        PRIMARY KEY (agent, session_id)
+      ) STRICT`);
+    },
+  },
 ];
 
 function validateAnalysisSchema(db: Database): void {
   const requiredColumns = {
+    vortex_turn_baselines: [
+      { name: 'agent', type: 'TEXT', notnull: 1, pk: 1 },
+      { name: 'session_id', type: 'TEXT', notnull: 1, pk: 2 },
+      { name: 'baseline_sha', type: 'TEXT', notnull: 1, pk: 0 },
+      { name: 'created_at', type: 'INTEGER', notnull: 1, pk: 0 },
+    ],
     vortex_analysis_counters: [
       { name: 'agent', type: 'TEXT', notnull: 1, pk: 1 },
       { name: 'session_id', type: 'TEXT', notnull: 1, pk: 2 },

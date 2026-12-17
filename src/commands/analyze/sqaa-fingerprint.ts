@@ -38,5 +38,7 @@ export async function fingerprintGitChangeSet(
       if (a < b) return -1;
       return a > b ? 1 : 0;
     });
-  return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify(options.base ? [options.base, entries] : entries))
+    .digest('hex');
 }

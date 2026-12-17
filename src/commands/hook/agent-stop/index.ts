@@ -29,6 +29,7 @@ import {
   finishAnalysis,
   resetAnalysisCounterIfIdle,
 } from '@/core/vortex/deep-analysis/state.ts';
+import { readTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
 import type { HookCommandResult } from '../hook-command-result.ts';
@@ -39,11 +40,18 @@ import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
+import { closeCompletedTurn, resolveTurnChanges } from './turn-changes.ts';
 import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
 
 const ANALYSIS_LIMIT = 3;
 const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
-  claude: claudeCodexAdapter,
+  claude: {
+    ...claudeCodexAdapter,
+    emit: (output) => ({
+      ...(output.findings ? { decision: 'block', reason: output.findings } : {}),
+      ...(output.systemMessage ? { systemMessage: output.systemMessage } : {}),
+    }),
+  },
   codex: claudeCodexAdapter,
   copilot: copilotAdapter,
   cursor: cursorAdapter,
@@ -57,26 +65,43 @@ export async function agentStop(
   agent: string,
 ): Promise<HookCommandResult> {
   let sessionId: string | undefined;
+  let baseline: string | undefined;
   try {
     if (!Object.hasOwn(ADAPTERS, agent)) return { agentSessionId: null };
     const adapter = ADAPTERS[agent as StopAgent];
     const input = adapter.parse(await readStdinJson<unknown>());
     sessionId = input.sessionId;
+    if (typeof sessionId === 'string' && sessionId.trim())
+      baseline = readTurnBaseline({ agent, session_id: sessionId });
     const output = await resolveStopAnalysis(ctx, agent, input);
+    if (!output?.findings && sessionId)
+      closeCompletedTurn({ agent, session_id: sessionId }, baseline);
     if (output) process.stdout.write(JSON.stringify(adapter.emit(output)) + '\n');
   } catch (error) {
     logger.debug('Stop analysis skipped', error);
-    if (sessionId) {
-      resetAnalysisCounterIfIdle({ agent, session_id: sessionId });
+    if (agent === 'claude')
+      process.stdout.write(
+        JSON.stringify({
+          systemMessage: 'Vortex analysis was skipped because the Stop hook failed.',
+        }) + '\n',
+      );
+    if (sessionId && resetAnalysisCounterIfIdle({ agent, session_id: sessionId })) {
+      try {
+        closeCompletedTurn({ agent, session_id: sessionId }, baseline);
+      } catch (closeError) {
+        logger.debug('Turn baseline cleanup failed', closeError);
+      }
     }
   }
   return { agentSessionId: sessionId ?? null };
 }
 
-function skipStopAnalysis(session: AnalysisSession, reason: string): null {
+function skipStopAnalysis(session: AnalysisSession, reason: string): StopOutput | null {
   logger.debug(`Vortex stop analysis skipped: ${reason}`);
   resetAnalysisCounterIfIdle(session);
-  return null;
+  return session.agent === 'claude'
+    ? { findings: '', systemMessage: `Vortex analysis was skipped: ${reason}.` }
+    : null;
 }
 
 async function resolveStopAnalysis(
@@ -86,7 +111,9 @@ async function resolveStopAnalysis(
 ): Promise<StopOutput | null> {
   if (typeof input.sessionId !== 'string' || input.sessionId.trim() === '') {
     logger.debug('Vortex stop analysis skipped: no session id');
-    return null;
+    return agent === 'claude'
+      ? { findings: '', systemMessage: 'Vortex analysis was skipped: no session ID was provided.' }
+      : null;
   }
   const session = { agent, session_id: input.sessionId };
   if (input.skipAnalysisReason) {
@@ -100,15 +127,23 @@ async function resolveStopAnalysis(
   if (!connection) {
     return skipStopAnalysis(session, 'no connection');
   }
-  const fingerprint = await fingerprintGitChangeSet(input.cwd);
+  const turn = await resolveTurnChanges(session, input.cwd);
+  if (turn.emptyReason) {
+    return skipStopAnalysis(session, turn.emptyReason);
+  }
+  const options = { base: turn.base };
+  const fingerprint = await fingerprintGitChangeSet(input.cwd, options);
   const acquired = acquireAnalysisLock({ ...session, fingerprint, analysisLimit: ANALYSIS_LIMIT });
   if (!acquired) {
-    return skipStopAnalysis(session, 'fingerprint lock was not acquired');
+    return skipStopAnalysis(
+      session,
+      'the result is cached, analysis is already running, or the analysis limit was reached',
+    );
   }
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {
     const run = await runSqaaAnalysis(
-      { cwd: input.cwd, forcedDepth: 'DEEP', format: 'json' },
+      { cwd: input.cwd, base: turn.base, forcedDepth: 'DEEP', format: 'json' },
       connection,
       {
         console: ctx.console,
@@ -138,25 +173,40 @@ async function resolveStopAnalysis(
         },
         run?.tally.globalError,
       );
-      return null;
+      return skipStopAnalysis(session, 'no complete analysis result is available');
     }
     // Another agent or the user edited files during analysis, so these results are outdated.
-    if ((await fingerprintGitChangeSet(input.cwd)) !== fingerprint) {
-      logger.debug('Vortex stop analysis discarded because the Git change set changed');
-      return null;
+    if ((await fingerprintGitChangeSet(input.cwd, options)) !== fingerprint) {
+      return skipStopAnalysis(session, 'the Git change set changed during analysis');
     }
-    const feedback =
-      run.tally.totalIssues > 0
-        ? formatSqaaJsonReportForHook(buildSqaaRunReport(run.prepared, run.tally))
-        : null;
-    outcome = feedback ? 'continue' : 'stop';
-    if (!feedback) {
-      logger.debug('Vortex stop analysis completed without feedback');
-      return null;
-    }
-    return { findings: `Vortex analysis found the following issues. Fix them:\n\n${feedback}` };
+    const result = stopFeedback(run, turn.notice);
+    outcome = result.outcome;
+    return result.output;
   } finally {
     // Expired ownership rejects late results before continuation can reach the agent.
     finishAnalysis(acquired.lock, outcome);
   }
+}
+
+function stopFeedback(
+  run: NonNullable<Awaited<ReturnType<typeof runSqaaAnalysis>>>,
+  notice?: string,
+): { outcome: 'continue' | 'stop'; output: StopOutput | null } {
+  const feedback =
+    run.tally.totalIssues > 0
+      ? formatSqaaJsonReportForHook(buildSqaaRunReport(run.prepared, run.tally))
+      : null;
+  const systemMessage = notice
+    ? `Vortex analysis could only check uncommitted files: ${notice}.`
+    : undefined;
+  if (!feedback) {
+    return { outcome: 'stop', output: systemMessage ? { findings: '', systemMessage } : null };
+  }
+  return {
+    outcome: 'continue',
+    output: {
+      findings: `Vortex analysis found the following issues. Fix them:\n\n${feedback}`,
+      ...(systemMessage ? { systemMessage } : {}),
+    },
+  };
 }

@@ -61,6 +61,7 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
     displayName: 'Vortex completion analysis hook',
     required: true,
     resources: [
+      ...(agent === 'claude' ? turnStartResources(configDir, settingsPath, resolveContext) : []),
       wholeFile({
         id: 'completion-analysis-hook-script',
         displayName: 'Completion analysis hook script',
@@ -93,4 +94,43 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
         }),
     ],
   };
+}
+
+function turnStartResources(
+  configDir: string,
+  settingsPath: (context: IntegrationContext) => string,
+  resolveContext: (context: IntegrationContext) => IntegrationContext,
+): ResourceDeclaration[] {
+  const scriptRel = 'sonar-turn-start/build-scripts/turn-start';
+  return [
+    wholeFile({
+      id: 'completion-analysis-turn-start-script',
+      displayName: 'Turn baseline hook script',
+      targetPath: (context) =>
+        resolveAgentHookScriptPath(resolveContext(context), configDir, scriptRel),
+      content: {
+        unix: buildUnixHookScript('agent-turn-start --agent claude'),
+        windows: buildWindowsHookScript('agent-turn-start --agent claude'),
+      },
+      executable: true,
+    }),
+    jsonPatch({
+      id: 'completion-analysis-turn-start-config',
+      displayName: 'Turn baseline hook configuration',
+      targetPath: settingsPath,
+      defaultValue: { hooks: {} },
+      patch: (document, context) =>
+        upsertAgentHooks(document, [
+          createAgentHookEntry(
+            resolveContext(context),
+            configDir,
+            'UserPromptSubmit',
+            undefined,
+            'sonar-turn-start',
+            scriptRel,
+          ),
+        ]),
+      removePatch: (document) => removeAgentHooks(document, ['sonar-turn-start']),
+    }),
+  ];
 }
