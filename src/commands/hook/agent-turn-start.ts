@@ -29,8 +29,8 @@ import { readStdinJson } from './stdin.ts';
 export async function agentTurnStart(agent: string): Promise<HookCommandResult> {
   let sessionId: string | null = null;
   try {
-    const input = await readStdinJson<{ session_id?: unknown; cwd?: unknown }>();
     if (agent !== 'claude') return { agentSessionId: null };
+    const input = await readStdinJson<{ session_id?: unknown; cwd?: unknown }>();
     if (
       typeof input.session_id !== 'string' ||
       !input.session_id.trim() ||

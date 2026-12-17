@@ -74,8 +74,13 @@ export async function agentStop(
     if (typeof sessionId === 'string' && sessionId.trim())
       baseline = readTurnBaseline({ agent, session_id: sessionId });
     const output = await resolveStopAnalysis(ctx, agent, input);
-    if (!output?.findings && sessionId)
-      closeCompletedTurn({ agent, session_id: sessionId }, baseline);
+    if (!output?.findings && sessionId) {
+      try {
+        closeCompletedTurn({ agent, session_id: sessionId }, baseline);
+      } catch (closeError) {
+        logger.debug('Turn baseline cleanup failed', closeError);
+      }
+    }
     if (output) process.stdout.write(JSON.stringify(adapter.emit(output)) + '\n');
   } catch (error) {
     logger.debug('Stop analysis skipped', error);

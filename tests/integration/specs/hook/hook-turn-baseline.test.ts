@@ -99,12 +99,33 @@ describe('Claude turn baselines', () => {
     expect(analyses().length).toBeGreaterThan(0);
     expect(baseline()).toBe(initial);
     expect((await invoke('start', { hook_event_name: 'UserPromptSubmit' })).exitCode).toBe(0);
-    expect(baseline()).toBe(initial);
+    expect(baseline()).toBe(git(['rev-parse', 'HEAD'], harness.cwd.path));
     harness.cwd.writeFile('src/tracked.ts', 'export const fixed = Number.isNaN(1);\n');
     response.issues = [];
     expect((await invoke('stop', { stop_hook_active: true })).stdout).toBe('');
     expect(baseline()).toBeUndefined();
   }, 30000);
+  it('preserves Stop output when baseline cleanup fails', async () => {
+    await invoke('start');
+    withDb((db) =>
+      db.run(
+        `CREATE TRIGGER fail_turn_baseline_cleanup BEFORE DELETE ON vortex_turn_baselines
+        BEGIN SELECT RAISE(ABORT, 'cleanup failed'); END`,
+      ),
+    );
+
+    const result = await invoke('stop');
+
+    expect(JSON.parse(result.stdout).systemMessage).toContain(
+      'the change set has no analyzable files',
+    );
+  });
+  it('does not read stdin for non-Claude turn starts', async () => {
+    const result = await harness.runWithStdin('hook agent-turn-start --agent codex', '{');
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
+  });
   it.skipIf(process.platform === 'win32')(
     'analyzes a single Bash edit-and-commit call (requires POSIX Bash)',
     async () => {
