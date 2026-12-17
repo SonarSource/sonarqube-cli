@@ -19,6 +19,7 @@
  */
 
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolvePiConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 import { printAgentNonInteractiveAlternativeHint } from '@/core/ui/components/agent-prompt-hint.ts';
 
 import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
@@ -39,6 +40,7 @@ export async function integratePi(
 
   await finalizeAgentInstall<IntegrateAgentOptions>({
     integrationId: PI_INTEGRATION_ID,
+    attrs: { piConfigDir: resolvePiConfigDir() },
     options,
     auth,
     ctx,

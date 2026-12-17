@@ -162,7 +162,9 @@ interface AuthenticatedChecks {
 type CliUpdateInfo = UpdateCheckResult;
 
 function abbreviatePath(p: string): string {
-  return p.replace(homedir(), '~');
+  const home = homedir();
+  if (p === home) return '~';
+  return p.startsWith(home + '/') || p.startsWith(home + '\\') ? '~' + p.slice(home.length) : p;
 }
 
 function getBinaryDisplayName(binaryId: string): string {

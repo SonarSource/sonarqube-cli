@@ -19,21 +19,26 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { resolveClaudeConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 const LEGACY_SKILL_MARKER = '<!-- sonar:architecture-skill -->';
-const LEGACY_SKILL_DIRS = ['.claude', '.agents'];
 
 export async function warnLegacyArchitectureSkills(
   console: Console,
   roots: string[],
 ): Promise<void> {
   const paths = [...new Set(roots)].flatMap((root) =>
-    LEGACY_SKILL_DIRS.map((dir) => join(root, dir, 'skills', 'sonar-architecture', 'SKILL.md')),
+    [
+      join(root, '.claude'),
+      ...(root === homedir() ? [resolveClaudeConfigDir(root)] : []),
+      join(root, '.agents'),
+    ].map((dir) => join(dir, 'skills', 'sonar-architecture', 'SKILL.md')),
   );
-  await Promise.all(paths.map((path) => warnIfLegacySkill(console, path)));
+  await Promise.all([...new Set(paths)].map((path) => warnIfLegacySkill(console, path)));
 }
 
 async function warnIfLegacySkill(console: Console, path: string): Promise<void> {

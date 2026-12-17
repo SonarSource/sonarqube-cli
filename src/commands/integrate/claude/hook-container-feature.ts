@@ -45,6 +45,7 @@ export interface PostToolUseDispatchConfig<TOptions = Record<string, unknown>> {
   scriptDisplayName: string;
   scriptContent: WholeFileContent;
   settingsPath: (context: IntegrationContext) => string;
+  resolveContext?: (context: IntegrationContext) => IntegrationContext;
   subfeatures: ClaudeHookSubfeature<TOptions>[];
 }
 
@@ -73,7 +74,11 @@ export function createPostToolUseDispatchResources<TOptions = Record<string, unk
     id: `${config.id}-script`,
     displayName: config.scriptDisplayName,
     targetPath: (context) =>
-      resolveAgentHookScriptPath(context, config.configDir, config.scriptPath),
+      resolveAgentHookScriptPath(
+        config.resolveContext?.(context) ?? context,
+        config.configDir,
+        config.scriptPath,
+      ),
     content: config.scriptContent,
     executable: true,
   });
@@ -90,7 +95,7 @@ export function createPostToolUseDispatchResources<TOptions = Record<string, unk
       }
       return upsertAgentHooks(document, [
         createAgentHookEntry(
-          context,
+          config.resolveContext?.(context) ?? context,
           config.configDir,
           'PostToolUse',
           matcher,

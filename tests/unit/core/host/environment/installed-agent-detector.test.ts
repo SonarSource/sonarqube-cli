@@ -47,6 +47,19 @@ function hermeticEnv(): NodeJS.ProcessEnv {
 }
 
 describe('detectInstalledAgents', () => {
+  it('detects relocated Claude and Pi without checking their default directories', () => {
+    const env = {
+      CLAUDE_CONFIG_DIR: join(home, 'custom claude'),
+      PI_CODING_AGENT_DIR: join(home, 'custom pi'),
+    };
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(home, '.pi', 'agent'), { recursive: true });
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.CLAUDE_CONFIG_DIR);
+    mkdirSync(env.PI_CODING_AGENT_DIR);
+    expect(detectInstalledAgents(home, env)).toEqual(['claude', 'pi']);
+  });
+
   it('detects nothing in an empty home directory', () => {
     expect(detectInstalledAgents(home, hermeticEnv())).toEqual([]);
   });

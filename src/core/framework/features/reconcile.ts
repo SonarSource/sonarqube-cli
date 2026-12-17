@@ -29,7 +29,7 @@ import type {
 } from '@/core/state/state.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-import { findInstalledIntegration } from './installation-recorder.ts';
+import { findInstalledIntegration, recordedFeatureResources } from './installation-recorder.ts';
 import { integrationInstaller } from './installer.ts';
 import type { IntegrationRegistry } from './registry.ts';
 import type {
@@ -185,6 +185,9 @@ function migrateReplacedFeatures(
         false,
       );
       if (application) {
+        application.recordedResources = predecessors.flatMap((predecessor) =>
+          recordedFeatureResources(predecessor),
+        );
         applications.push(application);
       }
     }

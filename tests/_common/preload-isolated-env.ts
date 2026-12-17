@@ -20,10 +20,17 @@
 
 /** Bun test preload: opt out of telemetry/Sentry in the test runner unless overridden. */
 
+import { AGENT_CONFIG_ENV_VARS } from '@/core/host/environment/agent-config-dir.ts';
+
 import { ISOLATED_CLI_SPAWN_ENV } from './isolated-cli-env.js';
 
 for (const [key, value] of Object.entries(ISOLATED_CLI_SPAWN_ENV)) {
   if (process.env[key] === undefined) {
     process.env[key] = value;
   }
+}
+
+// Agent integration tests must not use the developer's configuration directories.
+for (const key of AGENT_CONFIG_ENV_VARS) {
+  delete process.env[key];
 }

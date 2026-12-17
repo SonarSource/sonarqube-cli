@@ -19,6 +19,7 @@
  */
 
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, Mock, spyOn } from 'bun:test';
 
@@ -186,6 +187,8 @@ describe('integrateCommand', () => {
         scope: 'global',
         targetRoot: homedir(),
         attrs: {
+          claudeConfigDir: join(homedir(), '.claude'),
+          claudeMcpFile: join(homedir(), '.claude.json'),
           orgKey: 'cloud-org',
           scaEnabled: true,
           serverUrl: 'https://sonarcloud.io',
@@ -280,6 +283,8 @@ describe('integrateCommand', () => {
     // The connection attrs are recorded only when Vortex is installed: its
     // context augmentation subfeature reads them back at runtime.
     const attrs = {
+      claudeConfigDir: join(homedir(), '.claude'),
+      claudeMcpFile: join(homedir(), '.claude.json'),
       ...(vortexDisposition.action === 'install'
         ? { orgKey: auth.orgKey ?? null, scaEnabled: false, serverUrl: auth.serverUrl }
         : {}),

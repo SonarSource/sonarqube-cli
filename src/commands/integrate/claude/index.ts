@@ -21,6 +21,10 @@
 // Integrate command - setup SonarQube integration for Claude Code
 
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import {
+  resolveClaudeConfigDir,
+  resolveClaudeMcpFile,
+} from '@/core/host/environment/agent-config-dir.ts';
 import { printAgentNonInteractiveAlternativeHint } from '@/core/ui/components/agent-prompt-hint.ts';
 
 import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
@@ -44,6 +48,7 @@ export async function integrateClaude(
 
   await finalizeAgentInstall<ClaudeIntegrationOptions>({
     integrationId: CLAUDE_INTEGRATION_ID,
+    attrs: { claudeConfigDir: resolveClaudeConfigDir(), claudeMcpFile: resolveClaudeMcpFile() },
     options,
     auth,
     ctx,

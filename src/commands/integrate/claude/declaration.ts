@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { CONTEXT_AUGMENTATION_TOOL_MATCHER } from '@/commands/hook/context-augmentation-hook-subscriber.ts';
 import type {
@@ -31,8 +31,17 @@ import type {
   SubfeatureDeclaration,
 } from '@/core/framework/features';
 import { jsonPatch, wholeFile } from '@/core/framework/features';
+import type { RemovableResource, ResourceIdentity } from '@/core/framework/resources';
+import {
+  resolveClaudeConfigDir,
+  resolveClaudeMcpFile,
+} from '@/core/host/environment/agent-config-dir.ts';
 import type { IntegrationStateAttribute } from '@/core/state/state.ts';
 
+import {
+  reRootGlobalHookContext,
+  resolveRecordedConfigPath,
+} from '../_common/agent-config-path.ts';
 import { isCagHookOrgAllowed } from '../_common/context-augmentation.ts';
 import { contextAugmentationBinaryDependency } from '../_common/context-augmentation-dependency.ts';
 import { createAgentPluginFeature } from '../_common/features/agent-plugin-feature.ts';
@@ -42,7 +51,10 @@ import {
   SESSION_START_SCRIPT_REL,
   VORTEX_HOOK_MARKER,
 } from '../_common/features/context-augmentation-feature.ts';
-import { createMcpServerFeature } from '../_common/features/mcp-server-feature.ts';
+import {
+  createMcpServerFeature,
+  MCP_CONFIG_RESOURCE_ID,
+} from '../_common/features/mcp-server-feature.ts';
 import { createSecretsDetectionFeature } from '../_common/features/secrets-detection-feature.ts';
 import { createSonarSecretsHooksResources } from '../_common/features/sonar-secrets-hooks-feature.ts';
 import {
@@ -68,6 +80,28 @@ import type { ClaudeHookSubfeature } from './hook-container-feature.ts';
 import { createPostToolUseDispatchResources } from './hook-container-feature.ts';
 
 const CLAUDE_CONFIG_DIR = '.claude';
+
+export function claudeConfigDir(context: IntegrationContext): string {
+  if (context.scope !== 'global') return join(context.targetRoot, '.claude');
+  return resolveRecordedConfigPath(
+    context,
+    'claudeConfigDir',
+    (resources) => {
+      const direct = resources.find(
+        (resource) =>
+          resource.path &&
+          (basename(resource.path) === SETTINGS_FILE || basename(resource.path) === CLAUDE_MD_FILE),
+      )?.path;
+      return direct ? dirname(direct) : undefined;
+    },
+    resolveClaudeConfigDir,
+  );
+}
+
+export function claudeHookContext(context: IntegrationContext): IntegrationContext {
+  return reRootGlobalHookContext(context, claudeConfigDir);
+}
+
 const SETTINGS_FILE = 'settings.json';
 const CLAUDE_MD_FILE = 'CLAUDE.md';
 const PRETOOL_SCRIPT_REL = 'sonar-secrets/build-scripts/pretool-secrets';
@@ -102,6 +136,7 @@ const claudePostToolUseDispatchResources = createPostToolUseDispatchResources({
   id: SQAA_HOOK_FEATURE_ID,
   displayName: 'Vortex analysis hook',
   configDir: CLAUDE_CONFIG_DIR,
+  resolveContext: claudeHookContext,
   marker: 'sonar-sqaa',
   scriptPath: 'sonar-sqaa/build-scripts/posttool-sqaa',
   scriptDisplayName: 'Claude PostToolUse hook script',
@@ -124,12 +159,17 @@ const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
       createCompletionAnalysisHookSubfeature<ClaudeIntegrationOptions>({
         agent: 'claude',
         configDir: CLAUDE_CONFIG_DIR,
+        resolveContext: claudeHookContext,
         settingsPath: resolveClaudeSettingsPath,
       }),
       createContextAugmentationSubfeature<ClaudeIntegrationOptions>({
         agent: 'claude',
         scriptPath: (context) =>
-          resolveAgentHookScriptPath(context, CLAUDE_CONFIG_DIR, SESSION_START_SCRIPT_REL),
+          resolveAgentHookScriptPath(
+            claudeHookContext(context),
+            CLAUDE_CONFIG_DIR,
+            SESSION_START_SCRIPT_REL,
+          ),
         hookConfigResource: createCagHookConfigResource(),
       }),
       createContextAugmentationFailureHookSubfeature(),
@@ -152,7 +192,7 @@ const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
     legacyCleanups: [
       ...(defaultVortex.legacyCleanups ?? []),
       createSqaaInstructionsRemover(resolveClaudeMdPath),
-    ],
+    ].map(includeDefaultClaudeCleanup),
   };
 })();
 
@@ -205,7 +245,7 @@ function createSessionStartHookEntry(
   matcher: string | undefined,
 ) {
   return createAgentHookEntry(
-    context,
+    claudeHookContext(context),
     CLAUDE_CONFIG_DIR,
     eventType,
     matcher,
@@ -227,7 +267,11 @@ function createContextAugmentationFailureHookSubfeature(): SubfeatureDeclaration
         id: 'posttoolusefailure-script',
         displayName: 'Claude PostToolUseFailure hook script',
         targetPath: (context) =>
-          resolveAgentHookScriptPath(context, CLAUDE_CONFIG_DIR, POSTTOOLUSEFAILURE_SCRIPT_REL),
+          resolveAgentHookScriptPath(
+            claudeHookContext(context),
+            CLAUDE_CONFIG_DIR,
+            POSTTOOLUSEFAILURE_SCRIPT_REL,
+          ),
         content: {
           unix: buildUnixHookScript('claude-post-tool-use-failure'),
           windows: buildWindowsHookScript('claude-post-tool-use-failure'),
@@ -242,7 +286,7 @@ function createContextAugmentationFailureHookSubfeature(): SubfeatureDeclaration
         patch: (document, context) =>
           upsertAgentHooks(document, [
             createAgentHookEntry(
-              context,
+              claudeHookContext(context),
               CLAUDE_CONFIG_DIR,
               'PostToolUseFailure',
               CONTEXT_AUGMENTATION_TOOL_MATCHER,
@@ -257,32 +301,35 @@ function createContextAugmentationFailureHookSubfeature(): SubfeatureDeclaration
 }
 
 function resolveClaudeSettingsPath(context: IntegrationContext): string {
-  return join(context.targetRoot, CLAUDE_CONFIG_DIR, SETTINGS_FILE);
+  return join(claudeConfigDir(context), SETTINGS_FILE);
 }
 
 function resolveClaudeMdPath(context: IntegrationContext): string {
   return context.scope === 'global'
-    ? join(context.targetRoot, CLAUDE_CONFIG_DIR, CLAUDE_MD_FILE)
+    ? join(claudeConfigDir(context), CLAUDE_MD_FILE)
     : join(context.targetRoot, CLAUDE_MD_FILE);
 }
 
 function resolveClaudeMcpConfigPath(context: IntegrationContext): string {
-  return join(context.targetRoot, context.scope === 'global' ? '.claude.json' : '.mcp.json');
+  if (context.scope !== 'global') return join(context.targetRoot, '.mcp.json');
+  return resolveRecordedConfigPath(
+    context,
+    'claudeMcpFile',
+    (resources) =>
+      resources.find((resource) => resource.path && resource.id.endsWith(MCP_CONFIG_RESOURCE_ID))
+        ?.path,
+    resolveClaudeMcpFile,
+  );
 }
 
 function resolveClaudeSkillPath(context: IntegrationContext): string {
-  return join(
-    context.targetRoot,
-    CLAUDE_CONFIG_DIR,
-    'skills',
-    'sonar-context-augmentation',
-    'SKILL.md',
-  );
+  return join(claudeConfigDir(context), 'skills', 'sonar-context-augmentation', 'SKILL.md');
 }
 
 function createClaudeSecretsDetectionResources(): ResourceDeclaration[] {
   return createSonarSecretsHooksResources({
     configDir: CLAUDE_CONFIG_DIR,
+    resolveContext: claudeHookContext,
     hooksConfigFileName: SETTINGS_FILE,
     scripts: [
       {
@@ -319,4 +366,25 @@ function createClaudeSecretsDetectionResources(): ResourceDeclaration[] {
       },
     ],
   });
+}
+
+function includeDefaultClaudeCleanup(
+  cleanup: ResourceIdentity & RemovableResource,
+): ResourceIdentity & RemovableResource {
+  return {
+    id: cleanup.id,
+    resourceType: cleanup.resourceType,
+    version: cleanup.version,
+    async remove(context) {
+      await cleanup.remove(context);
+      if (context.scope !== 'global') return;
+      const defaultDir = join(context.targetRoot, '.claude');
+      if (claudeConfigDir(context) === defaultDir) return;
+      await cleanup.remove({
+        ...context,
+        executionMode: 'update',
+        attrs: { ...context.attrs, claudeConfigDir: defaultDir },
+      });
+    },
+  };
 }
