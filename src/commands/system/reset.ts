@@ -31,7 +31,7 @@ import { purgeAuth } from './reset-auth.ts';
 import { removeBinaries } from './reset-binaries.ts';
 import { clearConfig } from './reset-config.ts';
 import { clearFilesystem } from './reset-filesystem.ts';
-import { removeAllIntegrations } from './reset-integrations.ts';
+import { removeAllIntegrations, type RemovedIntegrationFeature } from './reset-integrations.ts';
 import { clearStats } from './reset-stats.ts';
 
 export interface SystemResetOptions {
@@ -42,7 +42,7 @@ export interface SystemResetOptions {
 interface CleanedFields {
   authConnectionIds: string[];
   dependencyIds: string[];
-  integrationFeatures: Array<{ integrationStateId: string; featureId: string }>;
+  integrationFeatures: RemovedIntegrationFeature[];
 }
 
 interface StepResult {
@@ -181,31 +181,22 @@ async function confirmDestructiveAction(console: Console, all: boolean): Promise
   return true;
 }
 
-function indexCleanedFeatures(
-  features: Array<{ integrationStateId: string; featureId: string }>,
-): Map<string, Set<string>> {
-  const index = new Map<string, Set<string>>();
-  for (const { integrationStateId, featureId } of features) {
-    let ids = index.get(integrationStateId);
-    if (!ids) {
-      ids = new Set();
-      index.set(integrationStateId, ids);
-    }
-    ids.add(featureId);
-  }
-  return index;
-}
-
 function removeCleanedFeatures(
   integration: InstalledIntegration,
-  cleanedFeatures: Map<string, Set<string>>,
+  removedFeatures: RemovedIntegrationFeature[],
 ): InstalledIntegration {
-  const cleanedIds = cleanedFeatures.get(integration.id);
   return {
     ...integration,
-    features: cleanedIds
-      ? integration.features.filter((f) => !cleanedIds.has(f.featureId))
-      : integration.features,
+    features: integration.features.filter(
+      (feature) =>
+        !removedFeatures.some(
+          (removed) =>
+            removed.integrationStateId === integration.id &&
+            removed.featureId === feature.featureId &&
+            removed.scope === feature.scope &&
+            removed.targetRoot === feature.targetRoot,
+        ),
+    ),
   };
 }
 
@@ -230,9 +221,8 @@ function applyCleanedState(state: CliState, cleaned: CleanedFields): void {
   }
 
   if (cleaned.integrationFeatures.length > 0) {
-    const cleanedFeatures = indexCleanedFeatures(cleaned.integrationFeatures);
     state.integrations.installed = state.integrations.installed
-      .map((i) => removeCleanedFeatures(i, cleanedFeatures))
+      .map((i) => removeCleanedFeatures(i, cleaned.integrationFeatures))
       .filter((i) => i.features.length > 0);
   }
 }

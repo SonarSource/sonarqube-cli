@@ -24,6 +24,7 @@ import {
   type IntegrationRegistry,
   makeContext,
 } from '@/core/framework/features';
+import { removeInstalledFeature } from '@/core/framework/features/installation-recorder.ts';
 import type {
   CliState,
   InstalledIntegration,
@@ -31,17 +32,21 @@ import type {
 } from '@/core/state/state.ts';
 import { type Console, type PhaseItem, phaseItem } from '@/core/ui/console.ts';
 
+export type RemovedIntegrationFeature = Pick<
+  InstalledIntegrationFeature,
+  'featureId' | 'scope' | 'targetRoot'
+> & { integrationStateId: string };
+
 export interface IntegrationResetResult {
   item: PhaseItem;
-  integrationFeatures: Array<{ integrationStateId: string; featureId: string }>;
+  integrationFeatures: RemovedIntegrationFeature[];
 }
 
 type FeatureRemoveOutcome =
-  | { status: 'removed'; integrationStateId: string; featureId: string }
-  | { status: 'failed'; message: string };
+  { status: 'removed'; feature: RemovedIntegrationFeature } | { status: 'failed'; message: string };
 
 interface DeclarativeIntegrationReset {
-  integrationFeatures: Array<{ integrationStateId: string; featureId: string }>;
+  integrationFeatures: RemovedIntegrationFeature[];
   failed: string[];
   removedFeatures: number;
 }
@@ -64,38 +69,40 @@ async function removeDeclarativeIntegrations(
   supportedIntegrations: IntegrationRegistry,
   console: Console,
 ): Promise<DeclarativeIntegrationReset> {
-  const integrationFeatures: Array<{ integrationStateId: string; featureId: string }> = [];
+  const integrationFeatures: RemovedIntegrationFeature[] = [];
   const failed: string[] = [];
   let removedFeatures = 0;
 
-  for (const installed of state.integrations.installed) {
-    const declaration = supportedIntegrations.get(installed.integrationId);
-    if (!declaration) {
-      failed.push(`${installed.integrationId}: unknown integration`);
-      continue;
-    }
-
-    for (const installedFeature of installed.features) {
-      const outcome = await tryRemoveInstalledFeature(
-        state,
-        installed,
-        installedFeature,
-        declaration,
-        console,
-      );
-      if (outcome.status === 'removed') {
-        integrationFeatures.push({
-          integrationStateId: outcome.integrationStateId,
-          featureId: outcome.featureId,
-        });
-        removedFeatures += 1;
-      } else {
-        failed.push(outcome.message);
-      }
+  const removals = removeFeaturesSequentially(state, supportedIntegrations, console);
+  for await (const outcome of removals) {
+    if (outcome.status === 'removed') {
+      integrationFeatures.push(outcome.feature);
+      removedFeatures += 1;
+    } else {
+      failed.push(outcome.message);
     }
   }
 
   return { integrationFeatures, failed, removedFeatures };
+}
+
+async function* removeFeaturesSequentially(
+  state: CliState,
+  supportedIntegrations: IntegrationRegistry,
+  console: Console,
+): AsyncGenerator<FeatureRemoveOutcome> {
+  const remaining = structuredClone(state);
+  for (const installed of state.integrations.installed) {
+    const declaration = supportedIntegrations.get(installed.integrationId);
+    if (!declaration) {
+      yield { status: 'failed', message: installed.integrationId + ': unknown integration' };
+      continue;
+    }
+
+    for (const installedFeature of installed.features) {
+      yield tryRemoveInstalledFeature(remaining, installed, installedFeature, declaration, console);
+    }
+  }
 }
 
 async function tryRemoveInstalledFeature(
@@ -132,10 +139,16 @@ async function tryRemoveInstalledFeature(
 
   try {
     await integrationInstaller.removeFeature(context, featureDeclaration);
+    // Later removals only need to preserve the owners still present.
+    removeInstalledFeature(state, context, declaration, featureDeclaration);
     return {
       status: 'removed',
-      integrationStateId: installed.id,
-      featureId: installedFeature.featureId,
+      feature: {
+        integrationStateId: installed.id,
+        featureId: installedFeature.featureId,
+        scope: installedFeature.scope,
+        targetRoot: installedFeature.targetRoot,
+      },
     };
   } catch (err) {
     return {
