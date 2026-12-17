@@ -19,7 +19,7 @@ on:
           - All tasks
           - broken-connection--invalid-token
           - onboard-existing-project--onboard
-          - onboard-monorepo--onboard
+          - onboard-existing-monorepo--onboard
           - onboard-new-project--onboard
           - onboard-new-project--set-up
           - secrets-context--prompt

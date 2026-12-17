@@ -2,7 +2,7 @@ schema_version = "1.4"
 artifacts = []
 
 [task]
-name = "sonar/onboard-monorepo--onboard"
+name = "sonar/onboard-existing-monorepo--onboard"
 version = "1.0.0"
 description = "Onboard a monorepo whose services already have a Sonar project each, and link every service to its own project"
 authors = []
