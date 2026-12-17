@@ -574,6 +574,7 @@ describe('sonar context passthrough', () => {
     expect(result.exitCode).toBe(0);
     const invocation = findInvocation(readInvocations(harness), ['--help']);
     expect(invocation.env.SONAR_CONTEXT_ORGANIZATION).toBeUndefined();
+    expect(invocation.env.SONAR_CONTEXT_URL).toBeUndefined();
     expect(invocation.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
   });
 
