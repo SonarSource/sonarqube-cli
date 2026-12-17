@@ -33,7 +33,6 @@ import {
   renderSummaryBlock,
   SERVER_ANALYSIS,
 } from './single-project-output.ts';
-import { serverBaseUrl } from './steps/mapping.ts';
 
 const NEXT_STEPS = "What's next";
 const MONOREPO_ANALYSIS = 'Monorepo projects are analyzed in CI.';
@@ -160,15 +159,12 @@ export function renderMonorepoClosing(
   }
   const server = auth.connectionType === 'on-premise';
   if (counts.changed > 0) {
-    console.phase('Analysis', [
-      { text: server ? SERVER_ANALYSIS_NOW : MONOREPO_ANALYSIS, status: 'info' },
-    ]);
-    renderSummaryBlock(auth, console, changes, summaryItems(counts));
-  }
-  if (auth.orgKey && !server) {
-    console.print(
-      `Projects: ${serverBaseUrl(auth)}/organizations/${encodeURIComponent(auth.orgKey)}/projects`,
+    console.phase(
+      'Analysis',
+      [{ text: server ? SERVER_ANALYSIS_NOW : MONOREPO_ANALYSIS, status: 'info' }],
+      { compact: true },
     );
+    renderSummaryBlock(auth, console, changes, summaryItems(counts));
   }
   console.note(nextSteps(server, counts.changed, changes), NEXT_STEPS, { wrap: true });
   lastLine(console, counts, changes);
