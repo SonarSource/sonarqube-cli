@@ -19,9 +19,9 @@
  */
 
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { resolveCodexConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 import { ProcessTimedOutError, type SpawnResult } from '@/core/process/process.ts';
 
 import {
@@ -47,7 +47,7 @@ const OFFICIAL_ADD_TIMEOUT_MS = 75_000;
  * takes over a minute, so this cache is the cheap way to tell whether the official copy exists.
  */
 function officialPluginCached(): boolean {
-  const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  const codexHome = resolveCodexConfigDir();
   return existsSync(join(codexHome, 'plugins', 'cache', 'openai-curated-remote', 'sonarqube'));
 }
 

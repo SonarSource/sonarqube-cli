@@ -24,7 +24,11 @@ import { dirname, posix, win32 } from 'node:path';
 
 import type { Console } from '@/core/ui/console.ts';
 
-export const AGENT_CONFIG_ENV_VARS = ['CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR'] as const;
+export const AGENT_CONFIG_ENV_VARS = [
+  'CLAUDE_CONFIG_DIR',
+  'PI_CODING_AGENT_DIR',
+  'CODEX_HOME',
+] as const;
 
 export type AgentConfigEnvVar = (typeof AGENT_CONFIG_ENV_VARS)[number];
 
@@ -36,6 +40,7 @@ export interface AgentConfigEnvSpec {
 const INTEGRATION_CONFIG_ENV_SPECS: Partial<Record<string, readonly AgentConfigEnvSpec[]>> = {
   'claude-code': [{ envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' }],
   pi: [{ envVar: 'PI_CODING_AGENT_DIR', kind: 'directory' }],
+  codex: [{ envVar: 'CODEX_HOME', kind: 'directory' }],
 };
 
 function configOverride(value: string | undefined): string | undefined {
@@ -87,6 +92,23 @@ export function resolvePiConfigDir(
   return resolveEnvPath(override, home, ['.pi', 'agent'], platform);
 }
 
+export function resolveCodexConfigDir(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return resolveEnvPath(env.CODEX_HOME, home, ['.codex'], platform);
+}
+
+const ENV_VAR_RESOLVERS: Record<
+  AgentConfigEnvVar,
+  (home: string | undefined, env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => string
+> = {
+  CLAUDE_CONFIG_DIR: resolveClaudeConfigDir,
+  PI_CODING_AGENT_DIR: resolvePiConfigDir,
+  CODEX_HOME: resolveCodexConfigDir,
+};
+
 /**
  * Normalizes overrides with each agent's path rules so child CLIs spawned in
  * another `cwd` use the same configuration directory.
@@ -100,10 +122,7 @@ export function resolveAgentConfigEnvOverrides(
   for (const key of AGENT_CONFIG_ENV_VARS) {
     const override = configOverride(env[key]);
     if (override) {
-      overrides[key] =
-        key === 'PI_CODING_AGENT_DIR'
-          ? resolvePiConfigDir(home, env, platform)
-          : resolveClaudeConfigDir(home, env, platform);
+      overrides[key] = ENV_VAR_RESOLVERS[key](home, env, platform);
     }
   }
   return overrides;
@@ -129,15 +148,12 @@ export function findInvalidAgentConfigEnvWarning(
   const override = configOverride(env[spec.envVar]);
   if (!override) return undefined;
   if (
-    spec.envVar === 'CLAUDE_CONFIG_DIR' &&
+    spec.envVar !== 'PI_CODING_AGENT_DIR' &&
     (override === '~' || override.startsWith('~/') || override.startsWith('~\\'))
   ) {
     return `${spec.envVar} is set to "${override}" with a literal "~", which is treated as a relative path rather than your home directory. Expand it to an absolute path or unset ${spec.envVar}.`;
   }
-  const resolved =
-    spec.envVar === 'PI_CODING_AGENT_DIR'
-      ? resolvePiConfigDir(undefined, env)
-      : resolveClaudeConfigDir(undefined, env);
+  const resolved = ENV_VAR_RESOLVERS[spec.envVar](undefined, env, process.platform);
   if (existsSync(resolved)) {
     const isDir = statSync(resolved).isDirectory();
     if (spec.kind === 'directory' && !isDir) {

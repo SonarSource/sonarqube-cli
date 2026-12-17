@@ -21,6 +21,7 @@
 // Integrate command — setup SonarQube integration for Codex.
 
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolveCodexConfigDir } from '@/core/host/environment/agent-config-dir.ts';
 import { printAgentNonInteractiveAlternativeHint } from '@/core/ui/components/agent-prompt-hint.ts';
 
 import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
@@ -41,6 +42,7 @@ export async function integrateCodex(
 
   await finalizeAgentInstall<CodexIntegrationOptions>({
     integrationId: CODEX_INTEGRATION_ID,
+    attrs: { codexConfigDir: resolveCodexConfigDir() },
     options,
     auth,
     ctx,

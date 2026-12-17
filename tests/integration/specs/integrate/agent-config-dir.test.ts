@@ -207,6 +207,104 @@ describe('relocated agent configuration', () => {
     { timeout: 30000 },
   );
 
+  it(
+    'relocates Codex hooks, config.toml, AGENTS.md cleanup, status, update, and reset via CODEX_HOME',
+    async () => {
+      const serverUrl = await setupVortexServer(harness);
+      const customDir = join(harness.userHome.path, 'custom codex');
+      harness.withExtraEnv({
+        CODEX_HOME: customDir,
+        SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+        SONARQUBE_CLI_SONARCLOUD_API_URL: serverUrl,
+      });
+      harness.userHome.writeFile(
+        'custom codex/AGENTS.md',
+        'User rules\n<!-- sonar:begin:codex-secrets-on-read -->\nlegacy secrets\n<!-- sonar:end:codex-secrets-on-read -->\n<!-- sonar:begin:sonarqube-agentic-analysis-protocol -->\nlegacy sqaa\n<!-- sonar:end:sonarqube-agentic-analysis-protocol -->\n',
+      );
+      harness.userHome.writeFile(
+        '.codex/AGENTS.md',
+        'Default rules\n<!-- sonar:begin:codex-secrets-on-read -->\nkeep untouched\n<!-- sonar:end:codex-secrets-on-read -->\n',
+      );
+      harness.userHome.writeFile(
+        '.agents/skills/sonar-context-augmentation/SKILL.md',
+        'legacy cross-tool skill',
+      );
+
+      const install = await harness.run('integrate codex --non-interactive');
+      expect(install.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom codex/hooks.json')).toBe(true);
+      expect(harness.userHome.exists('custom codex/config.toml')).toBe(true);
+      expect(harness.userHome.exists('.codex/hooks.json')).toBe(false);
+      expect(harness.userHome.exists('.codex/config.toml')).toBe(false);
+      expect(harness.userHome.file('custom codex', 'AGENTS.md').asText().trim()).toBe('User rules');
+      expect(harness.userHome.file('.codex', 'AGENTS.md').asText()).toContain('keep untouched');
+      expect(harness.userHome.exists('.agents/skills/sonar-context-augmentation/SKILL.md')).toBe(
+        false,
+      );
+
+      const hooksJson = harness.userHome.file('custom codex', 'hooks.json').asText();
+      const quotedPrefix = process.platform === 'win32' ? '"' : "'";
+      expect(normalizePath(hooksJson)).toContain(
+        `${quotedPrefix}${normalizePath(customDir)}/hooks/`,
+      );
+      expect(hooksJson).not.toContain('.codex/hooks');
+      for (const event of ['Stop', 'PostToolUse', 'SessionStart', 'UserPromptSubmit']) {
+        expect(hooksJson).toContain(event);
+      }
+
+      harness.state().withRawState(harness.stateJsonFile.asText());
+      const status = await harness.run('system status --format json');
+      expect(status.exitCode).toBe(0);
+      const statusJson = JSON.parse(status.stdout) as {
+        integrations: Array<{ id: string; path?: string; mcp?: { valid: boolean } }>;
+      };
+      const codexEntry = statusJson.integrations.find((entry) => entry.id === 'codex');
+      expect(codexEntry?.path).toContain('custom codex');
+      expect(codexEntry?.mcp?.valid).toBe(true);
+
+      // Strip codexConfigDir attr so post-update reconcile exercises recordedResources fallback
+      const state = harness.stateJsonFile.asJson() as CliState;
+      state.config.cliVersion = '1.14.0';
+      for (const integration of state.integrations.installed) {
+        for (const feature of integration.features) {
+          delete feature.attrs?.codexConfigDir;
+        }
+      }
+      harness.state().withRawState(JSON.stringify(state));
+      harness.userHome.writeFile('custom codex/hooks.json', '{}');
+      harness.userHome.writeFile('other codex/hooks.json', '{"hooks":{}}');
+      harness.withExtraEnv({
+        CODEX_HOME: join(harness.userHome.path, 'other codex'),
+      });
+      const update = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+      expect(update.exitCode).toBe(0);
+      expect(harness.userHome.file('custom codex', 'hooks.json').asText()).toBe(hooksJson);
+      expect(harness.userHome.file('other codex', 'hooks.json').asText()).toBe('{"hooks":{}}');
+
+      const reset = await harness.run('system reset --force');
+      expect(reset.exitCode).toBe(0);
+      expect(harness.userHome.exists('custom codex/hooks.json')).toBe(false);
+      expect(harness.userHome.exists('custom codex/config.toml')).toBe(false);
+      expect(harness.userHome.file('other codex', 'hooks.json').asText()).toBe('{"hooks":{}}');
+    },
+    { timeout: 60000 },
+  );
+
+  it(
+    'detects codex through its relocated CODEX_HOME directory',
+    async () => {
+      const configPath = join(harness.userHome.path, 'custom codex');
+      mkdirSync(configPath, { recursive: true });
+      harness.withExtraEnv({ CODEX_HOME: configPath });
+      const session = harness.runInteractive('integrate');
+      await session.waitText('Detected agents on your machine: Codex');
+      session.keyCtrlC();
+      const result = await session.waitFinish();
+      expect(result.stdout).toContain('Detected agents on your machine:');
+    },
+    { timeout: 30000 },
+  );
+
   for (const agent of ['claude', 'pi'] as const) {
     const variable = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'PI_CODING_AGENT_DIR';
     const configDir = `custom ${agent}`;
