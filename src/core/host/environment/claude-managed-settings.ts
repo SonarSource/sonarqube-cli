@@ -66,9 +66,7 @@ function settingState(
   return result;
 }
 
-function forceEnabledSonarPlugin(
-  files: Array<{ settings: Record<string, unknown> }>,
-): boolean {
+function forceEnabledSonarPlugin(files: Array<{ settings: Record<string, unknown> }>): boolean {
   let enabled = false;
   for (const { settings } of files) {
     const plugins = settings.enabledPlugins;
