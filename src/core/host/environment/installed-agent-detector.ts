@@ -33,6 +33,7 @@ import {
   resolveClaudeConfigDir,
   resolveClaudeMcpFile,
   resolveCodexConfigDir,
+  resolveCopilotConfigDir,
   resolvePiConfigDir,
 } from './agent-config-dir.ts';
 import type { CallerAgent } from './agent-detector.ts';
@@ -82,7 +83,7 @@ const AGENT_MARKERS: Record<DetectedAgentId, MarkerResolver> = {
     resolveClaudeMcpFile(home, env, platform),
   ],
   codex: ({ home, env, platform }) => [resolveCodexConfigDir(home, env, platform)],
-  copilot: underHome('.copilot'),
+  copilot: ({ home, env, platform }) => [resolveCopilotConfigDir(home, env, platform)],
   antigravity: underHome(join('.gemini', 'config')),
   opencode: underHome(join('.config', 'opencode')),
   devin: ({ home, env, platform }) => [resolveDevinConfigDir(home, env, platform)],

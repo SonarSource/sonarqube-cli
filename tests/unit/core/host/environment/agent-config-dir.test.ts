@@ -30,6 +30,7 @@ import {
   resolveClaudeConfigDir,
   resolveClaudeMcpFile,
   resolveCodexConfigDir,
+  resolveCopilotConfigDir,
   resolvePiConfigDir,
   warnInvalidAgentConfigEnv,
 } from '@/core/host/environment/agent-config-dir.ts';
@@ -69,11 +70,13 @@ describe('agent configuration directories', () => {
           CLAUDE_CONFIG_DIR: value,
           PI_CODING_AGENT_DIR: value,
           CODEX_HOME: value,
+          COPILOT_HOME: value,
         };
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(path.join(home, '.claude'));
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(home, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(path.join(home, '.pi', 'agent'));
         expect(resolveCodexConfigDir(home, env, platform)).toBe(path.join(home, '.codex'));
+        expect(resolveCopilotConfigDir(home, env, platform)).toBe(path.join(home, '.copilot'));
       });
     }
     for (const value of [
@@ -87,19 +90,25 @@ describe('agent configuration directories', () => {
           CLAUDE_CONFIG_DIR: value,
           PI_CODING_AGENT_DIR: value,
           CODEX_HOME: value,
+          COPILOT_HOME: value,
         };
         const expected = path.resolve(value.trim());
         expect(resolveClaudeConfigDir(home, env, platform)).toBe(expected);
         expect(resolveClaudeMcpFile(home, env, platform)).toBe(path.join(expected, '.claude.json'));
         expect(resolvePiConfigDir(home, env, platform)).toBe(expected);
         expect(resolveCodexConfigDir(home, env, platform)).toBe(expected);
+        expect(resolveCopilotConfigDir(home, env, platform)).toBe(expected);
         expect(resolveAgentConfigEnvOverrides(env, platform)).toEqual({
           CLAUDE_CONFIG_DIR: expected,
           PI_CODING_AGENT_DIR: expected,
           CODEX_HOME: expected,
+          COPILOT_HOME: expected,
         });
         expect(resolveAgentConfigEnvOverrides({ CODEX_HOME: value }, platform, home)).toEqual({
           CODEX_HOME: expected,
+        });
+        expect(resolveAgentConfigEnvOverrides({ COPILOT_HOME: value }, platform, home)).toEqual({
+          COPILOT_HOME: expected,
         });
       });
     }

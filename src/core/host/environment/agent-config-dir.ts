@@ -28,6 +28,7 @@ export const AGENT_CONFIG_ENV_VARS = [
   'CLAUDE_CONFIG_DIR',
   'PI_CODING_AGENT_DIR',
   'CODEX_HOME',
+  'COPILOT_HOME',
 ] as const;
 
 export type AgentConfigEnvVar = (typeof AGENT_CONFIG_ENV_VARS)[number];
@@ -41,6 +42,7 @@ const INTEGRATION_CONFIG_ENV_SPECS: Partial<Record<string, readonly AgentConfigE
   'claude-code': [{ envVar: 'CLAUDE_CONFIG_DIR', kind: 'directory' }],
   pi: [{ envVar: 'PI_CODING_AGENT_DIR', kind: 'directory' }],
   codex: [{ envVar: 'CODEX_HOME', kind: 'directory' }],
+  'copilot-cli': [{ envVar: 'COPILOT_HOME', kind: 'directory' }],
 };
 
 function configOverride(value: string | undefined): string | undefined {
@@ -100,6 +102,14 @@ export function resolveCodexConfigDir(
   return resolveEnvPath(env.CODEX_HOME, home, ['.codex'], platform);
 }
 
+export function resolveCopilotConfigDir(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return resolveEnvPath(env.COPILOT_HOME, home, ['.copilot'], platform);
+}
+
 const ENV_VAR_RESOLVERS: Record<
   AgentConfigEnvVar,
   (home: string | undefined, env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => string
@@ -107,6 +117,7 @@ const ENV_VAR_RESOLVERS: Record<
   CLAUDE_CONFIG_DIR: resolveClaudeConfigDir,
   PI_CODING_AGENT_DIR: resolvePiConfigDir,
   CODEX_HOME: resolveCodexConfigDir,
+  COPILOT_HOME: resolveCopilotConfigDir,
 };
 
 /**
