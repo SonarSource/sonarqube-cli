@@ -19,72 +19,42 @@
  */
 
 import {
-  type ClaudeManagedHooksStatus,
-  detectClaudeManagedHooks,
-} from '@/core/host/environment/claude-managed-settings.ts';
-import type { CliState } from '@/core/state/state.ts';
+  type ManagedHooksMetadata,
+  type ManagedHooksPolicy,
+  managedHooksRemediation,
+} from '@/core/host/environment/managed-hooks.ts';
 import type { Console } from '@/core/ui/console.ts';
-
-import {
-  LEGACY_SONAR_SECRETS_HOOKS_FEATURE_ID,
-  SECRETS_DETECTION_FEATURE_ID,
-} from '../integrate/_common/features/secrets-detection-feature.ts';
-import { isVortexFeature } from '../integrate/_common/vortex.ts';
-import { checkAntigravitySecretsHookFile } from '../integrate/antigravity/health.ts';
-import { resolveAntigravityHooksJsonPathForScope } from '../integrate/antigravity/hooks.ts';
 
 export interface HooksStatus {
   config: 'configured' | 'invalid' | 'not_configured' | 'blocked';
-  managedHooks?: ClaudeManagedHooksStatus;
+  managedHooks?: { policy: ManagedHooksPolicy; metadata: ManagedHooksMetadata };
+}
+
+export function managedHooksStatus(
+  installed: boolean,
+  policy: ManagedHooksPolicy,
+  metadata: ManagedHooksMetadata,
+): HooksStatus {
+  const config = policy.blocked ? 'blocked' : 'configured';
+  return { config: installed ? config : 'not_configured', managedHooks: { policy, metadata } };
 }
 
 export function renderManagedHooks(
-  status: ClaudeManagedHooksStatus,
+  { policy, metadata }: NonNullable<HooksStatus['managedHooks']>,
   console: Console,
-  installed = true,
 ): void {
-  console.text(`    • Managed hooks only: ${status.managedHooksOnly.state.replace('-', ' ')}`);
-  if (status.disableAllHooks.state !== 'not-found') {
-    console.text(`    • All hooks disabled: ${status.disableAllHooks.state}`);
-  }
-  if (installed && status.blocked) console.text(`    • Hooks: BLOCKED (${status.blockingSetting})`);
-}
-
-export function addClaudeManagedHooksStatus(
-  state: CliState,
-  statuses: Map<string, HooksStatus>,
-): void {
-  const integration = state.integrations.installed.find((i) => i.integrationId === 'claude-code');
-  if (!integration) return;
-  const managedHooks = detectClaudeManagedHooks();
-  const roots = new Set<string>(integration.features.map((feature) => feature.targetRoot));
-  for (const root of roots) {
-    const installed = integration.features.some(
-      (feature) =>
-        feature.targetRoot === root &&
-        (feature.featureId === SECRETS_DETECTION_FEATURE_ID ||
-          feature.featureId === LEGACY_SONAR_SECRETS_HOOKS_FEATURE_ID ||
-          isVortexFeature(feature)),
-    );
-    const config = managedHooks.blocked ? 'blocked' : 'configured';
-    statuses.set(`claude-code:${root}`, {
-      config: installed ? config : 'not_configured',
-      managedHooks,
-    });
+  for (const { key, label, showWhenNotFound } of metadata.settings) {
+    const setting = policy.settings[key];
+    if (setting && (setting.state !== 'not-found' || showWhenNotFound)) {
+      console.text(`    • ${label}: ${setting.state.replace('-', ' ')}`);
+    }
   }
 }
 
-export function getIntegrationHooksStatusMap(
-  state: CliState,
-  antigravityFeatures: Array<{ scope: 'project' | 'global'; targetRoot: string }>,
-): Map<string, HooksStatus> {
-  const statuses = new Map<string, HooksStatus>();
-  for (const feature of antigravityFeatures) {
-    const path = resolveAntigravityHooksJsonPathForScope(feature.scope, feature.targetRoot);
-    statuses.set(`antigravity:${feature.targetRoot}`, {
-      config: checkAntigravitySecretsHookFile(path),
-    });
-  }
-  addClaudeManagedHooksStatus(state, statuses);
-  return statuses;
+export function managedHooksRecommendations(statuses: Array<HooksStatus | undefined>): string[] {
+  const recommendations = statuses.map((status) => {
+    if (status?.config !== 'blocked' || !status.managedHooks) return undefined;
+    return managedHooksRemediation(status.managedHooks.policy, status.managedHooks.metadata);
+  });
+  return [...new Set(recommendations.filter((recommendation) => recommendation !== undefined))];
 }

@@ -48,6 +48,12 @@ describe('Claude managed hook policy', () => {
       blocked: true,
       key: 'disableAllHooks',
     },
+    {
+      settings: { allowManagedHooksOnly: 'true' },
+      state: 'on',
+      blocked: true,
+      key: 'allowManagedHooksOnly',
+    },
     { settings: { allowManagedHooksOnly: false }, state: 'off', blocked: false, key: '' },
     { settings: {}, state: 'not-found', blocked: false, key: '' },
   ])(
@@ -70,17 +76,112 @@ describe('Claude managed hook policy', () => {
       expect(text.exitCode).toBe(0);
       expect(text.stdout).toContain(`Managed hooks only: ${state.replace('-', ' ')}`);
       expect(text.stdout).toContain(`Secrets Hook: ${blocked ? 'BLOCKED' : 'CONFIGURED'}`);
-      expect(text.stdout.includes('Hooks: BLOCKED')).toBe(blocked);
+      expect(text.stdout.match(/BLOCKED/g) ?? []).toHaveLength(blocked ? 1 : 0);
+      if (blocked) expect(text.stdout).toContain(`Ask your admin to set ${key} to false`);
       const json = await harness.run('system status --format json');
       expect(json.exitCode).toBe(0);
       const integration = JSON.parse(json.stdout).integrations.find(
         (i: { id: string }) => i.id === 'claude-code',
       );
       expect(integration.hooks.managedHooks).toMatchObject({
-        managedHooksOnly: { state },
+        settings: {
+          allowManagedHooksOnly: {
+            state,
+            ...(state !== 'not-found'
+              ? { source: harness.userHome.file('managed-settings.json').path }
+              : {}),
+          },
+        },
         blocked,
       });
       expect(integration.hooks.valid).toBe(!blocked);
+      if (blocked) {
+        expect(JSON.parse(json.stdout).healthy).toBe(false);
+        expect(
+          JSON.parse(json.stdout).recommendations.some((r: string) =>
+            r.includes(`Ask your admin to set ${key} to false`),
+          ),
+        ).toBe(true);
+      }
+    },
+    { timeout: 30000 },
+  );
+  it(
+    'keeps the not-configured line when policy details are present',
+    async () => {
+      harness.userHome.writeFile(
+        'managed-settings.json',
+        JSON.stringify({ allowManagedHooksOnly: true }),
+      );
+      const install = await harness.run('integrate claude --non-interactive');
+      expect(install.exitCode).toBe(0);
+      const state = harness.stateJsonFile.asJson();
+      const integration = state.integrations.installed.find(
+        (i: { integrationId: string }) => i.integrationId === 'claude-code',
+      );
+      integration.features = integration.features.filter(
+        (f: { featureId: string }) => f.featureId === 'mcp-server',
+      );
+      harness.state().withRawState(JSON.stringify(state));
+      const text = await harness.run('system status');
+      expect(text.exitCode).toBe(0);
+      expect(text.stdout).toContain('Secrets Hook: NOT CONFIGURED');
+      expect(text.stdout).toContain('Managed hooks only: on');
+      expect(text.stdout).not.toContain('BLOCKED');
+      expect(text.stdout).not.toContain('Ask your admin to set allowManagedHooksOnly');
+      const json = await harness.run('system status --format json');
+      expect(json.exitCode).toBe(0);
+      const hooks = JSON.parse(json.stdout).integrations.find(
+        (i: { id: string }) => i.id === 'claude-code',
+      ).hooks;
+      expect(hooks.configured).toBe(false);
+      expect(hooks.managedHooks.settings.allowManagedHooksOnly.state).toBe('on');
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'uses the last visible drop-in and preserves its source in status',
+    async () => {
+      harness.userHome.writeFile(
+        'managed-settings.json',
+        JSON.stringify({ allowManagedHooksOnly: true }),
+      );
+      harness.userHome.writeFile(
+        'managed-settings.d/z.json',
+        JSON.stringify({ allowManagedHooksOnly: 'false' }),
+      );
+      harness.userHome.writeFile(
+        'managed-settings.d/a.json',
+        JSON.stringify({ allowManagedHooksOnly: true }),
+      );
+      harness.userHome.writeFile(
+        'managed-settings.d/.hidden.json',
+        JSON.stringify({ disableAllHooks: true }),
+      );
+      harness.userHome.writeFile(
+        'managed-settings.d/ignored.txt',
+        JSON.stringify({ disableAllHooks: true }),
+      );
+      const install = await harness.run('integrate claude --non-interactive');
+      expect(install.exitCode).toBe(0);
+      expect(install.stdout + install.stderr).not.toContain('hooks are installed but will not run');
+      harness.state().withRawState(harness.stateJsonFile.asText());
+      const json = await harness.run('system status --format json');
+      expect(json.exitCode).toBe(0);
+      const policy = JSON.parse(json.stdout).integrations.find(
+        (i: { id: string }) => i.id === 'claude-code',
+      ).hooks.managedHooks;
+      expect(policy).toMatchObject({
+        blocked: false,
+        settings: {
+          allowManagedHooksOnly: {
+            state: 'off',
+            source: harness.userHome.file('managed-settings.d/z.json').path,
+          },
+          disableAllHooks: { state: 'not-found' },
+        },
+      });
     },
     { timeout: 30000 },
   );

@@ -19,21 +19,17 @@
  */
 
 import {
-  type ClaudeManagedHooksStatus,
-  detectClaudeManagedHooks,
-} from '@/core/host/environment/claude-managed-settings.ts';
+  type ManagedHooksCheck,
+  managedHooksRemediation,
+} from '@/core/host/environment/managed-hooks.ts';
 import type { Console } from '@/core/ui/console.ts';
 
-export function warnIfManagedHooksBlocked(
-  console: Console,
-  integrationId: string,
-  detect = detectClaudeManagedHooks,
-): void {
-  if (integrationId !== 'claude-code') return;
-  const status: ClaudeManagedHooksStatus = detect();
-  if (!status.blocked) return;
-  const key = status.blockingSetting;
+export function warnIfManagedHooksBlocked(console: Console, check?: ManagedHooksCheck): void {
+  if (!check) return;
+  const policy = check.detect();
+  const remediation = managedHooksRemediation(policy, check.metadata);
+  if (!remediation) return;
   console.warn(
-    `Your organization's Claude Code settings block the SonarQube hooks (${key}). The hooks are installed but will not run. Ask your admin to set ${key} to false. See https://docs.sonarsource.com/sonarqube-cli/integrations/claude-code`,
+    `Your organization's ${check.metadata.agentName} settings block the SonarQube hooks (${policy.blockingSetting}). The hooks are installed but will not run. ${remediation}`,
   );
 }

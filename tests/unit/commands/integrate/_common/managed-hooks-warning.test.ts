@@ -21,49 +21,84 @@
 import { expect, it } from 'bun:test';
 
 import { warnIfManagedHooksBlocked } from '@/commands/integrate/_common/managed-hooks-warning.ts';
-import { renderManagedHooks } from '@/commands/system/status-managed-hooks.ts';
-import type { ClaudeManagedHooksStatus } from '@/core/host/environment/claude-managed-settings.ts';
+import {
+  managedHooksRecommendations,
+  managedHooksStatus,
+  renderManagedHooks,
+} from '@/commands/system/status-managed-hooks.ts';
+import type {
+  ManagedHooksMetadata,
+  ManagedHooksPolicy,
+} from '@/core/host/environment/managed-hooks.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
 
-it.each(['allowManagedHooksOnly', 'disableAllHooks'] as const)(
-  'warns once for %s and renders blocked hooks',
-  (key) => {
-    const status: ClaudeManagedHooksStatus = {
-      managedHooksOnly: { state: key === 'allowManagedHooksOnly' ? 'on' : 'not-found' },
-      disableAllHooks: { state: key === 'disableAllHooks' ? 'on' : 'not-found' },
-      blocked: true,
-      blockingSetting: key,
+const metadata: ManagedHooksMetadata = {
+  agentName: 'Example Agent',
+  documentationUrl: 'https://example.com/managed-hooks',
+  settings: [
+    { key: 'managedOnly', label: 'Managed hooks only', showWhenNotFound: true },
+    { key: 'disableHooks', label: 'All hooks disabled' },
+  ],
+};
+
+it.each(['managedOnly', 'disableHooks'])('uses supplied metadata to warn once for %s', (key) => {
+  const policy: ManagedHooksPolicy = {
+    settings: { [key]: { state: 'on', source: '/policy/settings' } },
+    blocked: true,
+    blockingSetting: key,
+  };
+  const console = new FakeConsole();
+  warnIfManagedHooksBlocked(console, { metadata, detect: () => policy });
+  const warnings = console.calls.filter((c) => c.method === 'warn');
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]?.args[0]).toContain('Example Agent');
+  expect(warnings[0]?.args[0]).toContain(`${key} to false`);
+  expect(warnings[0]?.args[0]).toContain(metadata.documentationUrl);
+  const status = managedHooksStatus(true, policy, metadata);
+  expect(status.config).toBe('blocked');
+  expect(managedHooksRecommendations([status, status])).toEqual([
+    `Ask your admin to set ${key} to false for Example Agent. See ${metadata.documentationUrl}`,
+  ]);
+  renderManagedHooks({ policy, metadata }, console);
+  expect(
+    console.calls
+      .filter((c) => c.method === 'text')
+      .map((c) => c.args[0])
+      .join(' '),
+  ).not.toContain('BLOCKED');
+});
+
+it.each(['off', 'not-found'] as const)(
+  'renders %s from supplied state and does not warn',
+  (state) => {
+    const policy: ManagedHooksPolicy = {
+      settings: { managedOnly: { state }, disableHooks: { state: 'not-found' } },
+      blocked: false,
     };
     const console = new FakeConsole();
-    warnIfManagedHooksBlocked(console, 'claude-code', () => status);
-    const warnings = console.calls.filter((c) => c.method === 'warn');
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.args[0]).toContain(`${key} to false`);
-    expect(warnings[0]?.args[0]).toContain(
-      'https://docs.sonarsource.com/sonarqube-cli/integrations/claude-code',
-    );
-    renderManagedHooks(status, console);
-    expect(console.calls.some((c) => String(c.args[0]).includes(`Hooks: BLOCKED (${key})`))).toBe(
-      true,
-    );
+    warnIfManagedHooksBlocked(console, { metadata, detect: () => policy });
+    expect(console.calls).toEqual([]);
+    renderManagedHooks({ policy, metadata }, console);
+    expect(console.calls.map((c) => c.args[0])).toEqual([
+      `    • Managed hooks only: ${state.replace('-', ' ')}`,
+    ]);
   },
 );
 
-it.each(['off', 'not-found'] as const)('does not warn for %s', (state) => {
-  const console = new FakeConsole();
-  warnIfManagedHooksBlocked(console, 'claude-code', () => ({
-    managedHooksOnly: { state },
-    disableAllHooks: { state: 'not-found' },
-    blocked: false,
-  }));
-  expect(console.calls).toEqual([]);
+it('keeps absent hooks not configured even when policy blocks them', () => {
+  const policy: ManagedHooksPolicy = {
+    settings: { managedOnly: { state: 'on' } },
+    blocked: true,
+    blockingSetting: 'managedOnly',
+  };
+  const status = managedHooksStatus(false, policy, metadata);
+  expect(status.config).toBe('not_configured');
+  expect(managedHooksRecommendations([status])).toEqual([]);
 });
 
-it('does not inspect Claude policy for other agents', () => {
+it('does nothing when the agent has no managed hooks check', () => {
   const console = new FakeConsole();
-  warnIfManagedHooksBlocked(console, 'codex', () => {
-    throw new Error('must not inspect');
-  });
+  warnIfManagedHooksBlocked(console);
   expect(console.calls).toEqual([]);
 });

@@ -27,6 +27,7 @@ import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { installIntegration } from '@/core/framework/features';
 import { warnInvalidAgentConfigEnv } from '@/core/host/environment/agent-config-dir.ts';
+import type { ManagedHooksCheck } from '@/core/host/environment/managed-hooks.ts';
 import type { IntegrationStateAttribute } from '@/core/state/state.ts';
 
 import { supportedIntegrations } from '../index.ts';
@@ -41,6 +42,7 @@ import { resolveVortexSetup } from './vortex.ts';
 
 export interface FinalizeAgentInstallParams<TOptions extends IntegrateAgentOptions> {
   integrationId: string;
+  managedHooks?: ManagedHooksCheck;
   options: IntegrateAgentOptions;
   auth: ResolvedAuth;
   ctx: CommandInvocationContext;
@@ -100,7 +102,7 @@ export async function finalizeAgentInstall<TOptions extends IntegrateAgentOption
   if (params.integrationId === 'cursor') {
     await ensureAgentPlugin(params.integrationId, installRoot, params.ctx.console);
   }
-  warnIfManagedHooksBlocked(params.ctx.console, params.integrationId);
+  warnIfManagedHooksBlocked(params.ctx.console, params.managedHooks);
   await warnIfMcpRuntimeUnavailable(
     params.ctx.console,
     params.integrationId,

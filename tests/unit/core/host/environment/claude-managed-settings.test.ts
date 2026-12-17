@@ -39,8 +39,8 @@ afterEach(() => {
 function write(settings: unknown, file = 'managed-settings.json') {
   writeFileSync(join(root, file), JSON.stringify(settings));
 }
-function detect(hookPluginId?: string) {
-  return detectClaudeManagedHooks({ rootDirectory: root, hookPluginId });
+function detect() {
+  return detectClaudeManagedHooks({ rootDirectory: root });
 }
 
 describe('Claude managed hook settings', () => {
@@ -53,81 +53,104 @@ describe('Claude managed hook settings', () => {
     write({ allowManagedHooksOnly: true });
     expect(detectClaudeManagedHooks({ platform, rootDirectory: root })).toMatchObject({
       blocked: true,
-      managedHooksOnly: { state: 'on', source: join(root, 'managed-settings.json') },
+      settings: {
+        allowManagedHooksOnly: { state: 'on', source: join(root, 'managed-settings.json') },
+      },
     });
   });
   it('distinguishes missing values from explicit false', () => {
-    expect(detect().managedHooksOnly).toEqual({ state: 'not-found' });
+    expect(detect().settings.allowManagedHooksOnly).toEqual({ state: 'not-found' });
     write({ unrelated: true });
-    expect(detect().managedHooksOnly.state).toBe('not-found');
+    expect(detect().settings.allowManagedHooksOnly?.state).toBe('not-found');
     write({ allowManagedHooksOnly: false });
-    expect(detect()).toMatchObject({ blocked: false, managedHooksOnly: { state: 'off' } });
-  });
-  it('detects disableAllHooks independently and gives it priority', () => {
-    write({ disableAllHooks: true });
     expect(detect()).toMatchObject({
-      blocked: true,
-      blockingSetting: 'disableAllHooks',
-      managedHooksOnly: { state: 'not-found' },
+      blocked: false,
+      settings: { allowManagedHooksOnly: { state: 'off' } },
     });
-    write({ disableAllHooks: true, allowManagedHooksOnly: true });
-    expect(detect().blockingSetting).toBe('disableAllHooks');
   });
-  it('a true value in any drop-in wins over false in another file', () => {
+  it.each(['allowManagedHooksOnly', 'disableAllHooks'] as const)(
+    'merges %s in file order with winning-source attribution',
+    (key) => {
+      write({ [key]: true });
+      mkdirSync(join(root, 'managed-settings.d'));
+      // Create files out of order to exercise alphabetical merge rather than directory order.
+      write({ [key]: false }, 'managed-settings.d/z.json');
+      write({ [key]: true }, 'managed-settings.d/a.json');
+      expect(detect()).toMatchObject({
+        blocked: false,
+        settings: { [key]: { state: 'off', source: join(root, 'managed-settings.d/z.json') } },
+      });
+      write({ [key]: 'true' }, 'managed-settings.d/z.json');
+      expect(detect()).toMatchObject({
+        blocked: true,
+        blockingSetting: key,
+        settings: { [key]: { state: 'on', source: join(root, 'managed-settings.d/z.json') } },
+      });
+    },
+  );
+  it('ignores hidden and non-JSON files', () => {
     write({ allowManagedHooksOnly: false });
     mkdirSync(join(root, 'managed-settings.d'));
-    write({ allowManagedHooksOnly: true }, 'managed-settings.d/a.json');
-    write({ allowManagedHooksOnly: false }, 'managed-settings.d/z.json');
+    write({ allowManagedHooksOnly: true }, 'managed-settings.d/.hidden.json');
     write({ disableAllHooks: true }, 'managed-settings.d/ignored.txt');
     expect(detect()).toMatchObject({
-      blocked: true,
-      blockingSetting: 'allowManagedHooksOnly',
-      managedHooksOnly: { source: join(root, 'managed-settings.d/a.json') },
+      blocked: false,
+      settings: {
+        allowManagedHooksOnly: { state: 'off', source: join(root, 'managed-settings.json') },
+        disableAllHooks: { state: 'not-found' },
+      },
     });
   });
-  it.each(['null', '[]', 'true', '{invalid', '{"allowManagedHooksOnly":"true"}'])(
+  it.each([true, false, 'true', 'false'])('accepts recognized Boolean %s', (value) => {
+    write({ allowManagedHooksOnly: value });
+    const enabled = value === true || value === 'true';
+    expect(detect()).toMatchObject({
+      blocked: enabled,
+      settings: {
+        allowManagedHooksOnly: {
+          state: enabled ? 'on' : 'off',
+          source: join(root, 'managed-settings.json'),
+        },
+      },
+    });
+  });
+  it('does not erase a recognized value with an invalid later value', () => {
+    write({ allowManagedHooksOnly: true });
+    mkdirSync(join(root, 'managed-settings.d'));
+    write({ allowManagedHooksOnly: 0 }, 'managed-settings.d/a.json');
+    writeFileSync(join(root, 'managed-settings.d/z.json'), '{invalid');
+    expect(detect()).toMatchObject({
+      blocked: true,
+      settings: {
+        allowManagedHooksOnly: { state: 'on', source: join(root, 'managed-settings.json') },
+      },
+    });
+  });
+  it.each(['null', '[]', 'true', '{invalid', '{"allowManagedHooksOnly":"invalid"}'])(
     'ignores invalid settings %s',
     (text) => {
       writeFileSync(join(root, 'managed-settings.json'), text);
-      expect(detect()).toMatchObject({ blocked: false, managedHooksOnly: { state: 'not-found' } });
+      expect(detect()).toMatchObject({
+        blocked: false,
+        settings: { allowManagedHooksOnly: { state: 'not-found' } },
+      });
     },
   );
   it('ignores an unreadable file and still reads drop-ins', () => {
     mkdirSync(join(root, 'managed-settings.json'));
-    expect(detect().managedHooksOnly.state).toBe('not-found');
+    expect(detect().settings.allowManagedHooksOnly?.state).toBe('not-found');
     mkdirSync(join(root, 'managed-settings.d'));
     write({ allowManagedHooksOnly: true }, 'managed-settings.d/policy.json');
     expect(detect().blocked).toBe(true);
   });
-  it('allows only plugin-delivered hooks force-enabled by the exact ID', () => {
-    write({
-      allowManagedHooksOnly: true,
-      enabledPlugins: { 'sonarqube@claude-plugins-official': true },
-    });
-    expect(detect().blocked).toBe(true);
-    expect(detect('sonarqube@other-marketplace').blocked).toBe(true);
-    expect(detect('sonarqube').blocked).toBe(true);
-    expect(detect('sonarqube@claude-plugins-official').blocked).toBe(false);
-    write({
-      allowManagedHooksOnly: true,
-      disableAllHooks: true,
-      enabledPlugins: { 'sonarqube@claude-plugins-official': true },
-    });
-    expect(detect('sonarqube@claude-plugins-official').blocked).toBe(true);
-  });
-  it('does not allow a disabled plugin or another plugin with the same name', () => {
-    write({
-      allowManagedHooksOnly: true,
-      enabledPlugins: { 'sonarqube@claude-plugins-official': false, 'sonarqube@other': true },
-    });
-    expect(detect('sonarqube@claude-plugins-official').blocked).toBe(true);
-  });
-  it('keeps the two settings independent', () => {
-    write({ allowManagedHooksOnly: false, disableAllHooks: true });
+  it('detects disableAllHooks independently and gives it priority', () => {
+    write({ disableAllHooks: 'true', allowManagedHooksOnly: 'false' });
     expect(detect()).toMatchObject({
-      managedHooksOnly: { state: 'off' },
       blocked: true,
       blockingSetting: 'disableAllHooks',
+      settings: { allowManagedHooksOnly: { state: 'off' } },
     });
+    write({ disableAllHooks: true, allowManagedHooksOnly: true });
+    expect(detect().blockingSetting).toBe('disableAllHooks');
   });
 });
