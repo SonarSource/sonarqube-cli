@@ -29,6 +29,8 @@ export const AGENT_CONFIG_ENV_VARS = [
   'PI_CODING_AGENT_DIR',
   'CODEX_HOME',
   'COPILOT_HOME',
+  'OPENCODE_CONFIG_DIR',
+  'OPENCODE_CONFIG',
 ] as const;
 
 export type AgentConfigEnvVar = (typeof AGENT_CONFIG_ENV_VARS)[number];
@@ -43,6 +45,10 @@ const INTEGRATION_CONFIG_ENV_SPECS: Partial<Record<string, readonly AgentConfigE
   pi: [{ envVar: 'PI_CODING_AGENT_DIR', kind: 'directory' }],
   codex: [{ envVar: 'CODEX_HOME', kind: 'directory' }],
   'copilot-cli': [{ envVar: 'COPILOT_HOME', kind: 'directory' }],
+  opencode: [
+    { envVar: 'OPENCODE_CONFIG_DIR', kind: 'directory' },
+    { envVar: 'OPENCODE_CONFIG', kind: 'file' },
+  ],
 };
 
 function configOverride(value: string | undefined): string | undefined {
@@ -110,6 +116,26 @@ export function resolveCopilotConfigDir(
   return resolveEnvPath(env.COPILOT_HOME, home, ['.copilot'], platform);
 }
 
+export function resolveOpenCodeConfigDir(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return resolveEnvPath(env.OPENCODE_CONFIG_DIR, home, ['.config', 'opencode'], platform);
+}
+
+export function resolveOpenCodeMcpFile(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const override = configOverride(env.OPENCODE_CONFIG);
+  return override
+    ? path.resolve(override)
+    : path.join(resolveOpenCodeConfigDir(home, env, platform), 'opencode.json');
+}
+
 const ENV_VAR_RESOLVERS: Record<
   AgentConfigEnvVar,
   (home: string | undefined, env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => string
@@ -118,6 +144,8 @@ const ENV_VAR_RESOLVERS: Record<
   PI_CODING_AGENT_DIR: resolvePiConfigDir,
   CODEX_HOME: resolveCodexConfigDir,
   COPILOT_HOME: resolveCopilotConfigDir,
+  OPENCODE_CONFIG_DIR: resolveOpenCodeConfigDir,
+  OPENCODE_CONFIG: resolveOpenCodeMcpFile,
 };
 
 /**

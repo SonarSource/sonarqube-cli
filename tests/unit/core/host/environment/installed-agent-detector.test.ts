@@ -94,6 +94,40 @@ describe('detectInstalledAgents', () => {
     ]);
   });
 
+  it('detects relocated OpenCode via OPENCODE_CONFIG_DIR without checking ~/.config/opencode', () => {
+    const env = {
+      ...hermeticEnv(),
+      OPENCODE_CONFIG_DIR: join(home, 'custom opencode'),
+    };
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    mkdirSync(env.OPENCODE_CONFIG_DIR);
+    expect(detectInstalledAgents(home, env)).toEqual(['opencode']);
+  });
+
+  it('detects OpenCode from OPENCODE_CONFIG file even when config dir does not exist', () => {
+    const configFile = join(home, 'custom-opencode.json');
+    const env = {
+      ...hermeticEnv(),
+      OPENCODE_CONFIG_DIR: join(home, 'missing opencode'),
+      OPENCODE_CONFIG: configFile,
+    };
+    expect(detectInstalledAgents(home, env)).toEqual([]);
+    writeFileSync(configFile, '{}');
+    expect(detectInstalledAgents(home, env)).toEqual(['opencode']);
+  });
+
+  it('falls back to ~/.config/opencode when OpenCode overrides are empty or whitespace', () => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
+    expect(
+      detectInstalledAgents(home, {
+        ...hermeticEnv(),
+        OPENCODE_CONFIG_DIR: '  ',
+        OPENCODE_CONFIG: '',
+      }),
+    ).toEqual(['opencode']);
+  });
+
   it('detects nothing in an empty home directory', () => {
     expect(detectInstalledAgents(home, hermeticEnv())).toEqual([]);
   });
