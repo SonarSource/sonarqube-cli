@@ -45,7 +45,7 @@ bun benchmarks/harbor/report/reduce-job.ts /tmp/harbor-jobs /tmp/harbor-reduced
 bun benchmarks/harbor/report/summarize-job.ts /tmp/harbor-reduced
 ```
 
-Local runs target production SonarQube Cloud and do not install the agent plugin. The `onboard-existing-project` and `onboard-monorepo` tasks only work against staging: set `HB_SONAR_SERVER` and `HB_SONAR_API_URL` to staging and use a token that can read their projects.
+Local runs target production SonarQube Cloud and do not install the agent plugin. The `onboard-existing-project` and `onboard-existing-monorepo` tasks only work against staging: set `HB_SONAR_SERVER` and `HB_SONAR_API_URL` to staging and use a token that can read their projects.
 
 ## Add a task
 

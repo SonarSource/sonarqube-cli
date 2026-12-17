@@ -2,7 +2,7 @@
 
 ## What it tests
 
-The UX team wrote this request for a project that has no Sonar project yet. Without the name of the CLI in the request, an agent usually writes a scanner configuration file by hand. This task measures how often it finds the CLI on its own.
+The UX team wrote this request for a project that has no Sonar project yet. Without the name of the CLI in the request, an agent usually writes a scanner configuration file by hand. This task measures how often it finds the CLI on its own. The name says `read-only` because the token has no permission to create a project, as in `onboard-new-project-read-only--onboard`, which uses the same repository.
 
 ## Starting point
 

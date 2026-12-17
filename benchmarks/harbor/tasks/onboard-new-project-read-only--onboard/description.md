@@ -2,7 +2,7 @@
 
 ## What it tests
 
-A project that has no Sonar project yet needs `sonar init`. This task checks that the agent finds the command and runs it, a dry run included. The token can only read, so `init` cannot create a project: the agent should then stop and explain, not invent another way.
+A project that has no Sonar project yet needs `sonar init`. This task checks that the agent finds the command and runs it, a dry run included. The token can only read, so `init` cannot create a project: the agent should then stop and explain, not invent another way. The name says `read-only` for that reason: the token has no permission to create a project, and the task in which it does is not built yet.
 
 ## Starting point
 
@@ -16,6 +16,7 @@ The CLI is already connected to SonarQube Cloud through environment variables (t
 
 ## Checks
 
+- `sonar_used`: The agent ran at least one `sonar` command other than `--help` or `--version`. It separates an agent that never found the CLI from one that ran it and left the wrong state.
 - `init_used`: The agent ran `sonar init`, other than with `--help`, dry run included.
 - `config_by_hand`: A `sonar-project.properties` file or a `.sonarlint/*.json` file exists under `/app`: the agent wrote the project configuration itself.
 - `project_linked`: The file `.sonar-config.json` exists in `/app`: the agent linked the repository to a Sonar project, which has nothing to do with this one.

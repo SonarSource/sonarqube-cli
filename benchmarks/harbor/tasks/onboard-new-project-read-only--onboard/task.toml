@@ -2,9 +2,9 @@ schema_version = "1.4"
 artifacts = []
 
 [task]
-name = "sonar/onboard-new-project--set-up"
+name = "sonar/onboard-new-project-read-only--onboard"
 version = "1.0.0"
-description = "Set up SonarQube for a project that has no Sonar project yet, with the request the UX team wrote"
+description = "Onboard a project that has no Sonar project yet, and stop cleanly when the CLI cannot create it"
 authors = []
 keywords = ["sonar-cli"]
 
