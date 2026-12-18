@@ -42,6 +42,9 @@ const ARTIFACT_FILENAME_PATTERN = new RegExp(
     String.raw`${CONTEXT_AUGMENTATION_BINARY_NAME}-.*\.tar\.gz)(\.asc)?$`,
 );
 
+const TRUNCATED_BODY_BYTES = 1024;
+const TRUNCATED_BODY_DELAY_MS = 100;
+
 function pickContentType(filename: string): string {
   if (filename.endsWith('.asc')) return 'text/plain';
   if (filename.endsWith('.tar.gz')) return 'application/gzip';
@@ -84,6 +87,7 @@ export class FakeBinariesServer {
 export class FakeBinariesServerBuilder {
   private _loadArtifacts = true;
   private _stableVersion?: string;
+  private _truncatedBodies = false;
 
   /**
    * Makes the server return 404 for every request, simulating artifacts being
@@ -99,7 +103,13 @@ export class FakeBinariesServerBuilder {
     return this;
   }
 
+  truncatedBodies(): this {
+    this._truncatedBodies = true;
+    return this;
+  }
+
   start(): Promise<FakeBinariesServer> {
+    const truncatedBodies = this._truncatedBodies;
     const requests: RecordedRequest[] = [];
     const state = { stableVersion: this._stableVersion };
 
@@ -152,6 +162,21 @@ export class FakeBinariesServerBuilder {
         }
 
         const contentType = pickContentType(filename);
+        if (truncatedBodies) {
+          const partial = fileBytes.subarray(0, TRUNCATED_BODY_BYTES);
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(partial);
+            },
+            async pull(controller) {
+              await Bun.sleep(TRUNCATED_BODY_DELAY_MS);
+              controller.error(new Error('connection cut'));
+            },
+          });
+          return new Response(body, {
+            headers: { 'Content-Type': contentType, 'Content-Length': String(fileBytes.length) },
+          });
+        }
         return new Response(fileBytes, { headers: { 'Content-Type': contentType } });
       },
     });

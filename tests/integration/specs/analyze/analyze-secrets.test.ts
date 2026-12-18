@@ -254,6 +254,23 @@ describe('analyze secrets', () => {
   );
 
   it(
+    'shows a network hint when the connection drops while the binary is downloading',
+    async () => {
+      await harness.newFakeBinariesServer().truncatedBodies().start();
+      harness.withAuth(FAKE_SERVER, 'fake-token');
+      harness.cwd.writeFile('clean.js', CLEAN_CONTENT);
+
+      const result = await harness.run('analyze secrets clean.js');
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain('Download failed');
+      expect(result.stderr).toContain('Check network access and proxy settings');
+      expect(harness.cliHome.file('bin', 'sonar-secrets').exists()).toBe(false);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
     'exits with code 2 when neither paths nor --stdin is provided',
     async () => {
       harness.state().withSecretsBinaryInstalled();
