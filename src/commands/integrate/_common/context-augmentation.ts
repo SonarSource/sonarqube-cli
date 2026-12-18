@@ -83,14 +83,17 @@ export function buildRecordedIntegrationAttrs(params: {
 export interface CagSubprocessResult {
   ok: boolean;
   failureMessage?: string;
+  /** The run was killed at the timeout, after possibly reaching the network. */
+  timedOut?: boolean;
   stdout: string;
   stderr: string;
 }
 
-interface CagSubprocessOptions {
+export interface CagSubprocessOptions {
   projectRoot: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  stdinData?: string;
 }
 
 export interface PrintContextAugmentationSkillParams {
@@ -177,7 +180,8 @@ export async function stopAllContextAugmentationTools(binaryPath: string): Promi
   return true;
 }
 
-async function runCagSubprocess(
+/** Runs one command of the CAG binary with its credentials in an isolated environment. */
+export async function runCagSubprocess(
   binaryPath: string,
   args: string[],
   options: CagSubprocessOptions,
@@ -193,7 +197,8 @@ async function runCagSubprocess(
         env,
         // The env already dropped inherited SONAR_CONTEXT_* keys. Merging process.env would restore them.
         isolateEnv: true,
-        stdin: 'inherit',
+        stdin: options.stdinData === undefined ? 'inherit' : 'pipe',
+        stdinData: options.stdinData,
         stdout: 'pipe',
         stderr: 'pipe',
       },
@@ -218,10 +223,10 @@ async function runCagSubprocess(
     }
     return { ok: true, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
-    const message =
-      error instanceof ProcessTimedOutError
-        ? error.message
-        : `sonar-context-augmentation failed to start: ${(error as Error).message}`;
+    if (error instanceof ProcessTimedOutError) {
+      return { ok: false, failureMessage: error.message, timedOut: true, stdout: '', stderr: '' };
+    }
+    const message = `sonar-context-augmentation failed to start: ${(error as Error).message}`;
     return { ok: false, failureMessage: message, stdout: '', stderr: '' };
   }
 }

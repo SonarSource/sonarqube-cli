@@ -238,7 +238,7 @@ describe('analyzeSqaa: API call and result display', () => {
       });
       const options = { file: ['src/index.ts'] };
       const runOptions = {
-        telemetryCtx: FAKE_AUTHENTICATED_CONTEXT,
+        ctx: FAKE_AUTHENTICATED_CONTEXT,
         telemetryCallerCommand: 'analyze agentic' as const,
       };
       const run =
@@ -412,7 +412,7 @@ describe('buildSqaaJsonReport', () => {
       { file: ['src/index.ts'] },
       FAKE_AUTHENTICATED_CONTEXT.connection,
       {
-        telemetryCtx: FAKE_AUTHENTICATED_CONTEXT,
+        ctx: FAKE_AUTHENTICATED_CONTEXT,
         telemetryCallerCommand: 'codex-post-tool-use',
         telemetryProcessExitCode: 0,
       },
@@ -428,7 +428,7 @@ describe('buildSqaaJsonReport', () => {
     const report = await buildSqaaJsonReport(
       { file: ['src/index.ts'], depth: 'DEEP', forcedDepth: 'STANDARD' },
       FAKE_AUTHENTICATED_CONTEXT.connection,
-      { telemetryCtx: FAKE_AUTHENTICATED_CONTEXT },
+      { ctx: FAKE_AUTHENTICATED_CONTEXT },
     );
 
     expect(report).not.toBeNull();
@@ -440,7 +440,7 @@ describe('buildSqaaJsonReport', () => {
     const report = await buildSqaaJsonReport(
       { file: ['src/a.ts', 'src/b.ts'] },
       FAKE_AUTHENTICATED_CONTEXT.connection,
-      { telemetryCtx: FAKE_AUTHENTICATED_CONTEXT },
+      { ctx: FAKE_AUTHENTICATED_CONTEXT },
     );
 
     expect(report).not.toBeNull();
@@ -463,7 +463,7 @@ describe('buildSqaaJsonReport', () => {
     const report = await buildSqaaJsonReport(
       { file: ['src/index.ts'] },
       new CommandAuthenticatedInvocationContext(onPremiseAuth, fake).connection,
-      { telemetryCtx: FAKE_AUTHENTICATED_CONTEXT },
+      { ctx: FAKE_AUTHENTICATED_CONTEXT },
     );
     expect(report).not.toBeNull();
     expect(createAnalysisSpy).toHaveBeenCalled();
@@ -478,7 +478,7 @@ describe('buildSqaaJsonReport', () => {
     // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       buildSqaaJsonReport({ file: ['src/index.ts'] }, FAKE_AUTHENTICATED_CONTEXT.connection, {
-        telemetryCtx: FAKE_AUTHENTICATED_CONTEXT,
+        ctx: FAKE_AUTHENTICATED_CONTEXT,
       }),
     ).rejects.toThrow(/another server or organization/);
     expect(createAnalysisSpy).not.toHaveBeenCalled();
@@ -490,7 +490,7 @@ describe('buildSqaaJsonReport', () => {
     const report = await buildSqaaJsonReport(
       { file: ['src/index.ts'] },
       FAKE_AUTHENTICATED_CONTEXT.connection,
-      { telemetryCtx: FAKE_AUTHENTICATED_CONTEXT },
+      { ctx: FAKE_AUTHENTICATED_CONTEXT },
     );
 
     expect(report?.failures).toHaveLength(1);
@@ -504,7 +504,7 @@ describe('buildSqaaJsonReport', () => {
       // eslint-disable-next-line @typescript-eslint/await-thenable
       await expect(
         buildSqaaJsonReport({ file, depth: 'INVALID' }, FAKE_AUTHENTICATED_CONTEXT.connection, {
-          telemetryCtx: FAKE_AUTHENTICATED_CONTEXT,
+          ctx: FAKE_AUTHENTICATED_CONTEXT,
         }),
       ).rejects.toThrow(InvalidOptionError);
       expect(spawnProcessSpy).not.toHaveBeenCalled();
@@ -578,7 +578,7 @@ describe('analyzeSqaa: change-set mode', () => {
     const report = await buildSqaaJsonReport(
       { staged: true },
       FAKE_AUTHENTICATED_CONTEXT.connection,
-      { telemetryCtx: FAKE_AUTHENTICATED_CONTEXT },
+      { ctx: FAKE_AUTHENTICATED_CONTEXT },
     );
 
     expect(report?.files).toHaveLength(0);
@@ -618,7 +618,7 @@ describe('analyzeSqaa: change-set mode', () => {
     const report = await buildSqaaJsonReport(
       { staged: true },
       FAKE_AUTHENTICATED_CONTEXT.connection,
-      { telemetryCtx: FAKE_AUTHENTICATED_CONTEXT },
+      { ctx: FAKE_AUTHENTICATED_CONTEXT },
     );
     expect(report?.ignored).toEqual([
       { path: normalizePath(outside), reason: 'outside-repository' },
