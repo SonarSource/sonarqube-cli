@@ -180,6 +180,9 @@ export async function acquireStagingLock(
   const key = `sonarqube-cli-its-lock-${name}`;
   const owner = crypto.randomUUID();
   const deadline = Date.now() + timeoutMs;
+  // A lock released between our failed create and the read is retried, but a persistent failure is not.
+  const maxVanishedRetries = 3;
+  let vanished = 0;
   for (;;) {
     const created = await postForm(cfg, 'api/projects/create', {
       organization: cfg.org,
@@ -191,17 +194,22 @@ export async function acquireStagingLock(
     }
     const held = await readLock(cfg, key);
     if (!held) {
-      const body = await created.text().catch(() => '');
-      throw new Error(`Failed to create staging lock ${key}: HTTP ${created.status} ${body}`);
+      vanished++;
+      if (vanished > maxVanishedRetries) {
+        const body = await created.text().catch(() => '');
+        throw new Error(`Failed to create staging lock ${key}: HTTP ${created.status} ${body}`);
+      }
+      continue;
     }
+    vanished = 0;
     const expires = Number(/expires=(\d+)/.exec(held.name)?.[1] ?? 0);
     if (expires < Date.now()) {
       // Re-read first, so a lock someone just took over is not deleted by mistake.
       if ((await readLock(cfg, key))?.name === held.name) {
-        await postForm(cfg, 'api/projects/bulk_delete', { organization: cfg.org, projects: key });
+        await deleteLockProject(cfg, key);
       }
-      continue;
     }
+    // Deadline and poll sleep apply after a reclaim attempt too, so a lingering lock cannot spin hot.
     if (Date.now() >= deadline) {
       throw new Error(`Timed out waiting for staging lock ${key}, held until ${expires}.`);
     }
@@ -209,10 +217,21 @@ export async function acquireStagingLock(
   }
 }
 
+async function deleteLockProject(cfg: StagingConfig, key: string): Promise<void> {
+  const response = await postForm(cfg, 'api/projects/bulk_delete', {
+    organization: cfg.org,
+    projects: key,
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Failed to delete staging lock ${key}: HTTP ${response.status} ${body}`);
+  }
+}
+
 /** Best-effort: only deletes the lock while this run still owns it. */
 export async function releaseStagingLock(cfg: StagingConfig, lock: StagingLock): Promise<void> {
   const held = await readLock(cfg, lock.key);
   if (held?.name.includes(`owner=${lock.owner}`)) {
-    await postForm(cfg, 'api/projects/bulk_delete', { organization: cfg.org, projects: lock.key });
+    await deleteLockProject(cfg, lock.key);
   }
 }
