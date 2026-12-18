@@ -29,6 +29,7 @@ import {
   agentDisplayName,
   type DetectedAgentId,
   detectInstalledAgents,
+  isAgentOnPath,
 } from '@/core/host/environment/installed-agent-detector.ts';
 import { mcpLoopbackAdvice, readMcpContainerSettings } from '@/core/host/mcp/mcp-network.ts';
 import type { IntegrationScope } from '@/core/state/state.ts';
@@ -47,7 +48,7 @@ export async function displayAgentIntegratePrelude(
   const displayName = agentDisplayName(agentId);
   console.intro(`SonarQube Integration Setup for ${displayName}`);
 
-  if (!detectInstalledAgents().includes(agentId)) {
+  if (!detectInstalledAgents().includes(agentId) && !isAgentOnPath(agentId)) {
     console.warn(
       `${displayName} was not detected on this machine. The integration will still be installed.`,
     );

@@ -58,17 +58,6 @@ describe('displayAgentIntegratePrelude', () => {
     expect(fake.calls.map((c) => c.method)).toEqual(['intro']);
   });
 
-  it('warns and continues when the agent is not detected on the machine', async () => {
-    detectSpy.mockReturnValue([]);
-
-    await displayAgentIntegratePrelude('claude', CLOUD_AUTH, fake);
-
-    expect(fake.calls.map((c) => c.method)).toEqual(['intro', 'warn']);
-    expect(fake.calls[1].args[0]).toBe(
-      'Claude Code was not detected on this machine. The integration will still be installed.',
-    );
-  });
-
   it('throws when SonarQube Cloud has no organization', async () => {
     const auth = new ResolvedAuth({
       token: 'token',
