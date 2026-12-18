@@ -120,6 +120,7 @@ async function resolveStopAnalysis(
         ctx,
         telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
         telemetryProcessExitCode: 0,
+        sessionId: input.sessionId,
       },
     );
     if (

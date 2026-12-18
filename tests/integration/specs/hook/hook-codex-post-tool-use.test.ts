@@ -24,10 +24,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { A3S_CHANGED_LINES_ONLY_FLAG } from '@/commands/analyze/sqaa-backend.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 
 import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers';
 import { TestHarness } from '../../harness';
+import { readSqaaAnalyzeRequests, sqaaAnalyzeResponse } from '../../harness/sqaa-analyzer-helpers';
 import {
   allSqaaRequestsUseDeep,
   parseSqaaRequestBody,
@@ -83,6 +85,39 @@ describe('sonar hook codex-post-tool-use', () => {
       expect(sqaaCalls).toHaveLength(1);
       expect(parseSqaaRequestBody(sqaaCalls[0].body).analysisDepth).toBeUndefined();
       expect(allSqaaRequestsUseDeep(sqaaCalls)).toBe(false);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'delegates the analysis of the change set with the session id when changed-lines filtering is on',
+    async () => {
+      const issue = {
+        rule: 'typescript:S1854',
+        message: 'Remove this useless assignment.',
+        startLine: 1,
+      };
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness
+        .state()
+        .withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG)
+        .withFeatureFlags({ [A3S_CHANGED_LINES_ONLY_FLAG]: true })
+        .withContextAugmentationBinaryInstalled({
+          analyzeStdout: sqaaAnalyzeResponse([{ path: 'src/main.ts', issues: [issue] }]),
+        });
+      harness.cwd.writeFile('src/main.ts', 'let x = 1;');
+
+      const result = await harness.runWithStdin(
+        'hook codex-post-tool-use',
+        JSON.stringify({ session_id: 'codex-session' }),
+      );
+
+      expect(result.exitCode).toBe(0);
+      const output = JSON.parse(result.stdout.trim());
+      expect(output.hookSpecificOutput.additionalContext).toContain(issue.message);
+      expect(readSqaaAnalyzeRequests(harness)).toMatchObject([
+        { analysisDepth: 'STANDARD', session: { id: 'codex-session' } },
+      ]);
     },
     { timeout: 15000 },
   );

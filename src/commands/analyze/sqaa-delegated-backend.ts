@@ -47,6 +47,7 @@ interface SqaaAnalyzeRequest {
   branchName?: string;
   analysisDepth: SqaaAnalysisDepth;
   syncFileSources: boolean;
+  session?: { id: string };
   files: Array<{ absolutePath: string; path: string }>;
 }
 
@@ -71,6 +72,7 @@ interface SqaaAnalyzeResponse {
 export interface SqaaDelegatedBackendConfig {
   organizationId: string;
   syncFileSources: boolean;
+  sendSessionDiff: boolean;
 }
 
 export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
@@ -92,7 +94,7 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
       progress.start();
       let outcome: SqaaAnalyzeOutcome;
       try {
-        outcome = await this.analyze(prepared, group);
+        outcome = await this.analyze(prepared, group, options.sessionId);
       } finally {
         progress.finish();
       }
@@ -114,6 +116,7 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
   private async analyze(
     prepared: PreparedSqaaRun,
     group: SqaaProjectFiles,
+    sessionId: string | undefined,
   ): Promise<SqaaAnalyzeOutcome> {
     const { auth } = prepared.connection;
     const request: SqaaAnalyzeRequest = {
@@ -124,6 +127,7 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
       ...(prepared.branch ? { branchName: prepared.branch } : {}),
       analysisDepth: prepared.displayDepth,
       syncFileSources: this.config.syncFileSources,
+      ...(this.config.sendSessionDiff && sessionId ? { session: { id: sessionId } } : {}),
       files: group.files.map((file) => ({
         absolutePath: file.absolutePath,
         path: file.serverPath,

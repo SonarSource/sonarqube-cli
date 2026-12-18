@@ -23,12 +23,18 @@ import { readdirSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { A3S_CHANGED_LINES_ONLY_FLAG } from '@/commands/analyze/sqaa-backend.ts';
+
 import type { CliResult } from '../../harness';
 import { TestHarness } from '../../harness';
 import type {
   FakeSonarQubeServer,
   SqaaResponseConfig,
 } from '../../harness/fake-sonarqube-server.ts';
+import {
+  readSqaaAnalyzeRequests,
+  sqaaAnalyzeResponse,
+} from '../../harness/sqaa-analyzer-helpers.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
 import { git, initGitRepo } from './git-test-helpers.ts';
 
@@ -1073,4 +1079,22 @@ describe('agent stop hook', () => {
       15000,
     );
   });
+
+  it('delegates the analysis of the change set with the session id when changed-lines filtering is on', async () => {
+    harness
+      .state()
+      .withFeatureFlags({ [A3S_CHANGED_LINES_ONLY_FLAG]: true })
+      .withContextAugmentationBinaryInstalled({
+        analyzeStdout: sqaaAnalyzeResponse([{ path: 'src/tracked.ts', issues: [ISSUE] }]),
+      });
+    harness.cwd.writeFile('src/tracked.ts', BAD + '\n');
+
+    const result = await invokeAgent(AGENTS.claude);
+
+    expectAgentContinuation(AGENTS.claude, result);
+    expect(readSqaaAnalyzeRequests(harness)).toMatchObject([
+      { analysisDepth: 'DEEP', session: { id: 'session' }, files: [{ path: 'src/tracked.ts' }] },
+    ]);
+    expect(analyses()).toHaveLength(0);
+  }, 15000);
 });

@@ -113,6 +113,7 @@ async function executeSqaaRun(
     backend.run(run, {
       console: options.console,
       silent: options.format === 'json',
+      sessionId: options.sessionId,
     }),
   );
   return { tally, durationMs };
