@@ -51,13 +51,12 @@ export async function analyzeSqaa(
 ): Promise<void> {
   const format = resolveFormatOption(options.format, VALID_FORMATS, 'text');
   assertNoStagedWithBase(options);
-  const telemetryCtx = runOptions.telemetryCtx ?? ctx;
-  const { console } = telemetryCtx;
+  const { console } = ctx;
   const execution = {
     ...runOptions,
     requireProject: runOptions.requireProject ?? true,
     format,
-    telemetryCtx,
+    ctx,
     console,
   };
   const run = await runSqaaAnalysis({ ...options, format }, ctx.connection, execution);
@@ -78,9 +77,9 @@ export async function analyzeSqaa(
 export async function buildSqaaJsonReport(
   options: AnalyzeSqaaOptions,
   connection: SonarConnection,
-  runOptions: AnalyzeSqaaRunOptions & { telemetryCtx: CommandInvocationContext },
+  runOptions: AnalyzeSqaaRunOptions & { ctx: CommandInvocationContext },
 ): Promise<SqaaJsonReport | null> {
-  const { console } = runOptions.telemetryCtx;
+  const { console } = runOptions.ctx;
   const run = await runSqaaAnalysis(options, connection, {
     ...runOptions,
     requireProject: false,

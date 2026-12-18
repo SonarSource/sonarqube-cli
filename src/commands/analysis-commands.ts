@@ -24,7 +24,6 @@ import type { Severity } from '@/commands/analyze/severity.ts';
 import { SEVERITIES } from '@/commands/analyze/severity.ts';
 import { type SonarCommand, SonarOption, Stage } from '@/core/commands/sonar-command.ts';
 
-import { A3S_ALLOW_LOCAL_CONTEXT_FLAG, runA3sAnalyze } from './analyze/a3s-analyze.ts';
 import { analyzeAll, type AnalyzeAllOptions } from './analyze/analyze-all.ts';
 import {
   analyzeContainer,
@@ -136,16 +135,12 @@ export function registerAnalysisCommands(COMMAND_TREE: SonarCommand): void {
   function applySqaaOptions(
     cmd: SonarCommand,
     runOptions: AnalyzeSqaaRunOptions = {},
-    allowLocalContext = false,
   ): SonarCommand {
     return applyBaseAgenticOptions(cmd)
       .option('--branch <branch>', 'Branch name for analysis context')
-      .authenticatedAction(async (ctx, options: AnalyzeSqaaOptions) => {
-        if (allowLocalContext && (await ctx.isFeatureFlagEnabled(A3S_ALLOW_LOCAL_CONTEXT_FLAG))) {
-          return runA3sAnalyze(options, ctx);
-        }
-        return analyzeSqaa(options, ctx, runOptions);
-      });
+      .authenticatedAction((ctx, options: AnalyzeSqaaOptions) =>
+        analyzeSqaa(options, ctx, runOptions),
+      );
   }
 
   // Default action for `sonar analyze` (no subcommand): run all analyses (secrets + agentic).
@@ -264,7 +259,6 @@ export function registerAnalysisCommands(COMMAND_TREE: SonarCommand): void {
       .description('Run server-side Vortex analysis. Limitations apply')
       .rootHelp({ summary: 'Run server-side analysis', requiresVortex: true }),
     { telemetryCallerCommand: SQAA_ANALYZE_AGENTIC_CALLER_COMMAND },
-    true,
   );
 
   // Hidden compatibility alias for `sonar analyze`.

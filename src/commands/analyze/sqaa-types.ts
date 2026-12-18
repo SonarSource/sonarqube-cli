@@ -41,8 +41,6 @@ export interface AnalyzeSqaaRunOptions {
   telemetryCallerCommand?: SqaaTelemetryCallerCommand;
   /** Overrides computed CLI exit for telemetry only (e.g. non-blocking hooks always exit 0). */
   telemetryProcessExitCode?: number | null;
-  /** Invocation context used to record telemetry facts. */
-  telemetryCtx?: CommandInvocationContext;
 }
 
 export interface AnalyzeSqaaOptions {
@@ -76,6 +74,8 @@ export interface SqaaProjectGroup {
 /** A project's files with every path a run needs for each (see `SqaaPath`). */
 export interface SqaaProjectFiles {
   projectKey: string;
+  /** See `SqaaProjectGroup.projectRoot`. */
+  projectRoot: string;
   /** Overrides the run's branch, when the run's files can sit in different repositories. */
   branch?: string;
   files: SqaaPath[];
@@ -118,6 +118,8 @@ export interface PreparedSqaaRun {
 }
 
 export type SqaaPreparedRunOptions = AnalyzeSqaaRunOptions & {
+  /** Records telemetry facts and resolves the feature flags that select the analysis backend. */
+  ctx: CommandInvocationContext;
   console: Console;
   format?: OutputFormat;
 };
