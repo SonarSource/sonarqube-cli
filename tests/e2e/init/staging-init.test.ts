@@ -18,7 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { basename } from 'node:path';
+import { rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -100,6 +101,18 @@ for (const region of STAGING_REGIONS) {
       expect(result.exitCode).toBe(0);
       const { projects } = JSON.parse(result.stdout) as { projects: Array<{ key: string }> };
       return projects.map((project) => project.key).sort();
+    }
+
+    /** Binds the repository in the bound organization and tracks the project init created, if any. */
+    async function bindRepository(remote = BIND_REMOTE) {
+      git(['remote', 'add', 'origin', remote], harness.cwd.path);
+      const result = await runWithEnv('init --non-interactive --bind', bindCfg);
+      const created = harness.cwd.exists(CONFIG_FILE)
+        ? (harness.cwd.file(CONFIG_FILE).asJson().project as { projectKey?: string } | undefined)
+            ?.projectKey
+        : undefined;
+      if (created) boundProjectKeys.push(created);
+      return { result, created };
     }
 
     function configText(): string {
@@ -211,6 +224,89 @@ for (const region of STAGING_REGIONS) {
         expect(result.stdout).toContain(`/project/overview?id=${created}`);
         // The project exists remotely, not only in the local config.
         expect(await projectKeysMatching(created!, bindCfg)).toContain(created!);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'reports a second run on a bound folder as already set up and creates nothing',
+      async () => {
+        const { result: first, created } = await bindRepository();
+        expect(first.exitCode).toBe(0);
+        expect(created).toBeDefined();
+        const bound = configText();
+
+        const result = await runWithEnv('init --non-interactive', bindCfg);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain(`already linked to the SonarQube project '${created}'`);
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
+        expect(configText()).toBe(bound);
+        expect(await projectKeysMatching(created!, bindCfg)).toEqual([created!]);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'links the existing project instead of creating a second one when --bind runs again',
+      async () => {
+        const { result: first, created } = await bindRepository();
+        expect(first.exitCode).toBe(0);
+        expect(created).toBeDefined();
+        // A fresh clone of the same repository: no config, but the project is bound remotely.
+        rmSync(join(harness.cwd.path, CONFIG_FILE));
+
+        const result = await runWithEnv('init --non-interactive --bind', bindCfg);
+
+        expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+          exitCode: 0,
+          stderr: expect.stringContaining(
+            `--bind did not create a project: '${created}' already exists`,
+          ),
+        });
+        expect(result.stdout).not.toContain('Created project');
+        expect(harness.cwd.file(CONFIG_FILE).asJson().project).toMatchObject({
+          organization: BIND_ORG,
+          projectKey: created,
+        });
+        expect(await projectKeysMatching(created!, bindCfg)).toEqual([created!]);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'fails without creating a project when the repository cannot be imported',
+      async () => {
+        const missing = `sonarqube-cli-its-missing-${Math.floor(Math.random() * 0x7fffffff)}`;
+        const remote = `https://github.com/SonarQubeIDE-IT-Tests/${missing}.git`;
+
+        const { result, created } = await bindRepository(remote);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toMatch(/cannot be imported|not found/i);
+        expect(result.stdout).not.toContain('Created project');
+        expect(created).toBeUndefined();
+        expect(await projectKeysMatching(missing, bindCfg)).toEqual([]);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'tells how to link the organization when it is not linked to a DevOps platform',
+      async () => {
+        git(['remote', 'add', 'origin', BIND_REMOTE], harness.cwd.path);
+
+        // The regular staging organization is deliberately left unlinked.
+        const result = await runWithEnv('init --non-interactive --bind');
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(
+          `Organization '${cfg.org}' is not linked to your DevOps platform`,
+        );
+        expect(result.stderr).toContain(`/organizations/${cfg.org}/edit?category=binding`);
+        expect(result.stderr).toContain("run 'sonar init --bind' again");
+        expect(result.stdout).not.toContain('Created project');
+        expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
       },
       TEST_TIMEOUT_MS,
     );
