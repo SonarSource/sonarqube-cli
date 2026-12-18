@@ -177,6 +177,7 @@ async function analyzeTurn(
         ctx,
         telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
         telemetryProcessExitCode: 0,
+        sessionId: session.session_id,
       },
     );
     if (

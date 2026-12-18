@@ -74,8 +74,8 @@ export function createPostToolUseHook(
     try {
       const analyze =
         filePaths.length === 1
-          ? analyzeEditedSqaaFile(filePaths[0], ctx, options.callerCommand)
-          : analyzeEditedSqaaFiles(filePaths, ctx, options.callerCommand);
+          ? analyzeEditedSqaaFile(filePaths[0], ctx, options.callerCommand, payload.sessionID)
+          : analyzeEditedSqaaFiles(filePaths, ctx, options.callerCommand, payload.sessionID);
       const result = await analyze;
       const context =
         result?.kind === 'forbidden'

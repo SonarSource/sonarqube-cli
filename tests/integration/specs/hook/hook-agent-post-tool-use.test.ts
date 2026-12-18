@@ -24,11 +24,16 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import {
+  A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG,
+  A3S_ALLOW_LOCAL_CONTEXT_FLAG,
+} from '@/commands/analyze/sqaa-backend.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 
 import { readStatsEvents } from '../../../_common/stats-helpers.ts';
 import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers';
 import { TestHarness } from '../../harness';
+import { readSqaaAnalyzeRequests, sqaaAnalyzeResponse } from '../../harness/sqaa-analyzer-helpers';
 import { parseSqaaRequestBody, sqaaRequestFirstFilePath } from '../analyze/sqaa-request-helpers';
 import { initGitRepo } from './git-test-helpers';
 
@@ -469,4 +474,73 @@ describe('sonar hook claude-post-tool-use', () => {
     },
     { timeout: 15000 },
   );
+
+  describe('with the delegated analysis backend', () => {
+    const ISSUE = {
+      rule: 'typescript:S1854',
+      message: 'Remove this useless assignment.',
+      startLine: 1,
+    };
+
+    async function analyzeEditThroughCag(flags: Record<string, boolean>) {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness
+        .state()
+        .withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG)
+        .withFeatureFlags(flags)
+        .withContextAugmentationBinaryInstalled({
+          analyzeStdout: sqaaAnalyzeResponse([{ path: 'src/main.ts', issues: [ISSUE] }]),
+        });
+      harness.cwd.writeFile('src/main.ts', 'let x = 1;');
+      const stdin = JSON.stringify({
+        session_id: 'sess-1',
+        tool_name: 'Edit',
+        tool_input: { file_path: join(harness.cwd.path, 'src/main.ts') },
+      });
+      const result = await harness.runWithStdin('hook claude-post-tool-use', stdin);
+      const hubAnalyses = server
+        .getRecordedRequests()
+        .filter((r) => r.path === '/a3s-analysis/analyses' || r.path === '/api/v2/a3s/analyses');
+      return { result, hubAnalyses };
+    }
+
+    it(
+      'delegates the analysis of the edit with the session id and returns its issues as context',
+      async () => {
+        const { result, hubAnalyses } = await analyzeEditThroughCag({
+          [A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG]: true,
+        });
+
+        expect(result.exitCode).toBe(0);
+        const output = JSON.parse(result.stdout.trim());
+        expect(output.hookSpecificOutput.additionalContext).toContain(ISSUE.message);
+        expect(readSqaaAnalyzeRequests(harness)).toMatchObject([
+          {
+            analysisDepth: 'STANDARD',
+            syncFileSources: false,
+            session: { id: 'sess-1' },
+            files: [{ absolutePath: join(harness.cwd.path, 'src/main.ts'), path: 'src/main.ts' }],
+          },
+        ]);
+        expect(hubAnalyses).toHaveLength(0);
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'delegates without a session when only the file-source sync is on',
+      async () => {
+        await analyzeEditThroughCag({ [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: true });
+
+        const [request] = readSqaaAnalyzeRequests(harness);
+        expect(request.syncFileSources).toBe(true);
+        expect(request).not.toHaveProperty('session');
+      },
+      { timeout: 15000 },
+    );
+  });
 });

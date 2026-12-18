@@ -41,6 +41,8 @@ export interface AnalyzeSqaaRunOptions {
   telemetryCallerCommand?: SqaaTelemetryCallerCommand;
   /** Overrides computed CLI exit for telemetry only (e.g. non-blocking hooks always exit 0). */
   telemetryProcessExitCode?: number | null;
+  /** The agent session a hook runs in; lets Vortex report only the lines changed during it. */
+  sessionId?: string;
 }
 
 export interface AnalyzeSqaaOptions {

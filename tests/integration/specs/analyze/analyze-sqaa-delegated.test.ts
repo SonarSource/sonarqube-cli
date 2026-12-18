@@ -24,7 +24,10 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { A3S_ALLOW_LOCAL_CONTEXT_FLAG } from '@/commands/analyze/sqaa-backend.ts';
+import {
+  A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG,
+  A3S_ALLOW_LOCAL_CONTEXT_FLAG,
+} from '@/commands/analyze/sqaa-backend.ts';
 import { ENV_SKIP_CAG } from '@/commands/integrate/_common/context-augmentation.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 
@@ -90,7 +93,7 @@ describe('analyze agentic — delegated analysis backend', () => {
   }
 
   it(
-    'analyzes in the CLI and never delegates when the flag is off',
+    'analyzes in the CLI and never delegates when both flags are off',
     async () => {
       useDelegatedAnalysis({}, sqaaAnalyzeResponse([{ path: FILE }]));
 
@@ -104,10 +107,10 @@ describe('analyze agentic — delegated analysis backend', () => {
   );
 
   it(
-    'analyzes in the CLI and never delegates when CAG is turned off, even with the flag on',
+    'analyzes in the CLI and never delegates when CAG is turned off, even with both flags on',
     async () => {
       useDelegatedAnalysis(
-        { [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: true },
+        { [A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG]: true, [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: true },
         sqaaAnalyzeResponse([{ path: FILE }]),
       );
 
@@ -261,7 +264,7 @@ describe('analyze agentic — delegation flags on a SonarQube Server connection'
   });
 
   it(
-    'analyzes in the CLI and never delegates, even with the flag on',
+    'analyzes in the CLI and never delegates, even with both flags on',
     async () => {
       const server = await harness
         .newFakeServer()
@@ -273,6 +276,7 @@ describe('analyze agentic — delegation flags on a SonarQube Server connection'
         .withAuth(server.baseUrl(), VALID_TOKEN)
         .withSqaaFeature(harness.cwd.path, TEST_PROJECT, undefined, server.baseUrl())
         .withFeatureFlags({
+          [A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG]: true,
           [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: true,
         })
         .withContextAugmentationBinaryInstalled({
