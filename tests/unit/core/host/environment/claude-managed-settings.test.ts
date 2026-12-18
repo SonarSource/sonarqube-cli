@@ -58,6 +58,13 @@ describe('Claude managed hook settings', () => {
       },
     });
   });
+  it('reads managed settings with a leading UTF-8 byte order mark', () => {
+    writeFileSync(
+      join(root, 'managed-settings.json'),
+      '\uFEFF' + JSON.stringify({ allowManagedHooksOnly: true }),
+    );
+    expect(detect().blocked).toBe(true);
+  });
   it('distinguishes missing values from explicit false', () => {
     expect(detect().settings.allowManagedHooksOnly).toEqual({ state: 'not-found' });
     write({ unrelated: true });
