@@ -22,6 +22,7 @@ import { resolveChangeSet } from '@/commands/analyze/sqaa-changeset.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import type { AnalysisSession } from '@/core/vortex/deep-analysis/db.ts';
 import { readTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
+import { isBaselineSha } from '@/core/vortex/deep-analysis/validation.ts';
 
 export interface TurnChanges {
   base?: string;
@@ -38,7 +39,7 @@ export async function resolveTurnChanges(
   const baseline = recordsTurnBaselines ? readTurnBaseline(session) : undefined;
   const reachable =
     baseline &&
-    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseline) &&
+    isBaselineSha(baseline) &&
     (await tryRunGit(['rev-parse', '--verify', `${baseline}^{commit}`], cwd)) !== undefined &&
     (await tryRunGit(['merge-base', '--is-ancestor', baseline, 'HEAD'], cwd)) !== undefined;
   let base = reachable ? baseline : undefined;

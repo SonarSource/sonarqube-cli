@@ -22,13 +22,14 @@ import { tryRunGit } from '@/core/host/git/exec.ts';
 import logger from '@/core/observability/logger.ts';
 import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 
+import { getStopAgentAdapter } from './agent-stop/index.ts';
 import type { HookCommandResult } from './hook-command-result.ts';
 import { readStdinJson } from './stdin.ts';
 
 export async function agentTurnStart(agent: string): Promise<HookCommandResult> {
   let sessionId: string | null = null;
   try {
-    if (agent !== 'claude') return { agentSessionId: null };
+    if (!getStopAgentAdapter(agent)?.recordsTurnBaselines) return { agentSessionId: null };
     const input = await readStdinJson<{ session_id?: unknown; cwd?: unknown }>();
     if (
       typeof input.session_id !== 'string' ||

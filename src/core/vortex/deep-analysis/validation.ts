@@ -25,3 +25,7 @@ export function isNonEmptyString(value: unknown): value is string {
 export function isNonNegativeSafeInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
+
+export function isBaselineSha(value: string): boolean {
+  return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+}

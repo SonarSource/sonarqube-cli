@@ -20,6 +20,7 @@
 
 import { basename, dirname, join } from 'node:path';
 
+import { getStopAgentAdapter } from '@/commands/hook/agent-stop/index.ts';
 import { CONTEXT_AUGMENTATION_TOOL_MATCHER } from '@/commands/hook/context-augmentation-hook-subscriber.ts';
 import type {
   FeatureAvailability,
@@ -158,6 +159,9 @@ const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
     [
       createCompletionAnalysisHookSubfeature<ClaudeIntegrationOptions>({
         agent: 'claude',
+        turnStart: getStopAgentAdapter('claude')?.recordsTurnBaselines
+          ? { eventType: 'UserPromptSubmit' }
+          : undefined,
         configDir: CLAUDE_CONFIG_DIR,
         resolveContext: claudeHookContext,
         settingsPath: resolveClaudeSettingsPath,

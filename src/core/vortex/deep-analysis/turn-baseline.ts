@@ -21,6 +21,7 @@
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 
 import { type AnalysisSession, hasRunningAnalysesForSession, withAnalysisState } from './db.ts';
+import { isBaselineSha } from './validation.ts';
 
 export const TURN_BASELINE_RETENTION_SECONDS = 24 * 60 * 60;
 
@@ -46,7 +47,7 @@ export function readTurnBaseline(session: AnalysisSession): string | undefined {
 
 export function openTurnBaseline(session: AnalysisSession, sha: string): void {
   assertSession(session);
-  if (!/^[a-f0-9]{40,64}$/.test(sha)) {
+  if (!isBaselineSha(sha)) {
     throw new CommandFailedError('Invalid turn baseline commit.');
   }
   withAnalysisState((db, now) => {

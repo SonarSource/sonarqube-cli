@@ -55,14 +55,18 @@ const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
   pi: piAdapter,
 };
 
+export function getStopAgentAdapter(agent: string): StopAgentAdapter | undefined {
+  return Object.hasOwn(ADAPTERS, agent) ? ADAPTERS[agent as StopAgent] : undefined;
+}
+
 export async function agentStop(
   ctx: CommandInvocationContext,
   agent: string,
 ): Promise<HookCommandResult> {
   let sessionId: string | undefined;
   try {
-    if (!Object.hasOwn(ADAPTERS, agent)) return { agentSessionId: null };
-    const adapter = ADAPTERS[agent as StopAgent];
+    const adapter = getStopAgentAdapter(agent);
+    if (!adapter) return { agentSessionId: null };
     const input = adapter.parse(await readStdinJson<unknown>());
     sessionId = input.sessionId;
     const output = await resolveStopAnalysis(ctx, agent, input, adapter);

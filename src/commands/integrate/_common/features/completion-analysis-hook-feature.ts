@@ -43,6 +43,7 @@ export const STOP_SCRIPT_REL = 'sonar-stop/build-scripts/stop';
 interface CompletionAnalysisHookConfig {
   agent: StopAgent;
   configDir: string;
+  turnStart?: { eventType: string };
   settingsPath: (context: IntegrationContext) => string;
   hookConfigResource?: ResourceDeclaration;
   // Devin's OS-specific config directory may live outside the home directory used as targetRoot.
@@ -53,6 +54,7 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
   agent,
   configDir,
   settingsPath,
+  turnStart,
   hookConfigResource,
   resolveContext = (context) => context,
 }: CompletionAnalysisHookConfig): SubfeatureDeclaration<TOptions> {
@@ -61,7 +63,9 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
     displayName: 'Vortex completion analysis hook',
     required: true,
     resources: [
-      ...(agent === 'claude' ? turnStartResources(configDir, settingsPath, resolveContext) : []),
+      ...(turnStart
+        ? turnStartResources(agent, turnStart.eventType, configDir, settingsPath, resolveContext)
+        : []),
       wholeFile({
         id: 'completion-analysis-hook-script',
         displayName: 'Completion analysis hook script',
@@ -97,6 +101,8 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
 }
 
 function turnStartResources(
+  agent: StopAgent,
+  eventType: string,
   configDir: string,
   settingsPath: (context: IntegrationContext) => string,
   resolveContext: (context: IntegrationContext) => IntegrationContext,
@@ -109,8 +115,8 @@ function turnStartResources(
       targetPath: (context) =>
         resolveAgentHookScriptPath(resolveContext(context), configDir, scriptRel),
       content: {
-        unix: buildUnixHookScript('agent-turn-start --agent claude'),
-        windows: buildWindowsHookScript('agent-turn-start --agent claude'),
+        unix: buildUnixHookScript(`agent-turn-start --agent ${agent}`),
+        windows: buildWindowsHookScript(`agent-turn-start --agent ${agent}`),
       },
       executable: true,
     }),
@@ -124,7 +130,7 @@ function turnStartResources(
           createAgentHookEntry(
             resolveContext(context),
             configDir,
-            'UserPromptSubmit',
+            eventType,
             undefined,
             'sonar-turn-start',
             scriptRel,
