@@ -22,6 +22,7 @@ import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis
 import { fingerprintGitChangeSet } from '@/commands/analyze/sqaa-fingerprint.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { tryRunGit } from '@/core/host/git/exec.ts';
 import logger from '@/core/observability/logger.ts';
 import type { AnalysisSession } from '@/core/vortex/deep-analysis/state.ts';
 import {
@@ -80,12 +81,6 @@ export async function agentStop(
     if (output) process.stdout.write(JSON.stringify(adapter.emit(output)) + '\n');
   } catch (error) {
     logger.debug('Stop analysis skipped', error);
-    if (agent === 'claude')
-      process.stdout.write(
-        JSON.stringify({
-          systemMessage: 'Vortex analysis was skipped because the Stop hook failed.',
-        }) + '\n',
-      );
     if (sessionId && resetAnalysisCounterIfIdle({ agent, session_id: sessionId })) {
       tryCloseCompletedTurn({ agent, session_id: sessionId }, baseline);
     }
@@ -104,9 +99,7 @@ function tryCloseCompletedTurn(session: AnalysisSession, baseline?: string): voi
 function skipStopAnalysis(session: AnalysisSession, reason: string): StopOutput | null {
   logger.debug(`Vortex stop analysis skipped: ${reason}`);
   resetAnalysisCounterIfIdle(session);
-  return session.agent === 'claude'
-    ? { findings: '', systemMessage: `Vortex analysis was skipped: ${reason}.` }
-    : null;
+  return null;
 }
 
 async function resolveStopAnalysis(
@@ -116,9 +109,7 @@ async function resolveStopAnalysis(
 ): Promise<StopOutput | null> {
   if (typeof input.sessionId !== 'string' || input.sessionId.trim() === '') {
     logger.debug('Vortex stop analysis skipped: no session id');
-    return agent === 'claude'
-      ? { findings: '', systemMessage: 'Vortex analysis was skipped: no session ID was provided.' }
-      : null;
+    return null;
   }
   const session = { agent, session_id: input.sessionId };
   if (input.skipAnalysisReason) {
@@ -132,9 +123,18 @@ async function resolveStopAnalysis(
   if (!connection) {
     return skipStopAnalysis(session, 'no connection');
   }
+  if (!(await tryRunGit(['rev-parse', '--show-toplevel'], input.cwd))) {
+    return skipStopAnalysis(session, 'not a Git repository');
+  }
+  if (!(await tryRunGit(['rev-parse', '--verify', 'HEAD'], input.cwd))) {
+    return skipStopAnalysis(session, 'HEAD is unborn');
+  }
   const turn = await resolveTurnChanges(session, input.cwd);
   if (turn.emptyReason) {
-    return skipStopAnalysis(session, turn.emptyReason);
+    skipStopAnalysis(session, turn.emptyReason);
+    return turn.notice && agent === 'claude'
+      ? { findings: '', systemMessage: `Vortex analysis was skipped: ${turn.notice}.` }
+      : null;
   }
   const options = { base: turn.base };
   const fingerprint = await fingerprintGitChangeSet(input.cwd, options);

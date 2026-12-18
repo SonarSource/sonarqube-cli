@@ -18,7 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import logger from '@/core/observability/logger.ts';
 import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
@@ -37,20 +36,16 @@ export async function agentTurnStart(agent: string): Promise<HookCommandResult> 
       typeof input.cwd !== 'string' ||
       !input.cwd.trim()
     ) {
-      throw new CommandFailedError('Turn start requires a session ID and working directory.');
+      return { agentSessionId: null };
     }
     sessionId = input.session_id;
+    if (!(await tryRunGit(['rev-parse', '--show-toplevel'], input.cwd)))
+      return { agentSessionId: sessionId };
     const sha = (await tryRunGit(['rev-parse', '--verify', 'HEAD'], input.cwd))?.trim();
-    if (!sha) throw new CommandFailedError('Could not resolve the turn start commit.');
+    if (!sha) return { agentSessionId: sessionId };
     openTurnBaseline({ agent, session_id: sessionId }, sha);
   } catch (error) {
     logger.debug('Vortex turn baseline was not recorded', error);
-    process.stdout.write(
-      JSON.stringify({
-        systemMessage:
-          'Vortex turn baseline was not recorded. Stop analysis will use the upstream merge-base.',
-      }) + '\n',
-    );
   }
   return { agentSessionId: sessionId };
 }

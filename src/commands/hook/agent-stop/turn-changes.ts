@@ -35,21 +35,30 @@ export async function resolveTurnChanges(
   cwd: string,
 ): Promise<TurnChanges> {
   const baseline = readTurnBaseline(session);
-  let base = baseline;
+  const reachable =
+    baseline &&
+    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseline) &&
+    (await tryRunGit(['rev-parse', '--verify', `${baseline}^{commit}`], cwd)) !== undefined &&
+    (await tryRunGit(['merge-base', '--is-ancestor', baseline, 'HEAD'], cwd)) !== undefined;
+  let base = reachable ? baseline : undefined;
   let unavailable: string | undefined;
   if (!base && session.agent === 'claude') {
     base = (await tryRunGit(['merge-base', 'HEAD', '@{upstream}'], cwd))?.trim();
-    if (!base) unavailable = 'no turn baseline or upstream merge-base is available';
+    if (!base)
+      unavailable = baseline
+        ? 'the turn baseline is no longer reachable and no upstream merge-base is available'
+        : 'no turn baseline or upstream merge-base is available';
   }
   const changes = await resolveChangeSet(cwd, { base });
   if (changes.files.length > 0) return { base, baseline, notice: unavailable };
   const head = (await tryRunGit(['rev-parse', '--verify', 'HEAD'], cwd))?.trim();
   const emptyReason =
     unavailable ??
-    (baseline && head !== baseline
+    (reachable && head !== baseline
       ? 'HEAD moved, but the turn has no analyzable files'
       : 'the change set has no analyzable files');
-  return { base, baseline, emptyReason };
+  const notice = unavailable ?? (reachable && head !== baseline ? emptyReason : undefined);
+  return { base, baseline, emptyReason, notice };
 }
 
 export function closeCompletedTurn(session: AnalysisSession, baseline?: string): void {

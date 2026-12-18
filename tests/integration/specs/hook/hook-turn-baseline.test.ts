@@ -26,6 +26,7 @@ import type {
   FakeSonarQubeServer,
   SqaaResponseConfig,
 } from '../../harness/fake-sonarqube-server.ts';
+import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
 import { git, initGitRepo } from './git-test-helpers.ts';
 
 const DB_PATH = 'db/hooks/stop-hook-vortex-analysis.db';
@@ -116,9 +117,7 @@ describe('Claude turn baselines', () => {
 
     const result = await invoke('stop');
 
-    expect(JSON.parse(result.stdout).systemMessage).toContain(
-      'the change set has no analyzable files',
-    );
+    expect(result.stdout).toBe('');
   });
   it('does not read stdin for non-Claude turn starts', async () => {
     const result = await harness.runWithStdin('hook agent-turn-start --agent codex', '{');
@@ -166,7 +165,7 @@ describe('Claude turn baselines', () => {
         prompt: 'Background subagent report',
       });
       expect(baseline()).toBe(initial);
-      expect(JSON.parse((await invoke('stop')).stdout).systemMessage).toContain('already running');
+      expect((await invoke('stop')).stdout).toBe('');
       expect(baseline()).toBe(initial);
     } finally {
       release.resolve();
@@ -212,13 +211,75 @@ describe('Claude turn baselines', () => {
     expect(JSON.parse((await invoke('stop')).stdout).decision).toBe('block');
     expect(baseline()).toBe(initial);
   });
-  it('uses the upstream merge-base when no baseline exists', async () => {
+  function configureUpstream() {
     git(['update-ref', 'refs/remotes/origin/main', initial], harness.cwd.path);
     git(['config', 'remote.origin.url', '.'], harness.cwd.path);
     git(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], harness.cwd.path);
     const branch = git(['branch', '--show-current'], harness.cwd.path);
     git(['config', `branch.${branch}.remote`, 'origin'], harness.cwd.path);
     git(['config', `branch.${branch}.merge`, 'refs/heads/main'], harness.cwd.path);
+  }
+  it.each(['start', 'stop'] as const)('is silent outside Git on %s', async (event) => {
+    expect((await invoke(event, { cwd: harness.userHome.path })).stdout).toBe('');
+    expect(analyses()).toHaveLength(0);
+  });
+  it.each(['start', 'stop'] as const)('is silent with an unborn HEAD on %s', async (event) => {
+    initGitRepo(harness.userHome.path);
+    expect((await invoke(event, { cwd: harness.userHome.path })).stdout).toBe('');
+    expect(analyses()).toHaveLength(0);
+  });
+  it('is silent without authentication', async () => {
+    harness.state().clearAuth();
+    expect((await invoke('stop')).stdout).toBe('');
+    expect(analyses()).toHaveLength(0);
+  });
+  it('is silent when recording a baseline fails', async () => {
+    await invoke('start');
+    withDb((db) => {
+      db.run('DELETE FROM vortex_turn_baselines');
+      db.run(`CREATE TRIGGER fail_turn_baseline_open BEFORE INSERT ON vortex_turn_baselines
+        BEGIN SELECT RAISE(ABORT, 'open failed'); END`);
+    });
+    expect((await invoke('start')).stdout).toBe('');
+    expect(baseline()).toBeUndefined();
+  });
+  it.each(['missing', 'non-ancestor'] as const)(
+    'falls back from a %s baseline and closes that row',
+    async (kind) => {
+      await invoke('start');
+      configureUpstream();
+      commitBad();
+      const stale =
+        kind === 'missing' ? 'f'.repeat(40) : git(['rev-parse', 'HEAD'], harness.cwd.path);
+      withDb((db) => db.run('UPDATE vortex_turn_baselines SET baseline_sha = ?', [stale]));
+      if (kind === 'non-ancestor') git(['reset', '--hard', initial], harness.cwd.path);
+      harness.cwd.writeFile('src/tracked.ts', BAD);
+      harness.cwd.writeFile('src/untracked.ts', BAD);
+      const blocked = await invoke('stop');
+      expect(JSON.parse(blocked.stdout).decision).toBe('block');
+      const paths = parseSqaaRequestBody(analyses()[0].body).files?.map(({ path }) => path);
+      expect(paths).toContain('src/tracked.ts');
+      expect(paths).toContain('src/untracked.ts');
+      expect(baseline()).toBe(stale);
+      response.issues = [];
+      harness.cwd.writeFile('src/tracked.ts', BAD + '// refreshed\n');
+      expect((await invoke('stop')).stdout).toBe('');
+      expect(baseline()).toBeUndefined();
+      expect(analyses().length).toBeGreaterThan(0);
+    },
+    30000,
+  );
+  it('explains an unreachable baseline without claiming that its row is absent', async () => {
+    await invoke('start');
+    withDb((db) => db.run('UPDATE vortex_turn_baselines SET baseline_sha = ?', ['f'.repeat(40)]));
+    const result = await invoke('stop');
+    expect(JSON.parse(result.stdout).systemMessage).toContain(
+      'the turn baseline is no longer reachable and no upstream merge-base is available',
+    );
+    expect(baseline()).toBeUndefined();
+  });
+  it('uses the upstream merge-base when no baseline exists', async () => {
+    configureUpstream();
     commitBad();
     expect(JSON.parse((await invoke('stop')).stdout).decision).toBe('block');
     expect(analyses().length).toBeGreaterThan(0);
@@ -260,7 +321,7 @@ describe('Claude turn baselines', () => {
       expect(baseline()).toBe(initial);
     }
     harness.cwd.writeFile('src/tracked.ts', BAD + '// final revision\n');
-    expect(JSON.parse((await invoke('stop')).stdout).systemMessage).toContain('analysis limit');
+    expect((await invoke('stop')).stdout).toBe('');
     expect(baseline()).toBeUndefined();
   }, 30000);
 });
