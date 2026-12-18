@@ -233,6 +233,38 @@ describe('Claude turn baselines', () => {
     expect((await invoke('stop')).stdout).toBe('');
     expect(analyses()).toHaveLength(0);
   });
+  it.each(['no connection', 'no working directory'])(
+    'does not read or close a baseline before the %s guard',
+    async (guard) => {
+      await invoke('start');
+      withDb((db) => db.run('UPDATE vortex_turn_baselines SET created_at = 0'));
+      if (guard === 'no connection') harness.state().clearAuth();
+
+      expect(
+        (await invoke('stop', guard === 'no working directory' ? { cwd: '' } : {})).stdout,
+      ).toBe('');
+      expect(baseline()).toBe(initial);
+      expect(analyses()).toHaveLength(0);
+    },
+  );
+  it('does not read baseline state for an agent without that capability', async () => {
+    await invoke('start');
+    withDb((db) => {
+      db.run('UPDATE vortex_turn_baselines SET created_at = 0');
+      db.run(`CREATE TRIGGER fail_baseline_read BEFORE DELETE ON vortex_turn_baselines
+        BEGIN SELECT RAISE(ABORT, 'baseline read not supported'); END`);
+    });
+    harness.cwd.writeFile('src/tracked.ts', BAD);
+
+    const result = await harness.runWithStdin(
+      'hook agent-stop --agent codex',
+      JSON.stringify({ session_id: 'session', cwd: harness.cwd.path }),
+    );
+
+    expect(JSON.parse(result.stdout).decision).toBe('block');
+    expect(baseline()).toBe(initial);
+    expect(analyses().length).toBeGreaterThan(0);
+  });
   it('is silent when recording a baseline fails', async () => {
     await invoke('start');
     withDb((db) => {

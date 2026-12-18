@@ -21,7 +21,7 @@
 import { resolveChangeSet } from '@/commands/analyze/sqaa-changeset.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import type { AnalysisSession } from '@/core/vortex/deep-analysis/db.ts';
-import { closeTurnBaseline, readTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
+import { readTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 
 export interface TurnChanges {
   base?: string;
@@ -33,8 +33,9 @@ export interface TurnChanges {
 export async function resolveTurnChanges(
   session: AnalysisSession,
   cwd: string,
+  recordsTurnBaselines: boolean,
 ): Promise<TurnChanges> {
-  const baseline = readTurnBaseline(session);
+  const baseline = recordsTurnBaselines ? readTurnBaseline(session) : undefined;
   const reachable =
     baseline &&
     /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseline) &&
@@ -42,7 +43,7 @@ export async function resolveTurnChanges(
     (await tryRunGit(['merge-base', '--is-ancestor', baseline, 'HEAD'], cwd)) !== undefined;
   let base = reachable ? baseline : undefined;
   let unavailable: string | undefined;
-  if (!base && session.agent === 'claude') {
+  if (!base && recordsTurnBaselines) {
     base = (await tryRunGit(['merge-base', 'HEAD', '@{upstream}'], cwd))?.trim();
     if (!base)
       unavailable = baseline
@@ -59,8 +60,4 @@ export async function resolveTurnChanges(
       : 'the change set has no analyzable files');
   const notice = unavailable ?? (reachable && head !== baseline ? emptyReason : undefined);
   return { base, baseline, emptyReason, notice };
-}
-
-export function closeCompletedTurn(session: AnalysisSession, baseline?: string): void {
-  if (baseline) closeTurnBaseline(session, baseline);
 }

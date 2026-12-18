@@ -30,29 +30,23 @@ import {
   finishAnalysis,
   resetAnalysisCounterIfIdle,
 } from '@/core/vortex/deep-analysis/state.ts';
-import { readTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
+import { closeTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
 import type { HookCommandResult } from '../hook-command-result.ts';
 import { readStdinJson } from '../stdin.ts';
-import { claudeCodexAdapter } from './agent-adapters/claude-codex-adapter.ts';
+import { claudeAdapter, claudeCodexAdapter } from './agent-adapters/claude-codex-adapter.ts';
 import { copilotAdapter } from './agent-adapters/copilot-adapter.ts';
 import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
-import { closeCompletedTurn, resolveTurnChanges } from './turn-changes.ts';
+import { resolveTurnChanges, type TurnChanges } from './turn-changes.ts';
 import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
 
 const ANALYSIS_LIMIT = 3;
 const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
-  claude: {
-    ...claudeCodexAdapter,
-    emit: (output) => ({
-      ...(output.findings ? { decision: 'block', reason: output.findings } : {}),
-      ...(output.systemMessage ? { systemMessage: output.systemMessage } : {}),
-    }),
-  },
+  claude: claudeAdapter,
   codex: claudeCodexAdapter,
   copilot: copilotAdapter,
   cursor: cursorAdapter,
@@ -66,31 +60,23 @@ export async function agentStop(
   agent: string,
 ): Promise<HookCommandResult> {
   let sessionId: string | undefined;
-  let baseline: string | undefined;
   try {
     if (!Object.hasOwn(ADAPTERS, agent)) return { agentSessionId: null };
     const adapter = ADAPTERS[agent as StopAgent];
     const input = adapter.parse(await readStdinJson<unknown>());
     sessionId = input.sessionId;
-    if (typeof sessionId === 'string' && sessionId.trim())
-      baseline = readTurnBaseline({ agent, session_id: sessionId });
-    const output = await resolveStopAnalysis(ctx, agent, input);
-    if (!output?.findings && sessionId) {
-      tryCloseCompletedTurn({ agent, session_id: sessionId }, baseline);
-    }
+    const output = await resolveStopAnalysis(ctx, agent, input, adapter);
     if (output) process.stdout.write(JSON.stringify(adapter.emit(output)) + '\n');
   } catch (error) {
     logger.debug('Stop analysis skipped', error);
-    if (sessionId && resetAnalysisCounterIfIdle({ agent, session_id: sessionId })) {
-      tryCloseCompletedTurn({ agent, session_id: sessionId }, baseline);
-    }
+    if (sessionId) resetAnalysisCounterIfIdle({ agent, session_id: sessionId });
   }
   return { agentSessionId: sessionId ?? null };
 }
 
 function tryCloseCompletedTurn(session: AnalysisSession, baseline?: string): void {
   try {
-    closeCompletedTurn(session, baseline);
+    if (baseline) closeTurnBaseline(session, baseline);
   } catch (closeError) {
     logger.debug('Turn baseline cleanup failed', closeError);
   }
@@ -106,6 +92,7 @@ async function resolveStopAnalysis(
   ctx: CommandInvocationContext,
   agent: string,
   input: StopInput,
+  adapter: StopAgentAdapter,
 ): Promise<StopOutput | null> {
   if (typeof input.sessionId !== 'string' || input.sessionId.trim() === '') {
     logger.debug('Vortex stop analysis skipped: no session id');
@@ -129,15 +116,41 @@ async function resolveStopAnalysis(
   if (!(await tryRunGit(['rev-parse', '--verify', 'HEAD'], input.cwd))) {
     return skipStopAnalysis(session, 'HEAD is unborn');
   }
-  const turn = await resolveTurnChanges(session, input.cwd);
+  const turn = await resolveTurnChanges(session, input.cwd, adapter.recordsTurnBaselines === true);
+  if (!adapter.supportsSystemMessage) turn.notice = undefined;
+  let output: StopOutput | null = null;
+  try {
+    output = await analyzeTurn(ctx, session, { cwd: input.cwd, turn, connection });
+    return output;
+  } catch (error) {
+    resetAnalysisCounterIfIdle(session);
+    throw error;
+  } finally {
+    if (!output?.findings) tryCloseCompletedTurn(session, turn.baseline);
+  }
+}
+
+async function analyzeTurn(
+  ctx: CommandInvocationContext,
+  session: AnalysisSession,
+  {
+    cwd,
+    turn,
+    connection,
+  }: {
+    cwd: string;
+    turn: TurnChanges;
+    connection: NonNullable<Awaited<ReturnType<CommandInvocationContext['resolveConnection']>>>;
+  },
+): Promise<StopOutput | null> {
   if (turn.emptyReason) {
     skipStopAnalysis(session, turn.emptyReason);
-    return turn.notice && agent === 'claude'
+    return turn.notice
       ? { findings: '', systemMessage: `Vortex analysis was skipped: ${turn.notice}.` }
       : null;
   }
   const options = { base: turn.base };
-  const fingerprint = await fingerprintGitChangeSet(input.cwd, options);
+  const fingerprint = await fingerprintGitChangeSet(cwd, options);
   const acquired = acquireAnalysisLock({ ...session, fingerprint, analysisLimit: ANALYSIS_LIMIT });
   if (!acquired) {
     return skipStopAnalysis(
@@ -148,7 +161,7 @@ async function resolveStopAnalysis(
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {
     const run = await runSqaaAnalysis(
-      { cwd: input.cwd, base: turn.base, forcedDepth: 'DEEP', format: 'json' },
+      { cwd, base: turn.base, forcedDepth: 'DEEP', format: 'json' },
       connection,
       {
         console: ctx.console,
@@ -181,7 +194,7 @@ async function resolveStopAnalysis(
       return skipStopAnalysis(session, 'no complete analysis result is available');
     }
     // Another agent or the user edited files during analysis, so these results are outdated.
-    if ((await fingerprintGitChangeSet(input.cwd, options)) !== fingerprint) {
+    if ((await fingerprintGitChangeSet(cwd, options)) !== fingerprint) {
       return skipStopAnalysis(session, 'the Git change set changed during analysis');
     }
     const result = stopFeedback(run, turn.notice);
