@@ -25,7 +25,7 @@ jobs:
       id-token: write # OIDC → Vault
       contents: read
     steps:
-      - uses: SonarSource/ci-github-actions/update-release-channel@c3a85ac3a2f67f86966e2fb1fdf9a7c1bdc997dc # master
+      - uses: SonarSource/ci-github-actions/update-release-channel@db536569bb1fd5c40122e95035f1a1402bc5c123 # master
         with:
           version: ${{ inputs.version }}
           channel: ${{ inputs.channel }}
