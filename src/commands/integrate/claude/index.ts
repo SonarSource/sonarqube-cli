@@ -31,6 +31,7 @@ import { finalizeAgentInstall } from '../_common/agent-integrate-postlude.ts';
 import { displayAgentIntegratePrelude } from '../_common/agent-integrate-prelude.ts';
 import type { IntegrateAgentOptions } from '../_common/types.ts';
 import { CLAUDE_INTEGRATION_ID, type ClaudeIntegrationOptions } from './declaration.ts';
+import { CLAUDE_MANAGED_HOOKS } from './managed-hooks.ts';
 
 /**
  * Integrate command handler
@@ -48,6 +49,7 @@ export async function integrateClaude(
 
   await finalizeAgentInstall<ClaudeIntegrationOptions>({
     integrationId: CLAUDE_INTEGRATION_ID,
+    managedHooks: CLAUDE_MANAGED_HOOKS,
     attrs: { claudeConfigDir: resolveClaudeConfigDir(), claudeMcpFile: resolveClaudeMcpFile() },
     options,
     auth,
