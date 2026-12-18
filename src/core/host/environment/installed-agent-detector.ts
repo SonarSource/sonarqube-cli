@@ -95,6 +95,21 @@ const AGENT_MARKERS: Record<DetectedAgentId, MarkerResolver> = {
   pi: ({ home, env, platform }) => [resolvePiConfigDir(home, env, platform)],
 };
 
+const AGENT_BINARIES: Partial<Record<DetectedAgentId, string>> = {
+  claude: 'claude',
+  codex: 'codex',
+  copilot: 'copilot',
+  antigravity: 'agy',
+  opencode: 'opencode',
+  devin: 'devin',
+  pi: 'pi',
+};
+
+export function isAgentOnPath(agentId: DetectedAgentId): boolean {
+  const binary = AGENT_BINARIES[agentId];
+  return binary !== undefined && Bun.which(binary) !== null;
+}
+
 export function detectInstalledAgents(
   home: string = homedir(),
   env: NodeJS.ProcessEnv = process.env,

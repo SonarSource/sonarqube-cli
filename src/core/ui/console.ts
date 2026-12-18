@@ -44,6 +44,8 @@ export function phaseItem(
 export interface PhaseOptions {
   titleColor?: ColorFn;
   iconColors?: Partial<Record<StepStatus, ColorFn>>;
+  /** Skip the closing blank line: the next block opens with its own, so two phases would double it. */
+  compact?: boolean;
 }
 
 export interface SelectOption<T> {

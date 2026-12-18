@@ -36,7 +36,7 @@ export async function integrateCopilot(
     printAgentNonInteractiveAlternativeHint(console, 'sonar integrate copilot --non-interactive');
   }
 
-  await displayAgentIntegratePrelude('Copilot', auth, console);
+  await displayAgentIntegratePrelude('copilot', auth, console);
 
   await finalizeAgentInstall<CopilotIntegrationOptions>({
     integrationId: COPILOT_INTEGRATION_ID,

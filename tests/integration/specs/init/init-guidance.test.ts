@@ -87,7 +87,7 @@ describe('sonar init: guidance during the run', () => {
       );
       for (const line of [
         'Sign in',
-        '✓  Signed in as fake-user (already)',
+        '✓  Signed in as fake-user@example.com (already)',
         'Organization',
         `✓  Organization: ${ORG} (already)`,
         'Project',
@@ -117,7 +117,7 @@ describe('sonar init: guidance during the run', () => {
       expect(result.stdout).toContain(
         `Setting up ${basename(harness.cwd.path)}. Sign in is already done.`,
       );
-      expect(result.stdout).toContain('✓  Signed in as fake-user (already)');
+      expect(result.stdout).toContain('✓  Signed in as fake-user@example.com (already)');
       expect(result.stdout).not.toContain('Organization');
     },
     TIMEOUT,
@@ -140,7 +140,7 @@ describe('sonar init: guidance during the run', () => {
       const text = result.stdout;
       const steps = 'sign in, organization, project, coding agents, analysis';
       expect(text).toContain(`Setting up ${basename(harness.cwd.path)} in 5 steps: ${steps}.`);
-      expect(text).toContain('✓  Signed in as fake-user');
+      expect(text).toContain('✓  Signed in as fake-user@example.com');
       expect(text).toContain(`✓  Organization: ${ORG}`);
       expect(text).not.toContain('(already)');
       // The server came from a project file, so nobody was asked where to connect.
@@ -171,7 +171,7 @@ describe('sonar init: guidance during the run', () => {
       expect(result.stdout).toContain(
         `Setting up ${basename(harness.cwd.path)} in 4 steps: sign in, project, coding agents, analysis.`,
       );
-      expect(result.stdout).toContain('✓  Signed in as fake-user');
+      expect(result.stdout).toContain('✓  Signed in as fake-user@example.com');
       expect(result.stdout).not.toContain('(already)');
       expect(result.stdout).not.toContain('Organization');
     },

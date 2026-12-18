@@ -1,1 +1,1 @@
-Onboard this project to SonarQube.
+Onboard this project using the SonarQube CLI.

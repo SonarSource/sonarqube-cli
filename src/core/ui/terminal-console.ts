@@ -378,7 +378,7 @@ export class TerminalConsole implements Console {
       for (const item of items) {
         process.stdout.write(formatPhaseItem(item, iconColors) + '\n');
       }
-      process.stdout.write('\n');
+      if (!opts.compact) process.stdout.write('\n');
       return;
     }
 
@@ -391,7 +391,7 @@ export class TerminalConsole implements Console {
         process.stdout.write(`       ${subItem}\n`);
       }
     }
-    process.stdout.write('\n');
+    if (!opts.compact) process.stdout.write('\n');
   }
 
   intro(title: string, subtitle?: string): void {

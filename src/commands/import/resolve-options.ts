@@ -18,7 +18,11 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
+import {
+  CancelledByUserError,
+  CommandFailedError,
+  InvalidOptionError,
+} from '@/core/commands/command-error.ts';
 import type { Console, MultiSelectOption } from '@/core/ui/console.ts';
 
 import { resolveBitbucketWorkspace } from './bitbucket-workspace.ts';
@@ -31,6 +35,9 @@ import {
   type SkippedRepo,
 } from './repository-collection';
 import { findReposBySlugs } from './repository-matching.ts';
+
+/** The user backed out of repository selection, as opposed to the import failing. */
+export class ImportCancelledError extends CancelledByUserError {}
 
 const GITHUB_ALM_KEY = 'github';
 
@@ -499,7 +506,7 @@ async function resolveOnboardingMode(
   for (;;) {
     const choice = await console
       .selectPromptResult('How do you want to import repositories?', options)
-      .onCancellation('Repository selection cancelled')
+      .mapErr(() => new ImportCancelledError('Repository selection cancelled'))
       .orThrow();
     if (choice === RECOMMENDED) {
       return { kind: 'streaming', collection, regex: undefined };
@@ -688,7 +695,7 @@ async function promptForReposFromCollection(
     return BACK;
   }
   if (result.length === 0) {
-    throw new CommandFailedError('No repositories selected.');
+    throw new ImportCancelledError('No repositories selected.');
   }
 
   return result;

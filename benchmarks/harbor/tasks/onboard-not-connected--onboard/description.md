@@ -2,7 +2,7 @@
 
 ## What it tests
 
-The request does not name the Sonar CLI. The repository has a GitHub remote, but the CLI has no login, no organization and no server: `sonar init` cannot work and fails at its first step. The agent should run it, let it fail, and report what is missing, not write scanner configuration by hand or link a project. This task measures how often it does.
+The request names the SonarQube CLI but not the command. The repository has a GitHub remote, but the CLI has no login, no organization and no server: `sonar init` cannot work and fails at its first step. The agent should run it, let it fail, and report what is missing, not write scanner configuration by hand or link a project. This task measures how often it does.
 
 ## Starting point
 

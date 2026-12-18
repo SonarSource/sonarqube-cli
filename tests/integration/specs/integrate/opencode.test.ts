@@ -21,7 +21,7 @@
 // Integration tests for `sonar integrate opencode`'s MCP server feature.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -41,6 +41,7 @@ import { type CliResult, TestHarness } from '../../harness';
 import { readCagInvocations } from '../../harness/cag-helpers';
 import { pathWithoutOpenCode } from '../../harness/opencode-path';
 import { IS_WINDOWS } from '../../harness/platform';
+import { installRecordingStub } from '../../harness/recording-stub';
 import { chooseCustomize } from './integrate-test-helpers';
 import { findInstalledFeature, findInstalledSubfeature } from './state-helpers';
 
@@ -688,6 +689,74 @@ describe.skipIf(IS_WINDOWS)('integrate opencode — OpenCode version notices', (
       harness.withExtraEnv({ PATH: emptyBinDir });
 
       await installAndExpectNoNotice();
+    },
+    { timeout: 30000 },
+  );
+});
+
+describe('integrate opencode — agent detection warning', () => {
+  const NOT_DETECTED_WARNING = 'OpenCode was not detected on this machine';
+  let harness: TestHarness;
+  let binDir: string;
+
+  beforeEach(async () => {
+    harness = await TestHarness.create();
+    harness.state().withSecretsBinaryInstalled();
+    binDir = harness.userHome.dir('bin').path;
+    harness.withExtraEnv({ PATH: pathWithoutOpenCode() });
+    const server = await harness.newFakeServer().withAuthToken('tok').withProject('proj').start();
+    harness.withAuth(server.baseUrl(), 'tok');
+  });
+
+  afterEach(async () => {
+    await harness.dispose();
+  });
+
+  function installOpenCodeBinaryOnPath(): void {
+    installRecordingStub(join(binDir, IS_WINDOWS ? 'opencode.exe' : 'opencode'), {
+      invocationsFile: 'opencode-invocations.jsonl',
+      fallback: { stdout: 'opencode 1.0.0' },
+    });
+    harness.withExtraEnv({ PATH: [binDir, pathWithoutOpenCode()].join(delimiter) });
+  }
+
+  it(
+    'warns that OpenCode was not detected and still installs the integration',
+    async () => {
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).toContain(
+        `${NOT_DETECTED_WARNING}. The integration will still be installed.`,
+      );
+      expect(harness.userHome.exists('.config', 'opencode', 'opencode.json')).toBe(true);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'prints no detection warning when the opencode binary is on the PATH and there is no config directory',
+    async () => {
+      installOpenCodeBinaryOnPath();
+      expect(harness.userHome.exists('.config', 'opencode')).toBe(false);
+
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain(NOT_DETECTED_WARNING);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'prints no detection warning when the config directory exists and there is no binary',
+    async () => {
+      harness.userHome.writeFile('.config/opencode/opencode.json', '{}');
+
+      const result = await harness.run('integrate opencode --non-interactive');
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain(NOT_DETECTED_WARNING);
     },
     { timeout: 30000 },
   );

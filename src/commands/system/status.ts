@@ -77,16 +77,19 @@ import {
 import { version as VERSION } from '../../../package.json';
 import { supportedIntegrations } from '../integrate';
 import { MCP_CONFIG_RESOURCE_ID } from '../integrate/_common/features/mcp-server-feature.ts';
-import {
-  LEGACY_SONAR_SECRETS_HOOKS_FEATURE_ID,
-  SECRETS_DETECTION_FEATURE_ID,
-} from '../integrate/_common/features/secrets-detection-feature.ts';
 import { isVortexFeature } from '../integrate/_common/vortex.ts';
 import { checkAntigravitySecretsHookFile } from '../integrate/antigravity/health.ts';
 import { resolveAntigravityHooksJsonPathForScope } from '../integrate/antigravity/hooks.ts';
 import { OPENCODE_INTEGRATION_ID } from '../integrate/opencode/declaration.ts';
 import { checkForUpdate, type UpdateCheckResult } from '../update/update-check.ts';
+import { addClaudeManagedHooksStatus } from './status-claude.ts';
 import { renderCodexInstallation } from './status-codex.ts';
+import { findSecretsHookFeatures } from './status-hook-features.ts';
+import {
+  type HooksStatus,
+  managedHooksRecommendations,
+  renderManagedHooks,
+} from './status-managed-hooks.ts';
 import {
   buildVortexJson,
   buildVortexRecommendation,
@@ -139,10 +142,6 @@ export interface SystemStatusOptions {
 type IntegrationConfigStatus = 'configured' | 'invalid' | 'not_configured';
 
 interface McpStatus {
-  config: IntegrationConfigStatus;
-}
-
-interface HooksStatus {
   config: IntegrationConfigStatus;
 }
 
@@ -308,39 +307,16 @@ function getMcpStatusMap(state: CliState): Map<string, McpStatus> {
   return statusMap;
 }
 
-function findAntigravitySecretsHookFeatures(
-  state: CliState,
-): Array<{ scope: 'project' | 'global'; targetRoot: string }> {
-  const features: Array<{ scope: 'project' | 'global'; targetRoot: string }> = [];
-  for (const integration of state.integrations.installed) {
-    if (integration.integrationId !== 'antigravity') {
-      continue;
-    }
-    for (const feature of integration.features) {
-      if (
-        feature.featureId === SECRETS_DETECTION_FEATURE_ID ||
-        feature.featureId === LEGACY_SONAR_SECRETS_HOOKS_FEATURE_ID
-      ) {
-        features.push({ scope: feature.scope, targetRoot: feature.targetRoot });
-      }
-    }
-  }
-  return features;
-}
-
 function getHooksStatusMap(state: CliState): Map<string, HooksStatus> {
-  const hookFeatures = findAntigravitySecretsHookFeatures(state);
-  if (hookFeatures.length === 0) {
-    return new Map();
+  const statuses = new Map<string, HooksStatus>();
+  for (const feature of findSecretsHookFeatures(state, 'antigravity')) {
+    const path = resolveAntigravityHooksJsonPathForScope(feature.scope, feature.targetRoot);
+    statuses.set(`antigravity:${feature.targetRoot}`, {
+      config: checkAntigravitySecretsHookFile(path),
+    });
   }
-
-  const statusMap = new Map<string, HooksStatus>();
-  for (const feature of hookFeatures) {
-    const key = `antigravity:${feature.targetRoot}`;
-    const hooksPath = resolveAntigravityHooksJsonPathForScope(feature.scope, feature.targetRoot);
-    statusMap.set(key, { config: checkAntigravitySecretsHookFile(hooksPath) });
-  }
-  return statusMap;
+  addClaudeManagedHooksStatus(state, statuses);
+  return statuses;
 }
 
 function getInstalledIntegrations(state: CliState): IntegrationInfo[] {
@@ -355,7 +331,7 @@ function getInstalledIntegrations(state: CliState): IntegrationInfo[] {
     const name = supportedIntegrations.get(i.integrationId)?.displayName ?? i.integrationId;
 
     // Collect all unique targetRoots across all features (project and global)
-    const allRoots = [...new Set(i.features.map((f) => f.targetRoot))];
+    const allRoots: string[] = [...new Set(i.features.map((f) => f.targetRoot))];
 
     for (const root of allRoots) {
       const features = i.features.filter((f) => f.targetRoot === root);
@@ -364,10 +340,7 @@ function getInstalledIntegrations(state: CliState): IntegrationInfo[] {
         name,
         path: pathFromFeatures(features),
         mcp: mcpStatusMap.get(`${i.integrationId}:${root}`),
-        hooks:
-          i.integrationId === 'antigravity'
-            ? hooksStatusMap.get(`${i.integrationId}:${root}`)
-            : undefined,
+        hooks: hooksStatusMap.get(`${i.integrationId}:${root}`),
       });
     }
   }
@@ -419,7 +392,8 @@ function mcpStatusLine(mcp: McpStatus): string {
   return integrationConfigStatusLine(mcp.config);
 }
 
-function integrationConfigStatusLine(status: IntegrationConfigStatus): string {
+function integrationConfigStatusLine(status: IntegrationConfigStatus | 'blocked'): string {
+  if (status === 'blocked') return 'BLOCKED';
   if (status === 'not_configured') return 'NOT CONFIGURED';
   if (status === 'invalid') return 'CONFIGURED / INVALID CONFIG';
   return 'CONFIGURED';
@@ -525,7 +499,9 @@ export async function systemStatus(
       (startupError !== null ||
         (containerRuntime !== null && containerRuntime.status !== 'ready'))) ||
     integrations.some((integration) => integration.mcp?.config === 'invalid');
-  const hasHooksIssues = integrations.some((i) => i.hooks?.config === 'invalid');
+  const hasHooksIssues = integrations.some(
+    (i) => i.hooks?.config === 'invalid' || i.hooks?.config === 'blocked',
+  );
 
   const network = await getNetworkConfig();
 
@@ -668,6 +644,9 @@ function buildRecommendations(
     recommendations.push(`Run '${integrateCmd}' to reinstall secrets hook configuration`);
   }
 
+  recommendations.push(
+    ...managedHooksRecommendations(integrations.map((integration) => integration.hooks)),
+  );
   return recommendations;
 }
 
@@ -745,6 +724,7 @@ function printJsonStatus(version: string, data: StatusData, console: Console): v
                 hooks: {
                   configured: hooks.config !== 'not_configured',
                   valid: hooks.config === 'configured',
+                  ...(hooks.managedHooks ? { managedHooks: hooks.managedHooks.policy } : {}),
                 },
               }
             : {}),
@@ -851,6 +831,9 @@ function renderIntegrationsSection(
     }
     if (i.hooks) {
       console.text(`    • Secrets Hook: ${integrationConfigStatusLine(i.hooks.config)}`);
+    }
+    if (i.hooks?.managedHooks) {
+      renderManagedHooks(i.hooks.managedHooks, console);
     }
   }
   if (containerRuntime) console.text(`  • MCP Runtime: ${runtimeStatusLine(containerRuntime)}`);

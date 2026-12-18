@@ -40,7 +40,7 @@ export async function integrateCursor(
     );
   }
 
-  await displayAgentIntegratePrelude('Grok Build', auth, console);
+  await displayAgentIntegratePrelude('cursor', auth, console);
 
   console.warn(
     "Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",

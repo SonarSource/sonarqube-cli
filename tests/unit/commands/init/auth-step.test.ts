@@ -38,7 +38,7 @@ const AUTH = new ResolvedAuth({
 });
 
 describe('resolveInitAuth guidance', () => {
-  const login = () => spyOn(UsersClient.prototype, 'getCurrentUserLogin');
+  const login = () => spyOn(UsersClient.prototype, 'getCurrentUserDisplayName');
 
   afterEach(() => {
     login().mockRestore();
