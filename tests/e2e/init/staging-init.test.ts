@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { rmSync } from 'node:fs';
+import { realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
@@ -109,15 +109,34 @@ for (const region of STAGING_REGIONS) {
         .sort();
     }
 
+    /**
+     * Queues the projects init mapped for deletion and returns their keys. Tolerates a missing or
+     * unparseable config, so a failed run never throws before the cleanup list is filled.
+     */
+    function trackBoundProjects(): string[] {
+      let keys: string[] = [];
+      try {
+        if (harness.cwd.exists(CONFIG_FILE)) {
+          const config = harness.cwd.file(CONFIG_FILE).asJson() as {
+            project?: { projectKey?: string };
+            projects?: Array<{ projectKey?: string }>;
+          };
+          keys = [config.project, ...(config.projects ?? [])].flatMap((entry) =>
+            entry?.projectKey ? [entry.projectKey] : [],
+          );
+        }
+      } catch {
+        // Nothing readable to track; the test's own assertions report the failure.
+      }
+      boundProjectKeys.push(...keys);
+      return keys;
+    }
+
     /** Binds the repository in the bound organization and tracks the project init created, if any. */
     async function bindRepository(remote = BIND_REMOTE) {
       git(['remote', 'add', 'origin', remote], harness.cwd.path);
       const result = await runWithEnv('init --non-interactive --bind', bindCfg);
-      const created = harness.cwd.exists(CONFIG_FILE)
-        ? (harness.cwd.file(CONFIG_FILE).asJson().project as { projectKey?: string } | undefined)
-            ?.projectKey
-        : undefined;
-      if (created) boundProjectKeys.push(created);
+      const [created] = trackBoundProjects();
       return { result, created };
     }
 
@@ -184,12 +203,14 @@ for (const region of STAGING_REGIONS) {
     it(
       'stops with a hint listing only valid options when a folder has no project and nothing can be asked',
       async () => {
-        // Without a remote the key is derived from the directory; the harness already canonicalizes it.
-        const generatedKey = generateProjectProposal(
-          harness.cwd.path,
-          undefined,
-          cfg.org,
-        ).projectKey;
+        // Without a remote the key is derived from the directory, which init may resolve through a symlink.
+        const generatedKeys = [
+          ...new Set(
+            [harness.cwd.path, realpathSync(harness.cwd.path)].map(
+              (path) => generateProjectProposal(path, undefined, cfg.org).projectKey,
+            ),
+          ),
+        ];
         // The exact-key query must find a project that exists, or "found nothing" proves nothing.
         const control = await newProject();
         expect(await projectKeysMatching(control)).toEqual([control]);
@@ -203,7 +224,9 @@ for (const region of STAGING_REGIONS) {
         expect(result.stderr).not.toContain('--bind');
         expect(result.stdout).not.toContain('Created project');
         expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
-        expect(await projectKeysMatching(generatedKey)).toEqual([]);
+        for (const key of generatedKeys) {
+          expect(await projectKeysMatching(key)).toEqual([]);
+        }
       },
       TEST_TIMEOUT_MS,
     );
@@ -244,11 +267,7 @@ for (const region of STAGING_REGIONS) {
         const result = await runWithEnv('init --non-interactive --bind', bindCfg);
 
         // Track what init created before asserting, so a failed assertion still cleans up.
-        const created = harness.cwd.exists(CONFIG_FILE)
-          ? (harness.cwd.file(CONFIG_FILE).asJson().project as { projectKey?: string } | undefined)
-              ?.projectKey
-          : undefined;
-        if (created) boundProjectKeys.push(created);
+        const [created] = trackBoundProjects();
 
         // Comparing the output too makes a failure show why init stopped, not only the exit code.
         expect({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }).toEqual(
@@ -263,7 +282,7 @@ for (const region of STAGING_REGIONS) {
         expect(result.stdout).toContain(`Created project '${created}'`);
         expect(result.stdout).toContain(`/project/overview?id=${created}`);
         // The project exists remotely, not only in the local config.
-        expect(await projectKeysMatching(created!, bindCfg)).toContain(created!);
+        expect(await projectKeysMatching(created, bindCfg)).toContain(created);
       },
       TEST_TIMEOUT_MS,
     );
@@ -282,7 +301,7 @@ for (const region of STAGING_REGIONS) {
         expect(result.stdout).toContain(`already linked to the SonarQube project '${created}'`);
         expect(result.stdout).toContain('Already set up. Nothing changed.');
         expect(configText()).toBe(bound);
-        expect(await projectKeysMatching(created!, bindCfg)).toEqual([created!]);
+        expect(await projectKeysMatching(created, bindCfg)).toEqual([created]);
       },
       TEST_TIMEOUT_MS,
     );
@@ -309,7 +328,7 @@ for (const region of STAGING_REGIONS) {
           organization: BIND_ORG,
           projectKey: created,
         });
-        expect(await projectKeysMatching(created!, bindCfg)).toEqual([created!]);
+        expect(await projectKeysMatching(created, bindCfg)).toEqual([created]);
       },
       TEST_TIMEOUT_MS,
     );
@@ -361,12 +380,11 @@ for (const region of STAGING_REGIONS) {
         const result = await runWithEnv('init angular cpp-scan --bind --non-interactive', bindCfg);
 
         // Track what init created before asserting, so a failed assertion still cleans up.
+        trackBoundProjects();
         const mapped = harness.cwd.exists(CONFIG_FILE)
-          ? ((
-              harness.cwd.file(CONFIG_FILE).asJson() as { projects?: Array<Record<string, string>> }
-            ).projects ?? [])
+          ? (harness.cwd.file(CONFIG_FILE).asJson() as { projects: Array<Record<string, string>> })
+              .projects
           : [];
-        boundProjectKeys.push(...mapped.map((project) => project.projectKey));
 
         expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
           exitCode: 0,
