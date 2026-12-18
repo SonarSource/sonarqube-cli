@@ -59,7 +59,7 @@ function withUtm(url: string, campaign: string): string {
   return browserUrl.toString();
 }
 
-function notLinkedError(auth: ResolvedAuth, orgKey: string): CommandFailedError {
+export function notLinkedError(auth: ResolvedAuth, orgKey: string): CommandFailedError {
   return new CommandFailedError(
     `Organization '${orgKey}' is not linked to your DevOps platform, which binding the repository needs.`,
     {
