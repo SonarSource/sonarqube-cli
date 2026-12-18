@@ -188,6 +188,7 @@ for (const region of STAGING_REGIONS) {
 
         const result = await runWithEnv('init --non-interactive');
 
+        expect(result.exitCode).toBe(0);
         expect(`${result.stdout}${result.stderr}`).toContain(
           `${CONFIG_FILE} links '${missing}', but no such project exists in organization ${cfg.org}.`,
         );
