@@ -68,7 +68,7 @@ describe('Claude turn baselines', () => {
     try {
       return operation(db);
     } finally {
-      db.close();
+      db.close(true);
     }
   }
   function baseline() {
@@ -99,7 +99,7 @@ describe('Claude turn baselines', () => {
     expect(analyses().length).toBeGreaterThan(0);
     expect(baseline()).toBe(initial);
     expect((await invoke('start', { hook_event_name: 'UserPromptSubmit' })).exitCode).toBe(0);
-    expect(baseline()).toBe(git(['rev-parse', 'HEAD'], harness.cwd.path));
+    expect(baseline()).toBe(initial);
     harness.cwd.writeFile('src/tracked.ts', 'export const fixed = Number.isNaN(1);\n');
     response.issues = [];
     expect((await invoke('stop', { stop_hook_active: true })).stdout).toBe('');

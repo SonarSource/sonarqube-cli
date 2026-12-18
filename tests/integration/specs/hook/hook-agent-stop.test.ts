@@ -150,7 +150,7 @@ describe('agent stop hook', () => {
     try {
       return operation(db);
     } finally {
-      db.close();
+      db.close(true);
     }
   }
   function readState(agent: string, sessionId = 'session') {

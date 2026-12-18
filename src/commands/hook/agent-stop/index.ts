@@ -75,11 +75,7 @@ export async function agentStop(
       baseline = readTurnBaseline({ agent, session_id: sessionId });
     const output = await resolveStopAnalysis(ctx, agent, input);
     if (!output?.findings && sessionId) {
-      try {
-        closeCompletedTurn({ agent, session_id: sessionId }, baseline);
-      } catch (closeError) {
-        logger.debug('Turn baseline cleanup failed', closeError);
-      }
+      tryCloseCompletedTurn({ agent, session_id: sessionId }, baseline);
     }
     if (output) process.stdout.write(JSON.stringify(adapter.emit(output)) + '\n');
   } catch (error) {
@@ -91,14 +87,18 @@ export async function agentStop(
         }) + '\n',
       );
     if (sessionId && resetAnalysisCounterIfIdle({ agent, session_id: sessionId })) {
-      try {
-        closeCompletedTurn({ agent, session_id: sessionId }, baseline);
-      } catch (closeError) {
-        logger.debug('Turn baseline cleanup failed', closeError);
-      }
+      tryCloseCompletedTurn({ agent, session_id: sessionId }, baseline);
     }
   }
   return { agentSessionId: sessionId ?? null };
+}
+
+function tryCloseCompletedTurn(session: AnalysisSession, baseline?: string): void {
+  try {
+    closeCompletedTurn(session, baseline);
+  } catch (closeError) {
+    logger.debug('Turn baseline cleanup failed', closeError);
+  }
 }
 
 function skipStopAnalysis(session: AnalysisSession, reason: string): StopOutput | null {

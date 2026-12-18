@@ -82,7 +82,7 @@ function openAndMigrate(dbPath: string): Database {
     return db;
   } catch (error) {
     // Release the handle before quarantining on Windows.
-    db.close();
+    db.close(true);
     throw error;
   }
 }
@@ -115,6 +115,7 @@ export function openAnalysisDb(): Database {
   }
 }
 
+// Finalize statements on close so WAL locks cannot survive until garbage collection.
 // Read-then-write operations serialize across CLI processes and always close their handle.
 export function withAnalysisState<T>(operation: (db: Database, now: number) => T): T {
   const db = openAnalysisDb();
@@ -122,7 +123,7 @@ export function withAnalysisState<T>(operation: (db: Database, now: number) => T
     try {
       return db.transaction(() => operation(db, Math.floor(Date.now() / 1000))).immediate();
     } finally {
-      db.close();
+      db.close(true);
     }
   } catch (cause) {
     throw new CommandFailedError('Could not update Vortex analysis state.', { cause });

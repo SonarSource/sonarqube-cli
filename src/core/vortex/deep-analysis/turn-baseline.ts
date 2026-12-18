@@ -56,8 +56,7 @@ export function openTurnBaseline(session: AnalysisSession, sha: string): void {
     if (hasRunningAnalysesForSession(db, session, now)) return;
     db.prepare(
       `INSERT INTO vortex_turn_baselines (agent, session_id, baseline_sha, created_at)
-      VALUES (?, ?, ?, ?) ON CONFLICT (agent, session_id) DO UPDATE
-      SET baseline_sha = excluded.baseline_sha, created_at = excluded.created_at`,
+      VALUES (?, ?, ?, ?) ON CONFLICT (agent, session_id) DO NOTHING`,
     ).run(session.agent, session.session_id, sha, now);
   });
 }
