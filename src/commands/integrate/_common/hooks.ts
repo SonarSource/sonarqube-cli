@@ -233,7 +233,10 @@ export function removeAgentHooks(document: unknown, markers: string[]): HooksDoc
 function ownsHookEntry(entry: HookConfig | null | undefined, marker: string): boolean {
   return (
     Array.isArray(entry?.hooks) &&
-    entry.hooks.some((hook) => typeof hook.command === 'string' && hook.command.includes(marker))
+    entry.hooks.some(
+      (hook: HookCommand | null | undefined) =>
+        typeof hook?.command === 'string' && hook.command.includes(marker),
+    )
   );
 }
 

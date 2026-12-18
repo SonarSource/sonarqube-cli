@@ -1353,6 +1353,7 @@ describe('integrate claude — hook migration scenarios', () => {
                 matcher: 'Read',
                 hooks: [{ type: 'prompt', prompt: 'Check that this read is safe' }],
               },
+              { matcher: 'x' },
             ],
           },
         }),
@@ -1361,16 +1362,22 @@ describe('integrate claude — hook migration scenarios', () => {
       await setupAndRun(server.baseUrl(), 'tok');
 
       const settings = harness.userHome.file('.claude', 'settings.json').asJson() as {
-        hooks?: { PreToolUse?: Array<{ hooks: Array<{ type: string; command?: string }> }> };
+        hooks?: {
+          PreToolUse?: Array<{
+            matcher?: string;
+            hooks?: Array<{ type: string; command?: string }>;
+          }>;
+        };
       };
       const promptEntry = settings.hooks?.PreToolUse?.find((e) =>
-        e.hooks.some((h) => h.type === 'prompt'),
+        e.hooks?.some((h) => h.type === 'prompt'),
       );
       const sonarEntry = settings.hooks?.PreToolUse?.find((e) =>
-        e.hooks.some((h) => h.command?.includes('sonar-secrets')),
+        e.hooks?.some((h) => h.command?.includes('sonar-secrets')),
       );
       expect(promptEntry).toBeDefined();
       expect(sonarEntry).toBeDefined();
+      expect(settings.hooks?.PreToolUse).toContainEqual({ matcher: 'x' });
     },
     { timeout: 30000 },
   );
@@ -1414,7 +1421,9 @@ describe('integrate claude — hook migration scenarios', () => {
       };
       harness.userHome.writeFile(
         '.claude/settings.json',
-        JSON.stringify({ hooks: { PreToolUse: [promptHook], Notification: 'x' } }),
+        JSON.stringify({
+          hooks: { PreToolUse: [promptHook, { matcher: 'x' }], Notification: 'x' },
+        }),
       );
 
       await setupAndRun(server.baseUrl(), 'tok');
@@ -1427,6 +1436,7 @@ describe('integrate claude — hook migration scenarios', () => {
         hooks?: { PreToolUse?: unknown[]; Notification?: unknown };
       };
       expect(settings.hooks?.PreToolUse).toContainEqual(promptHook);
+      expect(settings.hooks?.PreToolUse).toContainEqual({ matcher: 'x' });
       expect(settings.hooks?.Notification).toBe('x');
     },
     { timeout: 30000 },
