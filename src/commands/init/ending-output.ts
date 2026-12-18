@@ -33,7 +33,6 @@ import {
   renderSummaryBlock,
   SERVER_ANALYSIS,
 } from './single-project-output.ts';
-import { serverBaseUrl } from './steps/mapping.ts';
 
 const NEXT_STEPS = "What's next";
 const MONOREPO_ANALYSIS = 'Monorepo projects are analyzed in CI.';
@@ -64,7 +63,7 @@ export function renderStopped(
       `Run sonar integrate for secrets scanning${declined ? ' in your coding agents' : ''}. It works without ${declined ? 'a project' : 'an organization'}`,
     );
   }
-  console.note(steps, NEXT_STEPS);
+  console.note(steps, NEXT_STEPS, { wrap: true });
   console.info(
     declined ? 'Setup stopped. No project was set up.' : 'Setup stopped at Organization.',
   );
@@ -160,17 +159,14 @@ export function renderMonorepoClosing(
   }
   const server = auth.connectionType === 'on-premise';
   if (counts.changed > 0) {
-    console.phase('Analysis', [
-      { text: server ? SERVER_ANALYSIS_NOW : MONOREPO_ANALYSIS, status: 'info' },
-    ]);
+    console.phase(
+      'Analysis',
+      [{ text: server ? SERVER_ANALYSIS_NOW : MONOREPO_ANALYSIS, status: 'info' }],
+      { compact: true },
+    );
     renderSummaryBlock(auth, console, changes, summaryItems(counts));
   }
-  if (auth.orgKey && !server) {
-    console.print(
-      `Projects: ${serverBaseUrl(auth)}/organizations/${encodeURIComponent(auth.orgKey)}/projects`,
-    );
-  }
-  console.note(nextSteps(server, counts.changed, changes), NEXT_STEPS);
+  console.note(nextSteps(server, counts.changed, changes), NEXT_STEPS, { wrap: true });
   lastLine(console, counts, changes);
 }
 

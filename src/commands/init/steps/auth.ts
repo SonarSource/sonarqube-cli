@@ -90,7 +90,7 @@ export async function resolveInitAuth(
 /** The name is a courtesy for the guidance: a failed lookup leaves the line without it. */
 function currentLogin(ctx: CommandInvocationContext, auth: ResolvedAuth): Promise<string | null> {
   const { httpClient } = ctx.withAuth(auth).connection;
-  return new UsersClient(httpClient).getCurrentUserLogin().match(
+  return new UsersClient(httpClient).getCurrentUserDisplayName().match(
     (login) => login,
     () => null,
   );

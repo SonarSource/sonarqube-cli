@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import type { BoundNewPath } from '@/commands/init/init-outcome.ts';
 import { runBoundNew } from '@/commands/init/steps/bind.ts';
+import { bindNewRoots } from '@/commands/init/steps/monorepo-bind.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { SONARCLOUD_URL } from '@/core/config-constants.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
@@ -88,5 +89,37 @@ describe('runBoundNew without preflight metadata', () => {
       "You must be an administrator of organization 'org'",
     );
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('bindNewRoots dry run for an unlinked organization', () => {
+  let fetchSpy: ReturnType<typeof spyOn>;
+
+  afterEach(() => {
+    fetchSpy?.mockRestore();
+  });
+
+  const roots = ['a', 'b'].map((name) => ({
+    path: name,
+    projectRoot: `/project/${name}`,
+    projectKey: `org_${name}`,
+    projectName: name,
+  }));
+
+  it('fails without a terminal, as the real run does', async () => {
+    fetchSpy = mockFetch({ organizations: [{ key: 'org', actions: { admin: true } }] });
+
+    // eslint-disable-next-line @typescript-eslint/await-thenable
+    await expect(bindNewRoots(roots, PATH.remote, deps())).rejects.toThrow(
+      "Organization 'org' is not linked to your DevOps platform",
+    );
+  });
+
+  it('previews the authorization with a terminal', async () => {
+    fetchSpy = mockFetch({ organizations: [{ key: 'org', actions: { admin: true } }] });
+
+    const results = await bindNewRoots(roots, PATH.remote, { ...deps(), interactive: true });
+
+    expect(results?.map((result) => result.kind)).toEqual(['would-bind', 'would-bind']);
   });
 });

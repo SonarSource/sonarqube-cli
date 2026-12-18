@@ -303,7 +303,6 @@ describe('init folder arguments', () => {
       'Summary',
       '2 SonarQube projects: 2 linked',
       'Saved .sonar-config.json (2 folders)',
-      `Projects: ${server.recordedAuthServerUrl()}/organizations/my-org/projects`,
       "What's next",
       'Commit .sonar-config.json.',
       'Add SonarQube analysis for each folder to your CI: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/monorepo-support',
