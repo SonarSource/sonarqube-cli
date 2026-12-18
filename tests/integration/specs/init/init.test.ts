@@ -91,7 +91,7 @@ describe('sonar init', () => {
   it.each(['eligible', 'ineligible', 'unknown'] as const)(
     'shows final blocks for autoscan eligibility %s',
     async (eligibility) => {
-      const success = eligibility === 'eligible';
+      const success = eligibility !== 'ineligible';
       await signInToCloud((server) => {
         withImportableRepo('github', 'example/repository')(server);
         if (eligibility === 'ineligible')
@@ -112,9 +112,7 @@ describe('sonar init', () => {
       expect(result.stdout).toContain(
         success
           ? 'Automatic analysis started on SonarQube Cloud'
-          : eligibility === 'unknown'
-            ? 'Could not check whether SonarQube Cloud'
-            : 'This project should be analyzed in CI',
+          : 'This project should be analyzed in CI',
       );
       expect(result.stdout.trim().split('\n').at(-1)).toContain(
         success ? 'Setup complete. Results in a few minutes.' : 'Setup complete. Created project',

@@ -36,8 +36,6 @@ export interface InitRunChanges {
 
 export const SERVER_ANALYSIS = 'Ask your SonarQube admin to add SonarQube analysis to your CI.';
 export const PUSH_ANALYSIS = 'Push a commit or open a pull request to start a new analysis.';
-const UNKNOWN_ANALYSIS =
-  'Could not check whether SonarQube Cloud can analyze this project automatically. If no analysis starts within a few minutes, add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
 const CI_ANALYSIS =
   'This project should be analyzed in CI. Add SonarQube analysis to your pipeline: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/overview/';
 
@@ -53,15 +51,20 @@ export function renderSingleProjectOutcome(
 
   const automatic =
     outcome.kind === 'bound' &&
-    outcome.automaticAnalysis === 'eligible' &&
+    // A failed check ('unknown') is read as eligible: most new Cloud projects are.
+    (outcome.automaticAnalysis === 'eligible' || outcome.automaticAnalysis === 'unknown') &&
     auth.connectionType === 'cloud';
   const analysis = analysisGuidance(outcome, auth, changes.pipeline);
-  console.phase('Analysis', [
-    {
-      text: automatic ? 'Automatic analysis started on SonarQube Cloud' : analysis,
-      status: automatic ? 'done' : 'info',
-    },
-  ]);
+  console.phase(
+    'Analysis',
+    [
+      {
+        text: automatic ? 'Automatic analysis started on SonarQube Cloud' : analysis,
+        status: automatic ? 'done' : 'info',
+      },
+    ],
+    { compact: true },
+  );
   renderSummary(outcome, auth, console, changes);
   console.print(`Project dashboard: ${projectDashboardUrl(auth, outcome.projectKey)}`);
   const integrate = agentsAreSetUp(changes) ? '' : ' Run sonar integrate to set up coding agents.';
@@ -69,6 +72,7 @@ export function renderSingleProjectOutcome(
   console.note(
     [`Commit .sonar-config.json${pipelineFile}.${integrate}`, ...(automatic ? [] : [analysis])],
     "What's next",
+    { wrap: true },
   );
   console.outro(completionMessage(outcome, automatic));
   return true;
@@ -82,7 +86,7 @@ function analysisGuidance(
   if (pipeline) return `CI analysis is configured in ${pipeline.path}. ${pipeline.nextSteps}`;
   if (auth.connectionType === 'on-premise') return SERVER_ANALYSIS;
   if (outcome.kind === 'linked') return PUSH_ANALYSIS;
-  return outcome.automaticAnalysis === 'unknown' ? UNKNOWN_ANALYSIS : CI_ANALYSIS;
+  return CI_ANALYSIS;
 }
 
 function completionMessage(

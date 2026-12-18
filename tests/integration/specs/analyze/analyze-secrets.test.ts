@@ -37,7 +37,7 @@ import {
   readStatsRuleDescriptions,
 } from '../../../_common/stats-helpers.ts';
 import { readAnalysisEvents } from '../../../_common/telemetry-helpers';
-import { TestHarness } from '../../harness';
+import { IS_WINDOWS, TestHarness } from '../../harness';
 import { readScaScannerInvocations, readSecretsScanArgvs } from '../../harness/recording-stub.ts';
 import { commitFile, initGitRepo, stageFile } from '../hook/git-test-helpers';
 
@@ -228,6 +228,43 @@ describe('analyze secrets', () => {
       const result = await harness.run('analyze secrets clean.js');
 
       expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain('Download failed: 404');
+      expect(result.stderr).toContain('Check network access and proxy settings');
+      expect(harness.cliHome.file('bin', 'sonar-secrets').exists()).toBe(false);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'shows a network hint when the binaries host is unreachable',
+    async () => {
+      harness.withAuth(FAKE_SERVER, 'fake-token');
+      harness.cwd.writeFile('clean.js', CLEAN_CONTENT);
+
+      const result = await harness.run('analyze secrets clean.js', {
+        extraEnv: { SONARQUBE_CLI_BINARIES_URL: 'http://127.0.0.1:1' },
+      });
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain('Download failed');
+      expect(result.stderr).toContain('Check network access and proxy settings');
+      expect(harness.cliHome.file('bin', 'sonar-secrets').exists()).toBe(false);
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'shows a network hint when the connection drops while the binary is downloading',
+    async () => {
+      await harness.newFakeBinariesServer().truncatedBodies().start();
+      harness.withAuth(FAKE_SERVER, 'fake-token');
+      harness.cwd.writeFile('clean.js', CLEAN_CONTENT);
+
+      const result = await harness.run('analyze secrets clean.js');
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain('Download failed');
+      expect(result.stderr).toContain('Check network access and proxy settings');
       expect(harness.cliHome.file('bin', 'sonar-secrets').exists()).toBe(false);
     },
     { timeout: 30000 },
@@ -826,6 +863,30 @@ describe('analyze secrets', () => {
 
         expect(result.exitCode).toBe(SCAN_ERROR_EXIT_CODE);
         expect(result.stdout + result.stderr).toContain('sonar-secrets crashed');
+      },
+      { timeout: 30000 },
+    );
+  });
+
+  describe('analyze --format json with a killed scanner', () => {
+    it(
+      'reports the killed scanner as an error instead of as secrets found',
+      async () => {
+        initGitRepo(harness.cwd.path);
+        harness.withAuth(FAKE_SERVER, 'fake-token');
+        harness.cwd.writeFile('app.js', CLEAN_CONTENT);
+        harness.state().withSecretsBinaryResponding({ signal: 'SIGKILL' });
+
+        const result = await harness.run('analyze --format json --file app.js');
+
+        expect(result.exitCode).toBe(1);
+        const report = JSON.parse(result.stdout) as {
+          secrets: { issues: unknown[]; error?: string };
+        };
+        expect(report.secrets.issues).toEqual([]);
+        expect(report.secrets.error).toContain(
+          IS_WINDOWS ? 'unexpected code 1' : 'terminated by signal SIGKILL',
+        );
       },
       { timeout: 30000 },
     );

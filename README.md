@@ -48,7 +48,7 @@ The SonarQube CLI integrates enterprise-grade static analysis into your developm
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
   - [Step 1: Install](#step-1-install)
-  - [Fastest path: `sonar init` (beta)](#fastest-path-sonar-init-beta)
+  - [Fastest path: `sonar init`](#fastest-path-sonar-init)
   - [Manual / step-by-step path](#manual--step-by-step-path)
   - [Step 2: Authenticate](#step-2-authenticate)
   - [Step 3: Try Basic Commands](#step-3-try-basic-commands)
@@ -76,7 +76,7 @@ The SonarQube CLI is designed for three distinct use cases:
    # Now Claude Code will automatically scan for secrets before processing your code
    ```
 
-2. **🖥️ Interactive CLI** — Start with `sonar init` (beta) to set up your repository, then run commands directly in your terminal to scan code, check issues, and manage SonarQube projects
+2. **🖥️ Interactive CLI** — Start with `sonar init` to set up your repository, then run commands directly in your terminal to scan code, check issues, and manage SonarQube projects
 
    ```bash
    sonar list issues --project my-app
@@ -148,7 +148,7 @@ sonar --version
 
 **Note:** Restart your terminal after using the install scripts so your updated `PATH` is reloaded. Homebrew manages `PATH` automatically, and Mise assumes its shell activation is already configured.
 
-### Fastest path: `sonar init` (beta)
+### Fastest path: `sonar init`
 
 Run this command from your repository:
 

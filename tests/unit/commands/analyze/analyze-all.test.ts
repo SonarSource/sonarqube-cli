@@ -142,4 +142,16 @@ describe('analyzeAll --format json: SecretsReport.warnings', () => {
     expect(parsed.secrets.warnings).toEqual(['scan was incomplete']);
     expect(parsed.secrets.issues).toHaveLength(1);
   });
+
+  it('reports a spawn rejection as secrets.error in the JSON report', async () => {
+    spawnSpy.mockRejectedValue(new Error('Scan timed out after 60000ms'));
+
+    await analyzeAll({ file: ['test.ts'], format: 'json' }, FAKE_AUTHENTICATED_CONTEXT);
+
+    const prints = fake.calls.filter((c) => c.method === 'print').map((c) => String(c.args[0]));
+    const parsed = JSON.parse(prints[0]) as { secrets: { issues: unknown[]; error?: string } };
+    expect(parsed.secrets.issues).toEqual([]);
+    expect(parsed.secrets.error).toContain('timed out');
+    expect(process.exitCode).toBe(1);
+  });
 });

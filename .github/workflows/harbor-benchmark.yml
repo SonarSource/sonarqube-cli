@@ -7,10 +7,6 @@ on:
         description: "Task: secrets-context--prompt"
         type: boolean
         default: true
-      task_onboard_new_project_read_only_set_up:
-        description: "Task: onboard-new-project-read-only--set-up"
-        type: boolean
-        default: true
       task_onboard_new_project_read_only_onboard:
         description: "Task: onboard-new-project-read-only--onboard"
         type: boolean

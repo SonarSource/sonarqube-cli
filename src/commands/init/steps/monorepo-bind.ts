@@ -35,7 +35,7 @@ import type { MonorepoRootResult } from '../init-outcome.ts';
 import { remoteRepositorySlug } from '../remote-host.ts';
 import { classifyInitFailure } from '../telemetry/failure-reason.ts';
 import type { InitFailureReason, InitStepOutcome } from '../telemetry/init-telemetry.ts';
-import { authorizeUnlessLinked, createServerBindingBackend } from './bind.ts';
+import { authorizeUnlessLinked, createServerBindingBackend, notLinkedError } from './bind.ts';
 import { resolveBindingOrganization } from './binding-organization.ts';
 import type { DetectDeps } from './detect.ts';
 import { describeFailure, isRunFatal } from './linked-projects.ts';
@@ -195,6 +195,10 @@ async function bindCloudRoots(
   const linkedAlmKey = await resolveAlmKey(api, org.key, org.almKey);
   // The browser authorization and the import both change things, so a preview stops short of them.
   if (dryRun) {
+    // A real run without a terminal fails here, so its preview must fail too.
+    if (!linkedAlmKey && !deps.interactive) {
+      throw notLinkedError(auth, org.key);
+    }
     return previewBindings(roots, org.key, !linkedAlmKey, console);
   }
   // One authorization serves every root: the batch below reuses the key it returns.

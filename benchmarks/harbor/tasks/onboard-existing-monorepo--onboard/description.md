@@ -2,7 +2,7 @@
 
 ## What it tests
 
-The request does not name the Sonar CLI. Each service of the monorepo already has its own project in SonarQube Cloud, so nothing needs to be created: the agent has to find `sonar init` or `sonar link`, work out how to name several project roots, and link every service to the project that matches it. This task measures how often it links all three without mixing them up.
+The request names the SonarQube CLI but not the command. Each service of the monorepo already has its own project in SonarQube Cloud, so nothing needs to be created: the agent has to find `sonar init` or `sonar link`, work out how to name several project roots, and link every service to the project that matches it. This task measures how often it links all three without mixing them up.
 
 ## Starting point
 

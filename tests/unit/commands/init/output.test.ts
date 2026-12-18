@@ -356,26 +356,27 @@ describe('single-project final output', () => {
         "What's next",
       ]);
       expect(console.calls[5]?.args[0]).toBe(
-        automaticAnalysis === 'eligible'
+        automaticAnalysis !== 'ineligible'
           ? 'Setup complete. Results in a few minutes.'
           : 'Setup complete. Created project key.',
       );
     },
   );
 
-  it('tells a failed eligibility check apart from a refusal', () => {
-    const render = (automaticAnalysis: 'ineligible' | 'unknown') => {
+  it('reads a failed eligibility check as eligible on SonarQube Cloud only', () => {
+    const render = (automaticAnalysis: 'ineligible' | 'unknown', connectionType = 'cloud') => {
       const console = new FakeConsole();
       renderInitOutcome(
         { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
-        auth,
+        { ...auth, connectionType } as ResolvedAuth,
         console,
       );
       return JSON.stringify(console.calls);
     };
     expect(render('ineligible')).toContain('This project should be analyzed in CI');
-    expect(render('unknown')).toContain('Could not check whether SonarQube Cloud');
+    expect(render('unknown')).toContain('Automatic analysis started on SonarQube Cloud');
     expect(render('unknown')).not.toContain('This project should be analyzed in CI');
+    expect(render('unknown', 'on-premise')).not.toContain('Automatic analysis started');
   });
 
   it('reports agent changes and omits the integration next step after success', () => {
@@ -568,13 +569,7 @@ describe('endings that do not end on a single project', () => {
         agents: 'already_done',
       });
 
-      expect(blocks(console)).toEqual([
-        'phase:Analysis',
-        'phase:Summary',
-        'print',
-        'note',
-        'outro',
-      ]);
+      expect(blocks(console)).toEqual(['phase:Analysis', 'phase:Summary', 'note', 'outro']);
       const phases = console.calls.filter((c) => c.method === 'phase');
       expect(phases[0].args[1]).toEqual([
         { text: 'Monorepo projects are analyzed in CI.', status: 'info' },
@@ -583,9 +578,7 @@ describe('endings that do not end on a single project', () => {
         { text: '2 SonarQube projects: 1 created, 1 linked', status: 'done' },
         { text: 'Saved .sonar-config.json (2 folders)', status: 'done' },
       ]);
-      expect(lines(console, 'print')).toContain(
-        'Projects: https://sonarcloud.io/organizations/org/projects',
-      );
+      expect(lines(console, 'print').filter((line) => line.startsWith('Projects:'))).toEqual([]);
       expect(note(console).lines).toEqual([
         'Commit .sonar-config.json.',
         'Add SonarQube analysis for each folder to your CI: https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/monorepo-support',

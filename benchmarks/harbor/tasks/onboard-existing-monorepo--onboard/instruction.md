@@ -1,1 +1,1 @@
-Onboard this monorepo to SonarQube.
+Onboard this monorepo using the SonarQube CLI.

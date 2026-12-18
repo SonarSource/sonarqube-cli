@@ -27,12 +27,13 @@ import { agentPostToolUse } from './hook/agent-post-tool-use.ts';
 import { agentPromptSubmit } from './hook/agent-prompt-submit.ts';
 import { agentSecretsMasking } from './hook/agent-secrets-masking/index.ts';
 import { agentSessionStart } from './hook/agent-session-start';
+import { agentStop } from './hook/agent-stop/index.ts';
+import { agentTurnStart } from './hook/agent-turn-start.ts';
 import { antigravityPreToolUse } from './hook/antigravity-pre-tool-use.ts';
 import { claudePostToolUseFailure } from './hook/claude-post-tool-use-failure.ts';
 import { claudePreToolUse } from './hook/claude-pre-tool-use.ts';
 import { codexPostToolUse } from './hook/codex-post-tool-use.ts';
 import { codexPromptSubmit } from './hook/codex-prompt-submit.ts';
-import { registerCompletionCommands } from './hook/completion-commands.ts';
 import { copilotPreToolUse } from './hook/copilot-pre-tool-use.ts';
 import { cursorPreFileRead } from './hook/cursor-pre-file-read.ts';
 import { cursorPreToolUse } from './hook/cursor-pre-tool-use.ts';
@@ -188,7 +189,24 @@ export function registerHookCommands(
       ),
     );
 
-  registerCompletionCommands(hookCommand, handleHookInvocation);
+  hookCommand
+    .command('agent-stop')
+    .description('Run deep Vortex analysis before an agent finishes')
+    .requiredOption(
+      '--agent <agent>',
+      'Agent whose hook input and output format to use (claude|codex|copilot|cursor|devin|opencode|pi)',
+    )
+    .anonymousAction(
+      handleHookInvocation((ctx, options: { agent: string }) => agentStop(ctx, options.agent)),
+    );
+
+  hookCommand
+    .command('agent-turn-start')
+    .description('Record the Git baseline at the start of an agent turn')
+    .requiredOption('--agent <agent>', 'Agent whose turn-start input to use (claude)')
+    .anonymousAction(
+      handleHookInvocation((_ctx, options: { agent: string }) => agentTurnStart(options.agent)),
+    );
 
   hookCommand
     .command('codex-post-tool-use')

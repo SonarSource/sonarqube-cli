@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as openpgp from 'openpgp';
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import {
   verifyBinarySignature,
   verifyPgpSignature,
@@ -81,10 +82,15 @@ describe('verifyPgpSignature', () => {
   it('throws when the signature was made by a different key', async () => {
     const { privateKey: otherPrivateKey } = await generateKeyPair();
     const signatureFromOtherKey = await sign(binaryContent, otherPrivateKey);
-    // eslint-disable-next-line @typescript-eslint/await-thenable
-    await expect(
-      verifyPgpSignature(binaryContent, signatureFromOtherKey, armoredPublicKey),
-    ).rejects.toThrow('Binary signature verification failed');
+
+    const error = await verifyPgpSignature(
+      binaryContent,
+      signatureFromOtherKey,
+      armoredPublicKey,
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CommandFailedError);
+    expect((error as CommandFailedError).message).toContain('Binary signature verification failed');
   });
 });
 

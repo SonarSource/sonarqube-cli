@@ -351,7 +351,6 @@ export function registerProjectCommands(COMMAND_TREE: SonarCommand): void {
       'Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)',
     )
     .description(INIT_DESCRIPTION)
-    .stage(Stage.Beta())
     .rootHelp({
       category: 'setup',
       summary: 'Set up SonarQube for this project',
