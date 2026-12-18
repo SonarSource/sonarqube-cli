@@ -48,7 +48,7 @@ export async function handleSqaaPostToolUse(
 ): Promise<ClaudePostToolUseResult | { decision: 'notice'; message: string }> {
   const filePath = payload.tool_input?.file_path;
   if (!filePath) return { decision: 'none' };
-  const result = await analyzeEditedSqaaFile(filePath, ctx, callerCommand);
+  const result = await analyzeEditedSqaaFile(filePath, ctx, callerCommand, payload.session_id);
   if (!result) return { decision: 'none' };
   if (result.kind === 'forbidden') {
     const wrote = await emitVortexUnavailableHookNotice(result.connection);

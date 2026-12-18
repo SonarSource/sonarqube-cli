@@ -67,6 +67,7 @@ describe('SqaaDelegatedBackend', () => {
   const underTest = new SqaaDelegatedBackend('/bin/cag', {
     organizationId: 'org-uuid',
     syncFileSources: false,
+    sendSessionDiff: true,
   });
 
   beforeEach(() => {

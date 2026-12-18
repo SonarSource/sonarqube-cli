@@ -57,6 +57,7 @@ function runEditedSqaaAnalysis(
   connection: SonarConnection,
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
+  sessionId: string | undefined,
 ) {
   // `format` in the options too: it is what skips the large change set confirmation.
   return runSqaaAnalysis({ ...target, forcedDepth: 'STANDARD', format: 'json' }, connection, {
@@ -67,6 +68,7 @@ function runEditedSqaaAnalysis(
     ctx,
     telemetryCallerCommand: callerCommand,
     telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
+    sessionId,
     console: ctx.console,
     format: 'json',
   });
@@ -76,11 +78,18 @@ export async function analyzeEditedSqaaFile(
   filePath: string,
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
+  sessionId: string | undefined,
 ): Promise<EditedFileResult | null> {
   if (!existsSync(filePath)) return null;
   const connection = await ctx.resolveConnection();
   if (!connection) return null;
-  const run = await runEditedSqaaAnalysis({ editedFile: filePath }, connection, ctx, callerCommand);
+  const run = await runEditedSqaaAnalysis(
+    { editedFile: filePath },
+    connection,
+    ctx,
+    callerCommand,
+    sessionId,
+  );
   if (!run) return null;
   const { prepared, tally } = run;
   if (prepared.files.displayPaths.length === 0) {
@@ -110,6 +119,7 @@ export async function analyzeEditedSqaaFiles(
   filePaths: string[],
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
+  sessionId: string | undefined,
 ): Promise<EditedFileResult | null> {
   const connection = await ctx.resolveConnection();
   if (!connection) return null;
@@ -118,6 +128,7 @@ export async function analyzeEditedSqaaFiles(
     connection,
     ctx,
     callerCommand,
+    sessionId,
   );
   if (!run) return null;
   const { prepared, tally } = run;
