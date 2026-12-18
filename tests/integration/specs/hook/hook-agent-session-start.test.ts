@@ -24,6 +24,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { A3S_CHANGED_LINES_ONLY_FLAG } from '@/commands/analyze/sqaa-backend.ts';
+
 import type { CliResult } from '../../harness';
 import { TestHarness } from '../../harness';
 import { type CagInvocation, readCagInvocations } from '../../harness/cag-helpers';
@@ -107,6 +109,8 @@ describe('sonar hook agent-session-start', () => {
         sessionContextStdout: cagStdout,
         sessionContextExitCode: cagExitCode,
       });
+      // The snapshot evaluates its flag whenever CAG is installed: seeded decisions keep LaunchDarkly offline.
+      if (isAuthenticated) harness.state().withFeatureFlags({});
     }
   }
 
@@ -756,4 +760,138 @@ describe('sonar hook agent-session-start', () => {
     },
     { timeout: 30000 },
   );
+
+  describe('session snapshot', () => {
+    function snapshotInvocations(): CagInvocation[] {
+      return readCagInvocations(harness).filter(
+        (i) => i.argv[0] === 'session' && i.argv[1] === 'snapshot',
+      );
+    }
+
+    async function startSession(
+      eventName: string,
+      changedLinesOnly = true,
+      options: SetupOptions = {},
+    ): Promise<CliResult> {
+      await setup(options);
+      harness.state().withFeatureFlags({ [A3S_CHANGED_LINES_ONLY_FLAG]: changedLinesOnly });
+      initGitRepo(harness.cwd.path);
+      harness.cwd.writeFile('pkg/.keep', '');
+      return runHook('claude', {
+        session_id: 'sess-1',
+        cwd: join(harness.cwd.path, 'pkg'),
+        hook_event_name: eventName,
+      });
+    }
+
+    it(
+      'snapshots the git root at session start without changing the hook output',
+      async () => {
+        const before = Date.now();
+
+        const result = await startSession('SessionStart');
+
+        expect(JSON.parse(result.stdout.trim())).toEqual({
+          hookSpecificOutput: {
+            hookEventName: 'SessionStart',
+            additionalContext: EXPECTED_CONTEXT,
+          },
+        });
+        const [snapshot] = snapshotInvocations();
+        expect(snapshot.argv.slice(0, 6)).toEqual([
+          'session',
+          'snapshot',
+          '--session-id',
+          'sess-1',
+          '--root',
+          harness.cwd.path,
+        ]);
+        expect(snapshot.argv[6]).toBe('--started-at-ms');
+        const startedAtMs = Number(snapshot.argv[7]);
+        expect(startedAtMs).toBeGreaterThanOrEqual(before);
+        expect(startedAtMs).toBeLessThanOrEqual(Date.now());
+        expect(snapshot.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+      },
+      TEST_TIMEOUT,
+    );
+
+    it(
+      'does not snapshot at subagent start, which reuses the parent session id',
+      async () => {
+        await startSession('SubagentStart');
+
+        expect(snapshotInvocations()).toEqual([]);
+        expect(cagSessionStartInvocations()).toHaveLength(1);
+      },
+      TEST_TIMEOUT,
+    );
+
+    it.each([
+      {
+        agent: 'claude',
+        payload: (id: string, cwd: string) => ({
+          session_id: id,
+          cwd,
+          hook_event_name: 'SessionStart',
+        }),
+      },
+      {
+        agent: 'codex',
+        payload: (id: string, cwd: string) => ({
+          session_id: id,
+          cwd,
+          hook_event_name: 'SessionStart',
+        }),
+      },
+      {
+        agent: 'devin',
+        payload: (id: string, cwd: string) => ({
+          session_id: id,
+          cwd,
+          hook_event_name: 'SessionStart',
+        }),
+      },
+      { agent: 'copilot', payload: (id: string, cwd: string) => ({ sessionId: id, cwd }) },
+      {
+        agent: 'cursor',
+        payload: (id: string, cwd: string) => ({ conversation_id: id, workspace_roots: [cwd] }),
+      },
+      { agent: 'pi', payload: (id: string, cwd: string) => ({ sessionID: id, cwd }) },
+    ])(
+      'snapshots the session $agent reports at its session start',
+      async ({ agent, payload }) => {
+        await setup();
+        harness.state().withFeatureFlags({ [A3S_CHANGED_LINES_ONLY_FLAG]: true });
+        initGitRepo(harness.cwd.path);
+
+        await runHook(agent, payload(`sess-${agent}`, harness.cwd.path));
+
+        expect(snapshotInvocations().map((i) => i.argv.slice(2, 4))).toEqual([
+          ['--session-id', `sess-${agent}`],
+        ]);
+      },
+      TEST_TIMEOUT,
+    );
+
+    it(
+      'does not snapshot outside a SonarQube project',
+      async () => {
+        await startSession('SessionStart', true, { isProjectDiscoverable: false });
+
+        expect(snapshotInvocations()).toEqual([]);
+      },
+      TEST_TIMEOUT,
+    );
+
+    it(
+      'does not snapshot when changed-lines filtering is off',
+      async () => {
+        await startSession('SessionStart', false);
+
+        expect(snapshotInvocations()).toEqual([]);
+        expect(cagSessionStartInvocations()).toHaveLength(1);
+      },
+      TEST_TIMEOUT,
+    );
+  });
 });

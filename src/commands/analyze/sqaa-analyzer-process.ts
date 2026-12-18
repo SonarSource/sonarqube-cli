@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// The Vortex analysis command the CAG binary hosts: `analyze`.
+// The Vortex analysis commands the CAG binary hosts: `analyze`, and the session snapshot its diffs compare against.
 
 import {
   type CagSubprocessResult,
@@ -47,4 +47,39 @@ export async function runSqaaAnalyze(p: RunSqaaAnalyzeParams): Promise<CagSubpro
     stdinData: p.request,
     timeoutMs: ANALYZE_TIMEOUT_MS,
   });
+}
+
+// The binary hands the snapshot to a detached worker and exits at once.
+const SESSION_SNAPSHOT_TIMEOUT_MS = 5_000;
+
+export interface StartSqaaSessionSnapshotParams {
+  sessionId: string;
+  root: string;
+  startedAtMs: number;
+}
+
+/** Snapshots `root` as the baseline of the agent session's changed lines. */
+export async function startSqaaSessionSnapshot(
+  binaryPath: string,
+  p: StartSqaaSessionSnapshotParams,
+): Promise<CagSubprocessResult> {
+  return runCagSubprocess(
+    binaryPath,
+    [
+      'session',
+      'snapshot',
+      '--session-id',
+      p.sessionId,
+      '--root',
+      p.root,
+      '--started-at-ms',
+      String(p.startedAtMs),
+    ],
+    // The snapshot needs no credentials, so none reach the detached worker.
+    {
+      projectRoot: p.root,
+      env: await buildContextAugmentationEnv({}),
+      timeoutMs: SESSION_SNAPSHOT_TIMEOUT_MS,
+    },
+  );
 }
