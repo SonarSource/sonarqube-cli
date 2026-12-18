@@ -28,9 +28,12 @@ export interface StopInput {
 
 export interface StopOutput {
   findings: string;
+  systemMessage?: string;
 }
 
 export interface StopAgentAdapter {
+  supportsSystemMessage?: boolean;
+  recordsTurnBaselines?: boolean;
   parse: (payload: unknown) => StopInput;
   emit: (output: StopOutput) => unknown;
 }

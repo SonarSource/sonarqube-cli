@@ -28,6 +28,7 @@ import * as config from '@/core/config-constants.ts';
 import * as db from '@/core/vortex/deep-analysis/db.ts';
 import * as migrations from '@/core/vortex/deep-analysis/migrations.ts';
 import { acquireAnalysisLock } from '@/core/vortex/deep-analysis/state.ts';
+import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 
 const NOW = 1000;
 const DB_PATH = '/virtual/sonar/deep-analysis.db';
@@ -73,6 +74,22 @@ describe('deep analysis database', () => {
   afterEach(() => {
     for (const spy of Object.values(stubs).reverse()) spy.mockRestore();
   });
+
+  it.each([40, 64])('records a %s-character baseline commit', (length) => {
+    const sha = 'a'.repeat(length);
+    openTurnBaseline({ agent: 'claude', session_id: 'session' }, sha);
+    expect(fake.runStatement).toHaveBeenCalledWith('claude', 'session', sha, NOW);
+  });
+
+  it.each([39, 41, 63, 65])(
+    'rejects a %s-character baseline before opening the database',
+    (length) => {
+      expect(() =>
+        openTurnBaseline({ agent: 'claude', session_id: 'session' }, 'a'.repeat(length)),
+      ).toThrow('Invalid turn baseline commit.');
+      expect(stubs.construct).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['WAL', 'migration'] as const)(
     'closes the database and preserves the cause after a %s error',
@@ -140,6 +157,53 @@ describe('deep analysis database', () => {
       expect(() => db.openAnalysisDb()).toThrow(CommandFailedError);
       expect(stubs.construct).toHaveBeenCalledTimes(1);
       expect(fake.close).toHaveBeenCalledTimes(1);
+      expect(rename).toHaveBeenCalledTimes(3);
+    } finally {
+      rename.mockRestore();
+    }
+  });
+
+  it('returns the committed result even when both close attempts fail', () => {
+    fake.close.mockImplementation(() => {
+      throw new Error('Close failed');
+    });
+    expect(db.withAnalysisState(() => 'committed')).toBe('committed');
+    expect(fake.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves the operation error even when both close attempts fail', () => {
+    const failure = new Error('Operation failed');
+    fake.close.mockImplementation(() => {
+      throw new Error('Close failed');
+    });
+    let error: unknown;
+    try {
+      db.withAnalysisState(() => {
+        throw failure;
+      });
+    } catch (cause) {
+      error = cause;
+    }
+    expect(error).toMatchObject({ cause: failure });
+  });
+
+  it('quarantines corruption even when both close attempts fail', () => {
+    const failure = Object.assign(new Error('Corrupt database'), { code: 'SQLITE_CORRUPT' });
+    stubs.migrate.mockImplementation(() => {
+      throw failure;
+    });
+    fake.close.mockImplementation(() => {
+      throw new Error('Close failed');
+    });
+    const rename = spyOn(fs, 'renameSync').mockImplementation(() => undefined);
+    try {
+      let error: unknown;
+      try {
+        db.openAnalysisDb();
+      } catch (cause) {
+        error = cause;
+      }
+      expect(error).toMatchObject({ cause: failure });
       expect(rename).toHaveBeenCalledTimes(3);
     } finally {
       rename.mockRestore();

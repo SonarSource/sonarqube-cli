@@ -158,6 +158,7 @@ const claudeVortexFeature: FeatureContainer<ClaudeIntegrationOptions> = (() => {
     [
       createCompletionAnalysisHookSubfeature<ClaudeIntegrationOptions>({
         agent: 'claude',
+        turnStart: { eventType: 'UserPromptSubmit' },
         configDir: CLAUDE_CONFIG_DIR,
         resolveContext: claudeHookContext,
         settingsPath: resolveClaudeSettingsPath,

@@ -72,6 +72,20 @@ function isCorruptionError(error: unknown): boolean {
   return CORRUPTION_ERROR_CODE_PREFIXES.some((prefix) => code.startsWith(prefix));
 }
 
+function closeAnalysisDb(db: Database): void {
+  try {
+    // Finalize prepared statements so WAL handles can be released on Windows.
+    db.close(true);
+  } catch (error) {
+    logger.debug('Vortex analysis state did not close cleanly', error);
+    try {
+      db.close();
+    } catch (fallbackError) {
+      logger.debug('Vortex analysis state fallback close failed', fallbackError);
+    }
+  }
+}
+
 function openAndMigrate(dbPath: string): Database {
   const db = new Database(dbPath, { create: true, strict: true });
   try {
@@ -81,8 +95,7 @@ function openAndMigrate(dbPath: string): Database {
     applyAnalysisMigrations(db);
     return db;
   } catch (error) {
-    // Release the handle before quarantining on Windows.
-    db.close();
+    closeAnalysisDb(db);
     throw error;
   }
 }
@@ -115,6 +128,7 @@ export function openAnalysisDb(): Database {
   }
 }
 
+// Finalize statements on close so WAL locks cannot survive until garbage collection.
 // Read-then-write operations serialize across CLI processes and always close their handle.
 export function withAnalysisState<T>(operation: (db: Database, now: number) => T): T {
   const db = openAnalysisDb();
@@ -122,7 +136,7 @@ export function withAnalysisState<T>(operation: (db: Database, now: number) => T
     try {
       return db.transaction(() => operation(db, Math.floor(Date.now() / 1000))).immediate();
     } finally {
-      db.close();
+      closeAnalysisDb(db);
     }
   } catch (cause) {
     throw new CommandFailedError('Could not update Vortex analysis state.', { cause });

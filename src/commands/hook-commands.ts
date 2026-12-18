@@ -28,6 +28,7 @@ import { agentPromptSubmit } from './hook/agent-prompt-submit.ts';
 import { agentSecretsMasking } from './hook/agent-secrets-masking/index.ts';
 import { agentSessionStart } from './hook/agent-session-start';
 import { agentStop } from './hook/agent-stop/index.ts';
+import { agentTurnStart } from './hook/agent-turn-start.ts';
 import { antigravityPreToolUse } from './hook/antigravity-pre-tool-use.ts';
 import { claudePostToolUseFailure } from './hook/claude-post-tool-use-failure.ts';
 import { claudePreToolUse } from './hook/claude-pre-tool-use.ts';
@@ -197,6 +198,14 @@ export function registerHookCommands(
     )
     .anonymousAction(
       handleHookInvocation((ctx, options: { agent: string }) => agentStop(ctx, options.agent)),
+    );
+
+  hookCommand
+    .command('agent-turn-start')
+    .description('Record the Git baseline at the start of an agent turn')
+    .requiredOption('--agent <agent>', 'Agent whose turn-start input to use (claude)')
+    .anonymousAction(
+      handleHookInvocation((_ctx, options: { agent: string }) => agentTurnStart(options.agent)),
     );
 
   hookCommand

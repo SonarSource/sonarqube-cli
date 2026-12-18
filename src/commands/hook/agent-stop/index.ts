@@ -22,6 +22,7 @@ import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis
 import { fingerprintGitChangeSet } from '@/commands/analyze/sqaa-fingerprint.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { tryRunGit } from '@/core/host/git/exec.ts';
 import logger from '@/core/observability/logger.ts';
 import type { AnalysisSession } from '@/core/vortex/deep-analysis/state.ts';
 import {
@@ -29,21 +30,23 @@ import {
   finishAnalysis,
   resetAnalysisCounterIfIdle,
 } from '@/core/vortex/deep-analysis/state.ts';
+import { closeTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
 import type { HookCommandResult } from '../hook-command-result.ts';
 import { readStdinJson } from '../stdin.ts';
-import { claudeCodexAdapter } from './agent-adapters/claude-codex-adapter.ts';
+import { claudeAdapter, claudeCodexAdapter } from './agent-adapters/claude-codex-adapter.ts';
 import { copilotAdapter } from './agent-adapters/copilot-adapter.ts';
 import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
+import { resolveTurnChanges, type TurnChanges } from './turn-changes.ts';
 import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
 
 const ANALYSIS_LIMIT = 3;
 const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
-  claude: claudeCodexAdapter,
+  claude: claudeAdapter,
   codex: claudeCodexAdapter,
   copilot: copilotAdapter,
   cursor: cursorAdapter,
@@ -52,28 +55,38 @@ const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
   pi: piAdapter,
 };
 
+export function getStopAgentAdapter(agent: string): StopAgentAdapter | undefined {
+  return Object.hasOwn(ADAPTERS, agent) ? ADAPTERS[agent as StopAgent] : undefined;
+}
+
 export async function agentStop(
   ctx: CommandInvocationContext,
   agent: string,
 ): Promise<HookCommandResult> {
   let sessionId: string | undefined;
   try {
-    if (!Object.hasOwn(ADAPTERS, agent)) return { agentSessionId: null };
-    const adapter = ADAPTERS[agent as StopAgent];
+    const adapter = getStopAgentAdapter(agent);
+    if (!adapter) return { agentSessionId: null };
     const input = adapter.parse(await readStdinJson<unknown>());
     sessionId = input.sessionId;
-    const output = await resolveStopAnalysis(ctx, agent, input);
+    const output = await resolveStopAnalysis(ctx, agent, input, adapter);
     if (output) process.stdout.write(JSON.stringify(adapter.emit(output)) + '\n');
   } catch (error) {
     logger.debug('Stop analysis skipped', error);
-    if (sessionId) {
-      resetAnalysisCounterIfIdle({ agent, session_id: sessionId });
-    }
+    if (sessionId) resetAnalysisCounterIfIdle({ agent, session_id: sessionId });
   }
   return { agentSessionId: sessionId ?? null };
 }
 
-function skipStopAnalysis(session: AnalysisSession, reason: string): null {
+function tryCloseCompletedTurn(session: AnalysisSession, baseline?: string): void {
+  try {
+    if (baseline) closeTurnBaseline(session, baseline);
+  } catch (closeError) {
+    logger.debug('Turn baseline cleanup failed', closeError);
+  }
+}
+
+function skipStopAnalysis(session: AnalysisSession, reason: string): StopOutput | null {
   logger.debug(`Vortex stop analysis skipped: ${reason}`);
   resetAnalysisCounterIfIdle(session);
   return null;
@@ -83,6 +96,7 @@ async function resolveStopAnalysis(
   ctx: CommandInvocationContext,
   agent: string,
   input: StopInput,
+  adapter: StopAgentAdapter,
 ): Promise<StopOutput | null> {
   if (typeof input.sessionId !== 'string' || input.sessionId.trim() === '') {
     logger.debug('Vortex stop analysis skipped: no session id');
@@ -100,15 +114,58 @@ async function resolveStopAnalysis(
   if (!connection) {
     return skipStopAnalysis(session, 'no connection');
   }
-  const fingerprint = await fingerprintGitChangeSet(input.cwd);
+  if (!(await tryRunGit(['rev-parse', '--show-toplevel'], input.cwd))) {
+    return skipStopAnalysis(session, 'not a Git repository');
+  }
+  if (!(await tryRunGit(['rev-parse', '--verify', 'HEAD'], input.cwd))) {
+    return skipStopAnalysis(session, 'HEAD is unborn');
+  }
+  const turn = await resolveTurnChanges(session, input.cwd, adapter.recordsTurnBaselines === true);
+  if (!adapter.supportsSystemMessage) turn.notice = undefined;
+  let output: StopOutput | null = null;
+  try {
+    output = await analyzeTurn(ctx, session, { cwd: input.cwd, turn, connection });
+    return output;
+  } catch (error) {
+    resetAnalysisCounterIfIdle(session);
+    throw error;
+  } finally {
+    if (!output?.findings) tryCloseCompletedTurn(session, turn.baseline);
+  }
+}
+
+async function analyzeTurn(
+  ctx: CommandInvocationContext,
+  session: AnalysisSession,
+  {
+    cwd,
+    turn,
+    connection,
+  }: {
+    cwd: string;
+    turn: TurnChanges;
+    connection: NonNullable<Awaited<ReturnType<CommandInvocationContext['resolveConnection']>>>;
+  },
+): Promise<StopOutput | null> {
+  if (turn.emptyReason) {
+    skipStopAnalysis(session, turn.emptyReason);
+    return turn.notice
+      ? { findings: '', systemMessage: `Vortex analysis was skipped: ${turn.notice}.` }
+      : null;
+  }
+  const options = { base: turn.base };
+  const fingerprint = await fingerprintGitChangeSet(cwd, options);
   const acquired = acquireAnalysisLock({ ...session, fingerprint, analysisLimit: ANALYSIS_LIMIT });
   if (!acquired) {
-    return skipStopAnalysis(session, 'fingerprint lock was not acquired');
+    return skipStopAnalysis(
+      session,
+      'the result is cached, analysis is already running, or the analysis limit was reached',
+    );
   }
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {
     const run = await runSqaaAnalysis(
-      { cwd: input.cwd, forcedDepth: 'DEEP', format: 'json' },
+      { cwd, base: turn.base, forcedDepth: 'DEEP', format: 'json' },
       connection,
       {
         console: ctx.console,
@@ -138,25 +195,40 @@ async function resolveStopAnalysis(
         },
         run?.tally.globalError,
       );
-      return null;
+      return skipStopAnalysis(session, 'no complete analysis result is available');
     }
     // Another agent or the user edited files during analysis, so these results are outdated.
-    if ((await fingerprintGitChangeSet(input.cwd)) !== fingerprint) {
-      logger.debug('Vortex stop analysis discarded because the Git change set changed');
-      return null;
+    if ((await fingerprintGitChangeSet(cwd, options)) !== fingerprint) {
+      return skipStopAnalysis(session, 'the Git change set changed during analysis');
     }
-    const feedback =
-      run.tally.totalIssues > 0
-        ? formatSqaaJsonReportForHook(buildSqaaRunReport(run.prepared, run.tally))
-        : null;
-    outcome = feedback ? 'continue' : 'stop';
-    if (!feedback) {
-      logger.debug('Vortex stop analysis completed without feedback');
-      return null;
-    }
-    return { findings: `Vortex analysis found the following issues. Fix them:\n\n${feedback}` };
+    const result = stopFeedback(run, turn.notice);
+    outcome = result.outcome;
+    return result.output;
   } finally {
     // Expired ownership rejects late results before continuation can reach the agent.
     finishAnalysis(acquired.lock, outcome);
   }
+}
+
+function stopFeedback(
+  run: NonNullable<Awaited<ReturnType<typeof runSqaaAnalysis>>>,
+  notice?: string,
+): { outcome: 'continue' | 'stop'; output: StopOutput | null } {
+  const feedback =
+    run.tally.totalIssues > 0
+      ? formatSqaaJsonReportForHook(buildSqaaRunReport(run.prepared, run.tally))
+      : null;
+  const systemMessage = notice
+    ? `Vortex analysis could only check uncommitted files: ${notice}.`
+    : undefined;
+  if (!feedback) {
+    return { outcome: 'stop', output: systemMessage ? { findings: '', systemMessage } : null };
+  }
+  return {
+    outcome: 'continue',
+    output: {
+      findings: `Vortex analysis found the following issues. Fix them:\n\n${feedback}`,
+      ...(systemMessage ? { systemMessage } : {}),
+    },
+  };
 }

@@ -32,3 +32,13 @@ export const claudeCodexAdapter: StopAgentAdapter = {
   },
   emit: ({ findings }) => ({ decision: 'block', reason: findings }),
 };
+
+export const claudeAdapter: StopAgentAdapter = {
+  ...claudeCodexAdapter,
+  supportsSystemMessage: true,
+  recordsTurnBaselines: true,
+  emit: (output) => ({
+    ...(output.findings ? { decision: 'block', reason: output.findings } : {}),
+    ...(output.systemMessage ? { systemMessage: output.systemMessage } : {}),
+  }),
+};
