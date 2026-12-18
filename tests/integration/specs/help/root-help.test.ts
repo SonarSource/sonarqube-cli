@@ -46,7 +46,7 @@ function getExpectedRootHelp(): string {
     '    2. Run sonar integrate to connect SonarQube to your AI agent or Git',
     '',
     '  SETUP',
-    '    init                         [BETA] Set up SonarQube for this project',
+    '    init                         Set up SonarQube for this project',
     '    auth <command>               Manage authentication',
     '      login, org, logout, status',
     '    link [key|folder=key...]     Link this directory to a project',
