@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { generateProjectProposal } from '@/commands/init/key-proposal.ts';
 
 import { TestHarness } from '../../integration/harness';
-import { initGitRepo } from '../../integration/specs/hook/git-test-helpers.ts';
+import { git, initGitRepo } from '../../integration/specs/hook/git-test-helpers.ts';
 import {
   createProject,
   deleteProject,
@@ -35,23 +35,38 @@ import {
 const HOOK_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 120_000;
 const CONFIG_FILE = '.sonar-config.json';
+// A real repository: --bind provisions the project through the organization's DevOps binding.
+const BIND_REMOTE = 'https://github.com/SonarQubeIDE-IT-Tests/sonar-angular-exercise.git';
+// The only staging organization linked to GitHub, which --bind needs to create a project.
+const BIND_ORG = 'sonarqubeide-it-tests';
 
 for (const region of STAGING_REGIONS) {
   const cfg = stagingConfig(region);
+  const bindCfg = {
+    ...cfg,
+    org: BIND_ORG,
+    cliEnv: { ...cfg.cliEnv, SONARQUBE_CLI_ORG: BIND_ORG },
+  };
 
   describe.skipIf(!cfg.hasCredentials)(`staging init (${region})`, () => {
     let harness: TestHarness;
     let projectKeys: string[];
+    let boundProjectKeys: string[];
 
     beforeEach(async () => {
       harness = await TestHarness.create();
       initGitRepo(harness.cwd.path);
       projectKeys = [];
+      boundProjectKeys = [];
     }, HOOK_TIMEOUT_MS);
 
     afterEach(async () => {
-      for (const projectKey of projectKeys) {
-        await deleteProject(cfg, projectKey).catch((error) => {
+      const toDelete = [
+        ...projectKeys.map((key) => ({ cfg, key })),
+        ...boundProjectKeys.map((key) => ({ cfg: bindCfg, key })),
+      ];
+      for (const { cfg: target, key: projectKey } of toDelete) {
+        await deleteProject(target, projectKey).catch((error) => {
           console.warn(`[staging-init] teardown failed for project ${projectKey}: ${error}`);
         });
       }
@@ -67,8 +82,8 @@ for (const region of STAGING_REGIONS) {
     }
 
     /** Runs the CLI signed in through environment variables, as agents and CI do. */
-    function runWithEnv(command: string) {
-      return harness.run(command, { extraEnv: cfg.cliEnv });
+    function runWithEnv(command: string, target = cfg) {
+      return harness.run(command, { extraEnv: target.cliEnv });
     }
 
     /**
@@ -78,8 +93,8 @@ for (const region of STAGING_REGIONS) {
     const envConnection = { region: cfg.region, organization: cfg.org };
 
     /** Keys of the organization's projects whose key is exactly `key`, to prove init created none. */
-    async function projectKeysMatching(key: string): Promise<string[]> {
-      const result = await runWithEnv(`list projects --query ${key}`);
+    async function projectKeysMatching(key: string, target = cfg): Promise<string[]> {
+      const result = await runWithEnv(`list projects --query ${key}`, target);
       expect(result.exitCode).toBe(0);
       const { projects } = JSON.parse(result.stdout) as { projects: Array<{ key: string }> };
       // The server's query is a fuzzy token match, so it also returns unrelated sibling projects.
@@ -200,6 +215,38 @@ for (const region of STAGING_REGIONS) {
         expect(result.stdout).not.toContain('Created project');
         expect(configText()).toBe(linked);
         expect(await projectKeysMatching(missing)).toEqual([]);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'creates a project bound to the repository with --bind and no prompts',
+      async () => {
+        git(['remote', 'add', 'origin', BIND_REMOTE], harness.cwd.path);
+
+        const result = await runWithEnv('init --non-interactive --bind', bindCfg);
+
+        // Track what init created before asserting, so a failed assertion still cleans up.
+        const created = harness.cwd.exists(CONFIG_FILE)
+          ? (harness.cwd.file(CONFIG_FILE).asJson().project as { projectKey?: string } | undefined)
+              ?.projectKey
+          : undefined;
+        if (created) boundProjectKeys.push(created);
+
+        // Comparing the output too makes a failure show why init stopped, not only the exit code.
+        expect({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }).toEqual(
+          { exitCode: 0, stdout: expect.any(String), stderr: expect.any(String) },
+        );
+        expect(created).toBeDefined();
+        expect(harness.cwd.file(CONFIG_FILE).asJson().project).toMatchObject({
+          region: cfg.region,
+          organization: BIND_ORG,
+          projectKey: created,
+        });
+        expect(result.stdout).toContain(`Created project '${created}'`);
+        expect(result.stdout).toContain(`/project/overview?id=${created}`);
+        // The project exists remotely, not only in the local config.
+        expect(await projectKeysMatching(created!, bindCfg)).toContain(created!);
       },
       TEST_TIMEOUT_MS,
     );
