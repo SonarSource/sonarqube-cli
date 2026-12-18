@@ -1,0 +1,253 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { generateProjectProposal } from '@/commands/init/key-proposal.ts';
+
+import { TestHarness } from '../../integration/harness';
+import { initGitRepo } from '../../integration/specs/hook/git-test-helpers.ts';
+import {
+  createProject,
+  deleteProject,
+  STAGING_REGIONS,
+  stagingConfig,
+  uniqueProjectKey,
+} from '../_common/staging';
+
+const HOOK_TIMEOUT_MS = 30_000;
+const TEST_TIMEOUT_MS = 120_000;
+const CONFIG_FILE = '.sonar-config.json';
+
+for (const region of STAGING_REGIONS) {
+  const cfg = stagingConfig(region);
+
+  describe.skipIf(!cfg.hasCredentials)(`staging init (${region})`, () => {
+    let harness: TestHarness;
+    let projectKeys: string[];
+
+    beforeEach(async () => {
+      harness = await TestHarness.create();
+      initGitRepo(harness.cwd.path);
+      projectKeys = [];
+    }, HOOK_TIMEOUT_MS);
+
+    afterEach(async () => {
+      for (const projectKey of projectKeys) {
+        await deleteProject(cfg, projectKey).catch((error) => {
+          console.warn(`[staging-init] teardown failed for project ${projectKey}: ${error}`);
+        });
+      }
+      await harness?.dispose();
+    }, HOOK_TIMEOUT_MS);
+
+    async function newProject(): Promise<string> {
+      const projectKey = uniqueProjectKey('sonarqube-cli-its-init');
+      // Track before creating so a half-created project is still cleaned up.
+      projectKeys.push(projectKey);
+      await createProject(cfg, projectKey);
+      return projectKey;
+    }
+
+    /** Runs the CLI signed in through environment variables, as agents and CI do. */
+    function runWithEnv(command: string) {
+      return harness.run(command, { extraEnv: cfg.cliEnv });
+    }
+
+    /**
+     * `cliEnv` points the Cloud URL override at staging, so the CLI records the region instead of
+     * a server URL; only a saved sign-in (no override, scenario 7) records `serverUrl`.
+     */
+    const envConnection = { region: cfg.region, organization: cfg.org };
+
+    /** Keys of the organization's projects whose key is exactly `key`, to prove init created none. */
+    async function projectKeysMatching(key: string): Promise<string[]> {
+      const result = await runWithEnv(`list projects --query ${key}`);
+      expect(result.exitCode).toBe(0);
+      const { projects } = JSON.parse(result.stdout) as { projects: Array<{ key: string }> };
+      // The server's query is a fuzzy token match, so it also returns unrelated sibling projects.
+      return projects
+        .map((project) => project.key)
+        .filter((projectKey) => projectKey === key)
+        .sort();
+    }
+
+    function configText(): string {
+      return harness.cwd.file(CONFIG_FILE).asText();
+    }
+
+    it(
+      'links an existing project with environment-variable sign-in',
+      async () => {
+        const projectKey = await newProject();
+
+        const result = await runWithEnv(`init --non-interactive --link ${projectKey}`);
+
+        expect(result.exitCode).toBe(0);
+        expect(harness.cwd.file(CONFIG_FILE).asJson().project).toMatchObject({
+          ...envConnection,
+          projectKey,
+        });
+        expect(result.stdout).toContain(`Linked this directory to project '${projectKey}'`);
+        expect(result.stdout).toContain('Project dashboard:');
+        expect(result.stdout).toContain(`/project/overview?id=${projectKey}`);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'reports a second run on a linked folder as already set up and changes nothing',
+      async () => {
+        const projectKey = await newProject();
+        const first = await runWithEnv(`init --non-interactive --link ${projectKey}`);
+        expect(first.exitCode).toBe(0);
+        const linked = configText();
+
+        const result = await runWithEnv('init --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain(`already linked to the SonarQube project '${projectKey}'`);
+        expect(result.stdout).toContain('Already set up. Nothing changed.');
+        expect(configText()).toBe(linked);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'previews the link on a dry run without writing the config',
+      async () => {
+        const projectKey = await newProject();
+
+        const result = await runWithEnv(`init --dry-run --non-interactive --link ${projectKey}`);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('DRY RUN: no changes will be made');
+        expect(result.stdout).toContain(
+          `Would link this directory to the existing project '${projectKey}' in ${CONFIG_FILE}.`,
+        );
+        expect(result.stdout).toContain('Dry run complete. Nothing was changed.');
+        expect(result.stdout).not.toContain('Linked this directory');
+        expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'stops with a hint listing only valid options when a folder has no project and nothing can be asked',
+      async () => {
+        // Without a remote the key is derived from the directory; the harness already canonicalizes it.
+        const generatedKey = generateProjectProposal(
+          harness.cwd.path,
+          undefined,
+          cfg.org,
+        ).projectKey;
+        // The exact-key query must find a project that exists, or "found nothing" proves nothing.
+        const control = await newProject();
+        expect(await projectKeysMatching(control)).toEqual([control]);
+
+        const result = await runWithEnv('init --non-interactive');
+
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain('No SonarQube project exists for this directory yet.');
+        expect(result.stderr).toContain('Continuing needs an answer, and none can be asked.');
+        expect(result.stderr).toContain("Run 'sonar init' again with --link <key>.");
+        expect(result.stderr).not.toContain('--bind');
+        expect(result.stdout).not.toContain('Created project');
+        expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
+        expect(await projectKeysMatching(generatedKey)).toEqual([]);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'warns when the linked project no longer exists and leaves the config as it is',
+      async () => {
+        const missing = uniqueProjectKey('sonarqube-cli-its-never-created');
+        harness.cwd.writeFile(
+          CONFIG_FILE,
+          JSON.stringify(
+            { project: { ...envConnection, projectKey: missing, path: '.' } },
+            null,
+            2,
+          ),
+        );
+        const linked = configText();
+
+        const result = await runWithEnv('init --non-interactive');
+
+        expect(result.exitCode).toBe(0);
+        expect(`${result.stdout}${result.stderr}`).toContain(
+          `${CONFIG_FILE} links '${missing}', but no such project exists in organization ${cfg.org}.`,
+        );
+        expect(result.stderr).toContain("Relink with 'sonar link <project key>'");
+        expect(result.stdout).not.toContain('Created project');
+        expect(configText()).toBe(linked);
+        expect(await projectKeysMatching(missing)).toEqual([]);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'maps each named folder to its project',
+      async () => {
+        const apiKey = await newProject();
+        const webKey = await newProject();
+        harness.cwd.writeFile('a/.keep', '');
+        harness.cwd.writeFile('b/.keep', '');
+
+        const result = await runWithEnv(`init a=${apiKey} b=${webKey} --non-interactive`);
+
+        expect(result.exitCode).toBe(0);
+        const { projects } = harness.cwd.file(CONFIG_FILE).asJson() as {
+          projects: Array<Record<string, string>>;
+        };
+        expect(projects).toHaveLength(2);
+        const byPath = Object.fromEntries(projects.map((project) => [project.path, project]));
+        expect(byPath.a).toMatchObject({ ...envConnection, projectKey: apiKey });
+        expect(byPath.b).toMatchObject({ ...envConnection, projectKey: webKey });
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'links an existing project with a saved sign-in and no environment variables',
+      async () => {
+        const projectKey = await newProject();
+        const login = await harness.runWithStdin(
+          `auth login --with-token --server ${cfg.serverUrl} --org ${cfg.org}`,
+          `${cfg.token}\n`,
+        );
+        expect(login.exitCode).toBe(0);
+
+        const result = await harness.run(`init --non-interactive --link ${projectKey}`);
+
+        expect(result.exitCode).toBe(0);
+        expect(harness.cwd.file(CONFIG_FILE).asJson().project).toMatchObject({
+          serverUrl: cfg.serverUrl,
+          organization: cfg.org,
+          projectKey,
+        });
+        expect(result.stdout).toContain(`Linked this directory to project '${projectKey}'`);
+        expect(result.stdout).toContain('Project dashboard:');
+      },
+      TEST_TIMEOUT_MS,
+    );
+  });
+}
