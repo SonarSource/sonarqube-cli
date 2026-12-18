@@ -249,21 +249,18 @@ describe('Claude turn baselines', () => {
   );
   it('does not read baseline state for an agent without that capability', async () => {
     await invoke('start');
-    withDb((db) => {
-      db.run('UPDATE vortex_turn_baselines SET created_at = 0');
-      db.run(`CREATE TRIGGER fail_baseline_read BEFORE DELETE ON vortex_turn_baselines
-        BEGIN SELECT RAISE(ABORT, 'baseline read not supported'); END`);
-    });
-    harness.cwd.writeFile('src/tracked.ts', BAD);
+    // Reading baseline state would expire this row, even for a clean working tree.
+    withDb((db) => db.run('UPDATE vortex_turn_baselines SET created_at = 0'));
 
     const result = await harness.runWithStdin(
       'hook agent-stop --agent codex',
       JSON.stringify({ session_id: 'session', cwd: harness.cwd.path }),
     );
 
-    expect(JSON.parse(result.stdout).decision).toBe('block');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
     expect(baseline()).toBe(initial);
-    expect(analyses().length).toBeGreaterThan(0);
+    expect(analyses()).toHaveLength(0);
   });
   it('is silent when recording a baseline fails', async () => {
     await invoke('start');
