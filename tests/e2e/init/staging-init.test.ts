@@ -40,6 +40,8 @@ const TEST_TIMEOUT_MS = 120_000;
 const CONFIG_FILE = '.sonar-config.json';
 // A real repository: --bind provisions the project through the organization's DevOps binding.
 const BIND_REMOTE = 'https://github.com/SonarQubeIDE-IT-Tests/sonar-angular-exercise.git';
+// A repository with several project folders, for binding a monorepo.
+const MONOREPO_REMOTE = 'https://github.com/SonarQubeIDE-IT-Tests/sonar-training-examples.git';
 // The only staging organization linked to GitHub, which --bind needs to create a project.
 const BIND_ORG = 'sonarqubeide-it-tests';
 
@@ -345,6 +347,66 @@ for (const region of STAGING_REGIONS) {
         expect(result.stderr).toContain("run 'sonar init --bind' again");
         expect(result.stdout).not.toContain('Created project');
         expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'creates one project per named folder bound to the same repository with --bind',
+      async () => {
+        git(['remote', 'add', 'origin', MONOREPO_REMOTE], harness.cwd.path);
+        harness.cwd.writeFile('angular/.keep', '');
+        harness.cwd.writeFile('cpp-scan/.keep', '');
+
+        const result = await runWithEnv('init angular cpp-scan --bind --non-interactive', bindCfg);
+
+        // Track what init created before asserting, so a failed assertion still cleans up.
+        const mapped = harness.cwd.exists(CONFIG_FILE)
+          ? ((
+              harness.cwd.file(CONFIG_FILE).asJson() as { projects?: Array<Record<string, string>> }
+            ).projects ?? [])
+          : [];
+        boundProjectKeys.push(...mapped.map((project) => project.projectKey));
+
+        expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+          exitCode: 0,
+          stderr: expect.any(String),
+        });
+        expect(mapped).toHaveLength(2);
+        const byPath = Object.fromEntries(mapped.map((project) => [project.path, project]));
+        for (const path of ['angular', 'cpp-scan']) {
+          expect(byPath[path]).toMatchObject({
+            region: cfg.region,
+            organization: BIND_ORG,
+          });
+          expect(result.stdout).toContain(`Created project '${byPath[path].projectKey}'`);
+        }
+        expect(byPath.angular.projectKey).not.toBe(byPath['cpp-scan'].projectKey);
+        // Both projects exist remotely, not only in the local config.
+        for (const { projectKey } of mapped) {
+          expect(await projectKeysMatching(projectKey, bindCfg)).toContain(projectKey);
+        }
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'never creates a project for a folder whose named key does not exist, even with --bind',
+      async () => {
+        const missing = uniqueProjectKey('sonarqube-cli-its-never-created');
+        git(['remote', 'add', 'origin', MONOREPO_REMOTE], harness.cwd.path);
+        harness.cwd.writeFile('angular/.keep', '');
+
+        const result = await runWithEnv(
+          `init angular=${missing} --bind --non-interactive`,
+          bindCfg,
+        );
+
+        expect(result.exitCode).not.toBe(0);
+        expect(`${result.stdout}${result.stderr}`).toContain(`Project ${missing} not found.`);
+        expect(result.stdout).not.toContain('Created project');
+        expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
+        expect(await projectKeysMatching(missing, bindCfg)).toEqual([]);
       },
       TEST_TIMEOUT_MS,
     );
