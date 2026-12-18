@@ -69,7 +69,12 @@ export function createPostToolUseHook(
     }
 
     try {
-      const result = await analyzeEditedSqaaFile(filePath, ctx, options.callerCommand);
+      const result = await analyzeEditedSqaaFile(
+        filePath,
+        ctx,
+        options.callerCommand,
+        payload.sessionID,
+      );
       const context =
         result?.kind === 'forbidden'
           ? await resolveVortexUnavailableHookNotice(result.connection)

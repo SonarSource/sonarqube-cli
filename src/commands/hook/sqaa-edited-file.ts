@@ -39,6 +39,7 @@ export async function analyzeEditedSqaaFile(
   filePath: string,
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
+  sessionId: string | undefined,
 ): Promise<EditedFileResult | null> {
   if (!existsSync(filePath)) return null;
   const connection = await ctx.resolveConnection();
@@ -51,6 +52,7 @@ export async function analyzeEditedSqaaFile(
     ctx,
     telemetryCallerCommand: callerCommand,
     telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
+    sessionId,
     console: ctx.console,
     format: 'json',
   });

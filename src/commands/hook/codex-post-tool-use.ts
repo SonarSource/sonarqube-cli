@@ -77,6 +77,7 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
         telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
         ctx,
         silentSkip: true,
+        sessionId: fromHook ?? undefined,
       },
     );
   } catch (err) {
