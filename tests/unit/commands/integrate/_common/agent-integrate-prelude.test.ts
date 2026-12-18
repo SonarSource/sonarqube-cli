@@ -24,6 +24,7 @@ import { displayAgentIntegratePrelude } from '@/commands/integrate/_common/agent
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import * as token from '@/core/auth/token.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
+import * as detector from '@/core/host/environment/installed-agent-detector.ts';
 
 import { FakeConsole } from '../../../../_common/fake-console.ts';
 
@@ -38,18 +39,21 @@ const CLOUD_AUTH = new ResolvedAuth({
 describe('displayAgentIntegratePrelude', () => {
   let fake: FakeConsole;
   let checkTokenStatusSpy: ReturnType<typeof spyOn>;
+  let detectSpy: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
     fake = new FakeConsole();
     checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
+    detectSpy = spyOn(detector, 'detectInstalledAgents').mockReturnValue(['claude']);
   });
 
   afterEach(() => {
     checkTokenStatusSpy.mockRestore();
+    detectSpy.mockRestore();
   });
 
   it('prints only the intro when the token is valid', async () => {
-    await displayAgentIntegratePrelude('Claude Code', CLOUD_AUTH, fake);
+    await displayAgentIntegratePrelude('claude', CLOUD_AUTH, fake);
 
     expect(fake.calls.map((c) => c.method)).toEqual(['intro']);
   });
@@ -62,7 +66,7 @@ describe('displayAgentIntegratePrelude', () => {
       source: 'state' as const,
     });
 
-    const error = await captureRejection(displayAgentIntegratePrelude('Claude Code', auth, fake));
+    const error = await captureRejection(displayAgentIntegratePrelude('claude', auth, fake));
 
     expect((error as Error).message).toBe('SonarQube Cloud requires an organization.');
     expect(checkTokenStatusSpy).not.toHaveBeenCalled();
@@ -71,9 +75,7 @@ describe('displayAgentIntegratePrelude', () => {
   it('rejects an invalid token with a login hint', async () => {
     checkTokenStatusSpy.mockResolvedValue({ status: 'invalid' });
 
-    const error = await captureRejection(
-      displayAgentIntegratePrelude('Claude Code', CLOUD_AUTH, fake),
-    );
+    const error = await captureRejection(displayAgentIntegratePrelude('claude', CLOUD_AUTH, fake));
 
     expect(error).toBeInstanceOf(CommandFailedError);
     expect((error as Error).message).toBe('Token is invalid.');
@@ -82,9 +84,7 @@ describe('displayAgentIntegratePrelude', () => {
   it('shows setup failed guidance when the server is unreachable', async () => {
     checkTokenStatusSpy.mockResolvedValue({ status: 'unreachable' });
 
-    const error = await captureRejection(
-      displayAgentIntegratePrelude('Claude Code', CLOUD_AUTH, fake),
-    );
+    const error = await captureRejection(displayAgentIntegratePrelude('claude', CLOUD_AUTH, fake));
 
     expect(error).toBeInstanceOf(CommandFailedError);
     expect((error as Error).message).toBe('Server is unreachable.');
