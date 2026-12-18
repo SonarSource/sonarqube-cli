@@ -55,6 +55,12 @@ describe('createCommandTree', () => {
     expect(stats.rootHelpMetadata.category).toBe('cli');
   });
 
+  it('registers init as a stable command in the setup root help section', () => {
+    const init = resolveCommand(['init']) as SonarCommand;
+    expect(init.lifecycle).toEqual({ stage: 'stable' });
+    expect(init.rootHelpMetadata.category).toBe('setup');
+  });
+
   it('still accepts the deprecated --project on post-tool-use hooks', () => {
     for (const cmd of ['claude-post-tool-use', 'codex-post-tool-use']) {
       const hook = resolveCommand(['hook', cmd]);
