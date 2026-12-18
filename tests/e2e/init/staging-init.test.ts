@@ -182,7 +182,11 @@ for (const region of STAGING_REGIONS) {
         const missing = uniqueProjectKey('sonarqube-cli-its-never-created');
         harness.cwd.writeFile(
           CONFIG_FILE,
-          JSON.stringify({ project: { ...envConnection, projectKey: missing } }, null, 2),
+          JSON.stringify(
+            { project: { ...envConnection, projectKey: missing, path: '.' } },
+            null,
+            2,
+          ),
         );
         const linked = configText();
 
