@@ -29,6 +29,7 @@ import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { readStatsEvents } from '../../../_common/stats-helpers.ts';
 import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers';
 import { TestHarness } from '../../harness';
+import { readCagInvocations } from '../../harness/cag-helpers';
 import { parseSqaaRequestBody, sqaaRequestFirstFilePath } from '../analyze/sqaa-request-helpers';
 import { initGitRepo } from './git-test-helpers';
 
@@ -235,6 +236,65 @@ describe('sonar hook claude-post-tool-use', () => {
       // Unlike the not_entitled case, over_consumption is never throttled via
       // vortexEntitlementLossNotice, so the message keeps showing on every run.
       expect(harness.stateJsonFile.asJson().config.vortexEntitlementLossNotice).toBeUndefined();
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'merges learned context from Vortex Context with SQAA context under the pilot',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.state().withContextAugmentationBinaryInstalled({
+        stdoutLine: JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: 'PostToolUse',
+            additionalContext: '# Learned context\n\nUse Decimal for money.',
+          },
+        }),
+      });
+      harness.cwd.writeFile('src/main.ts', 'const x = 1;');
+      const filePath = join(harness.cwd.path, 'src/main.ts');
+
+      const result = await harness.runWithStdin(
+        'hook claude-post-tool-use',
+        postToolUseStdin(filePath),
+        { extraEnv: { KNOWLEDGE_PILOT_ENABLED: 'true' } },
+      );
+
+      expect(result.exitCode).toBe(0);
+      const context = JSON.parse(result.stdout.trim()).hookSpecificOutput.additionalContext;
+      expect(context).toContain('No issues found');
+      expect(context).toContain('Use Decimal for money.');
+      expect(readCagInvocations(harness).map((i) => i.argv)).toEqual([['__hook', 'Claude']]);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'does not start Vortex Context for an edit without the learned-context pilot',
+    async () => {
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.state().withContextAugmentationBinaryInstalled();
+      harness.cwd.writeFile('src/main.ts', 'const x = 1;');
+      const filePath = join(harness.cwd.path, 'src/main.ts');
+
+      const result = await harness.runWithStdin(
+        'hook claude-post-tool-use',
+        postToolUseStdin(filePath),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(readCagInvocations(harness)).toHaveLength(0);
     },
     { timeout: 15000 },
   );
