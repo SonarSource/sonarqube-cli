@@ -146,6 +146,53 @@ describe('deep analysis database', () => {
     }
   });
 
+  it('returns the committed result even when both close attempts fail', () => {
+    fake.close.mockImplementation(() => {
+      throw new Error('Close failed');
+    });
+    expect(db.withAnalysisState(() => 'committed')).toBe('committed');
+    expect(fake.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves the operation error even when both close attempts fail', () => {
+    const failure = new Error('Operation failed');
+    fake.close.mockImplementation(() => {
+      throw new Error('Close failed');
+    });
+    let error: unknown;
+    try {
+      db.withAnalysisState(() => {
+        throw failure;
+      });
+    } catch (cause) {
+      error = cause;
+    }
+    expect(error).toMatchObject({ cause: failure });
+  });
+
+  it('quarantines corruption even when both close attempts fail', () => {
+    const failure = Object.assign(new Error('Corrupt database'), { code: 'SQLITE_CORRUPT' });
+    stubs.migrate.mockImplementation(() => {
+      throw failure;
+    });
+    fake.close.mockImplementation(() => {
+      throw new Error('Close failed');
+    });
+    const rename = spyOn(fs, 'renameSync').mockImplementation(() => undefined);
+    try {
+      let error: unknown;
+      try {
+        db.openAnalysisDb();
+      } catch (cause) {
+        error = cause;
+      }
+      expect(error).toMatchObject({ cause: failure });
+      expect(rename).toHaveBeenCalledTimes(3);
+    } finally {
+      rename.mockRestore();
+    }
+  });
+
   it('closes the database when the operation fails', () => {
     const failure = new Error('Operation failed');
     let error: unknown;

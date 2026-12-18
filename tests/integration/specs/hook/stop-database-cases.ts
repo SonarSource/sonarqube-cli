@@ -122,6 +122,18 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
             -1,
           ]),
         ).toThrow();
+        for (const row of [
+          ['', 'invalid', 'a'.repeat(40), 1],
+          [agent, '', 'a'.repeat(40), 1],
+          [agent, 'invalid', '', 1],
+          [agent, 'invalid', null, 1],
+          [agent, 'invalid', 'a'.repeat(40), -1],
+          [agent, 'invalid', 'a'.repeat(40), 1.5],
+        ]) {
+          expect(() =>
+            db.run('INSERT INTO vortex_turn_baselines VALUES (?, ?, ?, ?)', row),
+          ).toThrow();
+        }
         expect(() =>
           db.run('INSERT INTO vortex_successful_analyses VALUES (?, ?)', ['invalid', -1]),
         ).toThrow();
@@ -189,6 +201,7 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
       ['the counter table is missing', 'DROP TABLE vortex_analysis_counters'],
       ['the results table is missing', 'DROP TABLE vortex_successful_analyses'],
       ['the locks table is missing', 'DROP TABLE vortex_analysis_locks'],
+      ['the turn baseline table is missing', 'DROP TABLE vortex_turn_baselines'],
       [
         'a required column is missing',
         'ALTER TABLE vortex_analysis_counters RENAME COLUMN updated_at TO wrong_column',
