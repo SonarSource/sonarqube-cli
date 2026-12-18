@@ -51,7 +51,6 @@ export function renderSingleProjectOutcome(
 
   const automatic =
     outcome.kind === 'bound' &&
-    !changes.pipeline &&
     // A failed check ('unknown') is read as eligible: most new Cloud projects are.
     (outcome.automaticAnalysis === 'eligible' || outcome.automaticAnalysis === 'unknown') &&
     auth.connectionType === 'cloud';
