@@ -34,6 +34,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { A3S_ALLOW_LOCAL_CONTEXT_FLAG } from '@/commands/analyze/sqaa-backend.ts';
 import { CONTEXT_AUGMENTATION_FEATURE_ID } from '@/commands/integrate/_common/features/context-augmentation-feature.ts';
 import { SQAA_HOOK_FEATURE_ID } from '@/commands/integrate/_common/features/sqaa-instructions-feature.ts';
 import { CLAUDE_INTEGRATION_ID } from '@/commands/integrate/claude/declaration.ts';
@@ -54,6 +55,8 @@ import { SONAR_CONTEXT_AUGMENTATION_VERSION } from '@/core/host/install/signatur
 import { generateKeychainAccount } from '@/core/host/keychain.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import { parseProperties, setProperty } from '@/core/io/properties.ts';
+import { identityCacheKey } from '@/core/launch-darkly/cache.ts';
+import { LAUNCHDARKLY_CLIENT_SIDE_IDS } from '@/core/launch-darkly/index.ts';
 import type {
   CliState,
   InstalledIntegration,
@@ -187,6 +190,10 @@ function recordSqaaHookFeature(
   });
 }
 
+/** The organization UUID v4 the active connection carries once {@link EnvironmentBuilder.withFeatureFlags} is used. */
+export const FEATURE_FLAG_ORGANIZATION_UUID = '6f1c1b6e-1d1a-4b7e-9a51-3c2f0e7a9b10';
+const FEATURE_FLAG_USER_UUID = 'c3a7e0f4-5b2d-4e8a-8f6c-1d9b2a4e7c35';
+
 export class EnvironmentBuilder {
   private activeConnectionUrl?: string;
   private activeConnectionType: 'cloud' | 'on-premise' = 'on-premise';
@@ -204,6 +211,9 @@ export class EnvironmentBuilder {
   private _cagSentinelPath?: string;
   private _cagStdoutLine?: string;
   private _cagStderrLine?: string;
+  private _cagAnalyzeStdout?: string;
+  private _cagAnalyzeExitCode = 0;
+  private _featureFlags?: Record<string, boolean>;
   private _installScaScannerBinary = false;
   private _recordSecretsInvocations = false;
   private _secretsStubResponse?: StubResponse;
@@ -340,6 +350,9 @@ export class EnvironmentBuilder {
       stopAllExitCode?: number;
       stdoutLine?: string;
       stderrLine?: string;
+      /** The document `analyze` writes to stdout. */
+      analyzeStdout?: string;
+      analyzeExitCode?: number;
     } = {},
   ): this {
     this._installCagBinary = true;
@@ -351,6 +364,21 @@ export class EnvironmentBuilder {
     this._cagStopAllExitCode = options.stopAllExitCode ?? 0;
     this._cagStdoutLine = options.stdoutLine;
     this._cagStderrLine = options.stderrLine;
+    this._cagAnalyzeStdout = options.analyzeStdout;
+    this._cagAnalyzeExitCode = options.analyzeExitCode ?? 0;
+    return this;
+  }
+
+  /**
+   * Seeds fresh LaunchDarkly decisions for the active SonarQube Cloud connection, so the CLI
+   * evaluates `flags` without a network call; the Vortex analysis flags not named are off.
+   * Must be called after `withActiveConnection(...)`.
+   */
+  withFeatureFlags(flags: Record<string, boolean>): this {
+    this._featureFlags = {
+      [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: false,
+      ...flags,
+    };
     return this;
   }
 
@@ -395,6 +423,10 @@ export class EnvironmentBuilder {
       }
       if (this._cagStdoutLine !== undefined) env.CAG_STUB_STDOUT_LINE = this._cagStdoutLine;
       if (this._cagStderrLine !== undefined) env.CAG_STUB_STDERR_LINE = this._cagStderrLine;
+      if (this._cagAnalyzeStdout !== undefined) {
+        env.CAG_STUB_ANALYZE_STDOUT = this._cagAnalyzeStdout;
+      }
+      env.CAG_STUB_ANALYZE_EXIT = String(this._cagAnalyzeExitCode);
     }
 
     if (this._cagPrintSkillEmpty) env.CAG_STUB_PRINT_SKILL_EMPTY = '1';
@@ -609,6 +641,14 @@ export class EnvironmentBuilder {
           orgKey: this.activeConnectionOrgKey,
           tokenName: this.activeConnectionTokenName,
           userUuid: this.activeConnectionUserUuid,
+          // A complete identity lets the CLI read the seeded flag decisions without enriching it first.
+          ...(this._featureFlags
+            ? {
+                userUuid: FEATURE_FLAG_USER_UUID,
+                organizationUuidV4: FEATURE_FLAG_ORGANIZATION_UUID,
+                enterpriseUuid: null,
+              }
+            : {}),
           authenticatedAt: new Date().toISOString(),
         },
       ];
@@ -708,6 +748,7 @@ export class EnvironmentBuilder {
       this._rawStateJson ?? JSON.stringify(this.build(join(cliHome, 'bin')), null, 2);
     writeFileSync(join(cliHome, 'state.json'), stateJson, 'utf-8');
     this.writeConfigFile(cliHome);
+    this.writeFeatureFlagCache(cliHome);
 
     if (this.keychainTokens.length > 0) {
       const tokens: Record<string, string> = {};
@@ -778,6 +819,26 @@ export class EnvironmentBuilder {
       writeFileSync(join(mockBinDir, 'docker'), script, { mode: EXECUTABLE_PERMS });
       this._dockerMockBinDir = mockBinDir;
     }
+  }
+
+  private writeFeatureFlagCache(cliHome: string): void {
+    if (!this._featureFlags) return;
+    const identity = {
+      connectionType: 'cloud' as const,
+      userUuid: FEATURE_FLAG_USER_UUID,
+      organizationUuidV4: FEATURE_FLAG_ORGANIZATION_UUID,
+      enterpriseUuid: null,
+      sqsInstallationId: null,
+    };
+    const cache = {
+      clientSideId: LAUNCHDARKLY_CLIENT_SIDE_IDS.production,
+      entries: {
+        [identityCacheKey(identity)]: { fetchedAt: Date.now(), flags: this._featureFlags },
+      },
+    };
+    const dir = join(cliHome, 'launch-darkly');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'beta-flags-cache.json'), JSON.stringify(cache), 'utf-8');
   }
 
   /** Keys a test already wrote to cli-config.properties win over these defaults. */

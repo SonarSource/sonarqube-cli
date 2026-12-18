@@ -48,7 +48,7 @@ export async function analyzeEditedSqaaFile(
     silentSkip: true,
     noteFocusedProject: false,
     onExecutionError: 'record-and-skip',
-    telemetryCtx: ctx,
+    ctx,
     telemetryCallerCommand: callerCommand,
     telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
     console: ctx.console,

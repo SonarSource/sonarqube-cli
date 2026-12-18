@@ -186,7 +186,7 @@ async function runSecretsAndAgentic(
     ? null
     : await buildSqaaJsonReport(options, ctx.connection, {
         telemetryCallerCommand: SQAA_ANALYZE_CALLER_COMMAND,
-        telemetryCtx: ctx,
+        ctx,
       });
 
   if (agentic) await enrichForbiddenGlobalError(agentic, ctx.connection);
