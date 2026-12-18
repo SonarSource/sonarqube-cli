@@ -18,12 +18,24 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// How a prepared run reaches the Vortex analysis endpoint.
+// Selects who sends a prepared run to the Vortex analysis endpoint: the CLI itself, or the analyzer process.
 
+import { isContextAugmentationSkipped } from '@/commands/integrate/_common/context-augmentation.ts';
+import { isSonarQubeCloud } from '@/core/auth/auth-resolver.ts';
+import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolveContextAugmentationBinaryPath } from '@/core/host/install/context-augmentation.ts';
+import { resolveOrganizationUuidV4 } from '@/core/launch-darkly/index.ts';
+import logger from '@/core/observability/logger.ts';
+import type { SonarConnection } from '@/core/server/connection.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import type { RunTally } from './sqaa-analysis.ts';
+import { SqaaDelegatedBackend } from './sqaa-delegated-backend.ts';
+import { sqaaDirectBackend } from './sqaa-direct-backend.ts';
 import type { PreparedSqaaRun } from './sqaa-types.ts';
+
+/** Delegated backend, plus the sync of the project's file sources as analysis context. */
+export const A3S_ALLOW_LOCAL_CONTEXT_FLAG = 'a3s-allow-local-context';
 
 export interface SqaaBackendRunOptions {
   console: Console;
@@ -32,4 +44,23 @@ export interface SqaaBackendRunOptions {
 
 export interface SqaaAnalysisBackend {
   run(prepared: PreparedSqaaRun, options: SqaaBackendRunOptions): Promise<RunTally>;
+}
+
+export async function resolveSqaaBackend(
+  ctx: CommandInvocationContext,
+  connection: SonarConnection,
+): Promise<SqaaAnalysisBackend> {
+  if (!isSonarQubeCloud(connection.auth.serverUrl) || isContextAugmentationSkipped()) {
+    return sqaaDirectBackend;
+  }
+  const binaryPath = resolveContextAugmentationBinaryPath();
+  if (!binaryPath) return sqaaDirectBackend;
+  const syncFileSources = await ctx.isFeatureFlagEnabled(A3S_ALLOW_LOCAL_CONTEXT_FLAG);
+  if (!syncFileSources) return sqaaDirectBackend;
+  const organizationId = await resolveOrganizationUuidV4(connection.auth);
+  if (!organizationId) {
+    logger.debug('Vortex analysis runs in the CLI: the organization UUID is unresolved');
+    return sqaaDirectBackend;
+  }
+  return new SqaaDelegatedBackend(binaryPath, { organizationId, syncFileSources });
 }

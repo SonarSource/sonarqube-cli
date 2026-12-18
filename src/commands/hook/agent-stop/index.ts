@@ -117,7 +117,7 @@ async function resolveStopAnalysis(
         silentSkip: true,
         noteFocusedProject: false,
         onExecutionError: 'record-and-skip',
-        telemetryCtx: ctx,
+        ctx,
         telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
         telemetryProcessExitCode: 0,
       },

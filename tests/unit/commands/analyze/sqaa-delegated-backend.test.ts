@@ -1,0 +1,116 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+
+import { SqaaDelegatedBackend } from '@/commands/analyze/sqaa-delegated-backend.ts';
+import { sqaaDirectBackend } from '@/commands/analyze/sqaa-direct-backend.ts';
+import type { PreparedSqaaRun } from '@/commands/analyze/sqaa-types.ts';
+import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { ServiceUnavailableError } from '@/core/server/errors.ts';
+import { SonarHttpClient } from '@/core/server/http-client.ts';
+
+import * as sqaaAnalyzerProcess from '../../../../src/commands/analyze/sqaa-analyzer-process.ts';
+import { FakeConsole } from '../../../_common/fake-console.ts';
+
+const PREPARED: PreparedSqaaRun = {
+  connection: {
+    auth: new ResolvedAuth({
+      token: 't',
+      serverUrl: 'https://sonarcloud.io',
+      orgKey: 'org',
+      connectionType: 'cloud',
+      source: 'state',
+    }),
+    httpClient: new SonarHttpClient('https://sonarcloud.io', 't'),
+  },
+  files: {
+    projects: [
+      {
+        projectKey: 'project',
+        projectRoot: '/repo',
+        files: [
+          { absolutePath: '/repo/src/a.ts', displayPath: 'src/a.ts', serverPath: 'src/a.ts' },
+        ],
+      },
+    ],
+    displayProjects: [{ projectKey: 'project', paths: ['src/a.ts'] }],
+    displayPaths: ['src/a.ts'],
+  },
+  mode: 'multi-file',
+  ignored: [],
+  displayBase: '/repo',
+  displayDepth: 'DEEP',
+};
+
+const OPTIONS = { console: new FakeConsole(), silent: true };
+
+describe('SqaaDelegatedBackend', () => {
+  let analyzeSpy: ReturnType<typeof spyOn>;
+  let hubSpy: ReturnType<typeof spyOn>;
+  const underTest = new SqaaDelegatedBackend('/bin/cag', {
+    organizationId: 'org-uuid',
+    syncFileSources: false,
+  });
+
+  beforeEach(() => {
+    analyzeSpy = spyOn(sqaaAnalyzerProcess, 'runSqaaAnalyze');
+    hubSpy = spyOn(sqaaDirectBackend, 'run');
+  });
+
+  afterEach(() => {
+    analyzeSpy.mockRestore();
+    hubSpy.mockRestore();
+  });
+
+  it('records the files as failed without analyzing them in the CLI when the analyzer process times out', async () => {
+    analyzeSpy.mockResolvedValue({
+      ok: false,
+      timedOut: true,
+      failureMessage: 'sonar-context-augmentation timed out after 600000ms',
+      stdout: '',
+      stderr: '',
+    });
+
+    const tally = await underTest.run(PREPARED, OPTIONS);
+
+    expect(hubSpy).not.toHaveBeenCalled();
+    expect(tally.totalFailures).toBe(1);
+    expect(tally.allResults[0]).toMatchObject({ filePath: 'src/a.ts' });
+    expect((tally.allResults[0] as { failure: Error }).failure.message).toContain('timed out');
+  });
+
+  it('reports a service_unavailable answer as the run-level unavailable error', async () => {
+    analyzeSpy.mockResolvedValue({
+      ok: true,
+      stdout: JSON.stringify({
+        version: 1,
+        files: [],
+        globalError: { code: 'service_unavailable', message: 'Analysis service at capacity' },
+      }),
+      stderr: '',
+    });
+
+    const tally = await underTest.run(PREPARED, OPTIONS);
+
+    expect(hubSpy).not.toHaveBeenCalled();
+    expect(tally.globalError?.cause).toBeInstanceOf(ServiceUnavailableError);
+  });
+});
