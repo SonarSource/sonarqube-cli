@@ -76,6 +76,8 @@ export interface SqaaProjectGroup {
 /** A project's files with every path a run needs for each (see `SqaaPath`). */
 export interface SqaaProjectFiles {
   projectKey: string;
+  /** Overrides the run's branch, when the run's files can sit in different repositories. */
+  branch?: string;
   files: SqaaPath[];
 }
 
