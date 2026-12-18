@@ -444,6 +444,31 @@ describe('single-project final output', () => {
     expect(output).not.toContain('Ask your SonarQube admin');
   });
 
+  it.each(['eligible', 'unknown'] as const)(
+    'keeps the generated pipeline guidance on Cloud when automatic analysis is %s',
+    (automaticAnalysis) => {
+      const console = new FakeConsole();
+      renderInitOutcome(
+        { kind: 'bound', projectKey: 'key', projectRoot: '/repo', automaticAnalysis },
+        auth,
+        console,
+        false,
+        {
+          pipeline: {
+            path: '.github/workflows/sonarqube.yml',
+            platform: 'github',
+            nextSteps: 'Add a SonarQube analysis token as the repository secret SONAR_TOKEN.',
+          },
+        },
+      );
+      const output = JSON.stringify(console.calls);
+      expect(output).toContain('CI analysis is configured in .github/workflows/sonarqube.yml');
+      expect(output).toContain('SONAR_TOKEN');
+      expect(output).not.toContain('Automatic analysis started');
+      expect(output).not.toContain('Results in a few minutes');
+    },
+  );
+
   it('uses administrator guidance for a verified Server rerun', () => {
     const console = new FakeConsole();
     renderInitOutcome(
