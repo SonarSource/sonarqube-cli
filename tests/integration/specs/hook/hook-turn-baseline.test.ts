@@ -174,6 +174,38 @@ describe('Claude turn baselines', () => {
     }
     expect(baseline()).toBe(initial);
   }, 30000);
+  it('opens a missing baseline during an older analysis and preserves it when that Stop finishes', async () => {
+    await invoke('stop');
+    expect(baseline()).toBeUndefined();
+    harness.cwd.writeFile('src/tracked.ts', BAD);
+    const received = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    response.beforeSqaaResponse = async () => {
+      received.resolve();
+      await release.promise;
+    };
+    const stopping = invoke('stop');
+    try {
+      await Promise.race([
+        received.promise,
+        stopping.then(() => {
+          throw new Error('Analysis did not start');
+        }),
+      ]);
+      expect((await invoke('start')).stdout).toBe('');
+      expect(baseline()).toBe(initial);
+      commitBad();
+      expect((await invoke('start')).stdout).toBe('');
+      expect(baseline()).toBe(initial);
+      response.issues = [];
+    } finally {
+      release.resolve();
+      await stopping;
+    }
+    expect(baseline()).toBe(initial);
+    expect((await invoke('stop')).stdout).toBe('');
+    expect(baseline()).toBeUndefined();
+  }, 30000);
   it('keeps uncommitted and untracked files in the turn scope', async () => {
     await invoke('start');
     harness.cwd.writeFile('src/new.ts', BAD);
