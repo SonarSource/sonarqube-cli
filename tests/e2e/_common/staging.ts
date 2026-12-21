@@ -204,9 +204,11 @@ export async function acquireStagingLock(
     vanished = 0;
     const expires = Number(/expires=(\d+)/.exec(held.name)?.[1] ?? 0);
     if (expires < Date.now()) {
-      // Re-read first, so a lock someone just took over is not deleted by mistake.
+      // Jitter spreads concurrent reclaimers, so the re-read below rarely races another waiter's takeover.
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * pollMs));
       if ((await readLock(cfg, key))?.name === held.name) {
-        await deleteLockProject(cfg, key);
+        // Losing the race (the lock is already gone) is fine: the next create decides the winner.
+        await deleteLockProject(cfg, key).catch(() => undefined);
       }
     }
     // Deadline and poll sleep apply after a reclaim attempt too, so a lingering lock cannot spin hot.

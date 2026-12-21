@@ -138,6 +138,7 @@ for (const region of STAGING_REGIONS) {
     /** Binds the repository in the bound organization and tracks the project init created, if any. */
     async function bindRepository(remote = BIND_REMOTE) {
       git(['remote', 'add', 'origin', remote], harness.cwd.path);
+      await resetBoundProjects(remote);
       const result = await runWithEnv('init --non-interactive --bind');
       const [created] = trackBoundProjects();
       return { result, created };
@@ -148,32 +149,25 @@ for (const region of STAGING_REGIONS) {
     }
 
     /**
-     * A monorepo root's key comes from `generateProjectProposal`, so it is known before init runs.
+     * A bound project's key comes from `generateProjectProposal`, so it is known before init runs.
      * Queuing it first deletes the project even when the run dies before writing the config, and
      * clears one left by an earlier run that did. The lock makes that safe.
      */
-    async function expectMonorepoKeys(folders: string[]): Promise<string[]> {
+    async function resetBoundProjects(remote: string, folders = ['.']): Promise<void> {
       const keys = folders.map(
         (folder) =>
-          generateProjectProposal(join(harness.cwd.path, folder), MONOREPO_REMOTE, BIND_ORG)
-            .projectKey,
+          generateProjectProposal(join(harness.cwd.path, folder), remote, BIND_ORG).projectKey,
       );
       for (const key of keys) {
         await deleteProject(bindCfg, key).catch(() => undefined);
       }
       boundProjectKeys.push(...keys);
-      return keys;
     }
 
     it(
       'creates a project bound to the repository with --bind and no prompts',
       async () => {
-        git(['remote', 'add', 'origin', BIND_REMOTE], harness.cwd.path);
-
-        const result = await runWithEnv('init --non-interactive --bind');
-
-        // Track what init created before asserting, so a failed assertion still cleans up.
-        const [created] = trackBoundProjects();
+        const { result, created } = await bindRepository();
 
         // Comparing the output too makes a failure show why init stopped, not only the exit code.
         expect({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }).toEqual(
@@ -282,7 +276,7 @@ for (const region of STAGING_REGIONS) {
         git(['remote', 'add', 'origin', MONOREPO_REMOTE], harness.cwd.path);
         harness.cwd.writeFile('angular/.keep', '');
         harness.cwd.writeFile('cpp-scan/.keep', '');
-        await expectMonorepoKeys(['angular', 'cpp-scan']);
+        await resetBoundProjects(MONOREPO_REMOTE, ['angular', 'cpp-scan']);
 
         const result = await runWithEnv('init angular cpp-scan --bind --non-interactive');
 
