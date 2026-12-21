@@ -120,7 +120,8 @@ function organizationRequiredError(): CommandFailedError {
 
 function cannotPromptForOrganizationError(): CommandFailedError {
   return new CommandFailedError('Cannot ask which organization to use without a terminal.', {
-    remediationHint: "Run 'sonar list orgs' and pass the key: sonar auth org <key>.",
+    remediationHint:
+      "Run 'sonar list orgs' and provide an organization key explicitly to the command (see --help for syntax).",
   });
 }
 

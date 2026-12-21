@@ -298,7 +298,7 @@ describe('auth org', () => {
         const output = result.stdout + result.stderr;
         expect(output).toContain('❌ Cannot ask which organization to use without a terminal.');
         expect(output).toContain(
-          "  → Run 'sonar list orgs' and pass the key: sonar auth org <key>.",
+          "  → Run 'sonar list orgs' and provide an organization key explicitly to the command (see --help for syntax).",
         );
         expect(output).not.toContain('Select an organization');
         expect(activeConnection().orgKey).toBe('org-a');
