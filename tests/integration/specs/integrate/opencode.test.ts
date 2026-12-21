@@ -283,6 +283,9 @@ describe('integrate opencode — Vortex SQAA feature', () => {
       const plugin = harness.userHome.file('.config', 'opencode', 'plugins', 'sonar-sqaa.ts');
       expect(plugin.exists()).toBe(true);
       expect(plugin.asText()).toContain('opencode-post-tool-use');
+      const secrets = harness.userHome.file('.config', 'opencode', 'plugins', 'sonar-secrets.ts');
+      expect(secrets.asText()).toContain('windowsHide: true');
+      expect(plugin.asText()).toContain('windowsHide: true');
       const agentsMd = harness.userHome.file('.config', 'opencode', 'AGENTS.md').asText();
       expect(plugin.asText()).toContain('session.execution.succeeded');
       expect(agentsMd).toContain('# My instructions');
