@@ -224,7 +224,13 @@ describe('authLogin organization prompt', () => {
   });
 
   it('aborts on the first rejection when stdin is not a terminal', async () => {
-    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    // The terminal goes away right after the picker answers, so only the manual-entry loop sees it.
+    const answerPicker = fake.selectPrompt.bind(fake);
+    spyOn(fake, 'selectPrompt').mockImplementation(async (...args) => {
+      const answer = await answerPicker(...args);
+      fake.setCanPrompt(false);
+      return answer;
+    });
     fake.queueResponse('typo-org');
     checkMembershipSpy.mockResolvedValue({ status: 'not_member' });
 
@@ -331,7 +337,7 @@ describe('authLogin organization prompt', () => {
       // eslint-disable-next-line @typescript-eslint/await-thenable -- Bun expect().rejects is awaitable at runtime; typings omit Thenable
       await expect(
         authLogin({ server: SONARCLOUD_URL }, new CommandInvocationContext(fake)),
-      ).rejects.toThrow('Organization key is required');
+      ).rejects.toThrow('Cannot ask which organization to use without a terminal.');
       expect(fake.findCall('selectPrompt', 'Select an organization')).toBeUndefined();
       expect(createSpy).not.toHaveBeenCalled();
     });

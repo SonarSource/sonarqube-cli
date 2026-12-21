@@ -287,6 +287,26 @@ describe('auth org', () => {
     );
 
     it(
+      'fails fast with a hint when it cannot prompt and no organization is given',
+      async () => {
+        const server = await cloudServer().start();
+        signInToOrgA(server.baseUrl());
+
+        const result = await harness.run('auth org');
+
+        expect(result.exitCode).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('❌ Cannot ask which organization to use without a terminal.');
+        expect(output).toContain(
+          "  → Run 'sonar list orgs' and pass the key: sonar auth org <key>.",
+        );
+        expect(output).not.toContain('Select an organization');
+        expect(activeConnection().orgKey).toBe('org-a');
+      },
+      { timeout: 15000 },
+    );
+
+    it(
       'exits with code 1 and keeps the active organization when the selection is cancelled',
       async () => {
         const server = await cloudServer().start();

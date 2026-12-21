@@ -118,6 +118,12 @@ function organizationRequiredError(): CommandFailedError {
   });
 }
 
+function cannotPromptForOrganizationError(): CommandFailedError {
+  return new CommandFailedError('Cannot ask which organization to use without a terminal.', {
+    remediationHint: "Run 'sonar list orgs' and pass the key: sonar auth org <key>.",
+  });
+}
+
 /**
  * How many keys the user may try before the prompt gives up.
  *
@@ -148,7 +154,7 @@ async function promptForOrganizationKey(
     const org = manualOrg.trim();
     if (!org) {
       lastError = organizationRequiredError();
-      if (!process.stdin.isTTY) {
+      if (!console.canPrompt()) {
         throw lastError;
       }
       console.warn(lastError.message);
@@ -160,7 +166,7 @@ async function promptForOrganizationKey(
       return org;
     }
     lastError = organizationMembershipError(org, membership);
-    if (membership.status !== 'not_member' || !process.stdin.isTTY) {
+    if (membership.status !== 'not_member' || !console.canPrompt()) {
       throw lastError;
     }
     console.warn(lastError.message);
@@ -233,7 +239,7 @@ export async function getUserSelectedOrganization(
   ];
 
   if (!console.canPrompt()) {
-    throw organizationRequiredError();
+    throw cannotPromptForOrganizationError();
   }
   const choice = await selectOrganization(console, orgOptions, canCreate);
   if (choice === CREATE_NEW && canCreate) {
