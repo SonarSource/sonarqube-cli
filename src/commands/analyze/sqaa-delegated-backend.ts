@@ -30,7 +30,6 @@ import { mergeTallies, tallyResults } from './sqaa-analysis.ts';
 import { runSqaaAnalyze } from './sqaa-analyzer-process.ts';
 import type { SqaaAnalysisBackend, SqaaBackendRunOptions } from './sqaa-backend.ts';
 import type { SqaaInvocationMode } from './sqaa-depth.ts';
-import { sqaaDirectBackend } from './sqaa-direct-backend.ts';
 import { sqaaCommandFailedError } from './sqaa-errors.ts';
 import { type SqaaPath, withDisplayFilePath } from './sqaa-paths.ts';
 import { SqaaProgress } from './sqaa-progress.ts';
@@ -96,13 +95,8 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
       } finally {
         progress.finish();
       }
-      if (outcome.kind === 'timed-out') {
-        tallies.push(failedTally(group.files, sqaaCommandFailedError(outcome.message)));
-        continue;
-      }
-      if (outcome.kind === 'unusable') {
-        // The analyzer process reached no Hub here, so the CLI analyzing the group itself bills it once.
-        tallies.push(await sqaaDirectBackend.run(onlyGroup(prepared, group), options));
+      if (outcome.kind === 'failed') {
+        tallies.push(failedTally(group.files, outcome.failure));
         continue;
       }
       const tally = toRunTally(outcome.response, group.files, prepared.mode);
@@ -147,30 +141,32 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
     const response = parseSqaaAnalyzeResponse(result.stdout);
     if (response) return { kind: 'answered', response };
     if (result.timedOut) {
-      return { kind: 'timed-out', message: result.failureMessage ?? 'Vortex analysis timed out.' };
+      return {
+        kind: 'failed',
+        failure: sqaaCommandFailedError(result.failureMessage ?? 'The analysis timed out.'),
+      };
     }
-    logger.debug(
-      `Vortex analysis falls back to the CLI: the analyzer process gave no usable document (${result.failureMessage ?? 'invalid output'})`,
-      result.stderr,
-    );
-    return { kind: 'unusable' };
+    logger.debug('Vortex analysis: the analyzer process gave no usable document', result.stderr);
+    const reason = result.failureMessage ?? 'Its output is not a valid analysis document.';
+    return {
+      kind: 'failed',
+      failure: sqaaCommandFailedError(`The analyzer process gave no usable result. ${reason}`, {
+        remediationHint: "Run 'sonar system status' and check the CLI debug logs.",
+      }),
+    };
   }
 }
 
+// A timeout or an unusable answer is never retried: the process may already have called the Hub.
 type SqaaAnalyzeOutcome =
   | { kind: 'answered'; response: SqaaAnalyzeResponse }
-  | { kind: 'timed-out'; message: string }
-  | { kind: 'unusable' };
+  | { kind: 'failed'; failure: CommandFailedError };
 
 function failedTally(paths: SqaaPath[], failure: Error): RunTally {
   const allResults = paths.map((path) => failureOf(path, failure));
   const tally: RunTally = { allResults, totalIssues: 0, totalErrors: 0, totalFailures: 0 };
   tallyResults(allResults, tally);
   return tally;
-}
-
-function onlyGroup(prepared: PreparedSqaaRun, group: SqaaProjectFiles): PreparedSqaaRun {
-  return { ...prepared, files: { ...prepared.files, projects: [group] } };
 }
 
 /** Mirrors the Hub backend: a run-level error skips the files it left unanalyzed, except the only file of a single-file run. */

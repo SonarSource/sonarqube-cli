@@ -21,9 +21,9 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { SqaaDelegatedBackend } from '@/commands/analyze/sqaa-delegated-backend.ts';
-import { sqaaDirectBackend } from '@/commands/analyze/sqaa-direct-backend.ts';
 import type { PreparedSqaaRun } from '@/commands/analyze/sqaa-types.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { ServiceUnavailableError } from '@/core/server/errors.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
 
@@ -64,7 +64,6 @@ const OPTIONS = { console: new FakeConsole(), silent: true };
 
 describe('SqaaDelegatedBackend', () => {
   let analyzeSpy: ReturnType<typeof spyOn>;
-  let hubSpy: ReturnType<typeof spyOn>;
   const underTest = new SqaaDelegatedBackend('/bin/cag', {
     organizationId: 'org-uuid',
     syncFileSources: false,
@@ -72,15 +71,13 @@ describe('SqaaDelegatedBackend', () => {
 
   beforeEach(() => {
     analyzeSpy = spyOn(sqaaAnalyzerProcess, 'runSqaaAnalyze');
-    hubSpy = spyOn(sqaaDirectBackend, 'run');
   });
 
   afterEach(() => {
     analyzeSpy.mockRestore();
-    hubSpy.mockRestore();
   });
 
-  it('records the files as failed without analyzing them in the CLI when the analyzer process times out', async () => {
+  it('records the files as failed when the analyzer process times out', async () => {
     analyzeSpy.mockResolvedValue({
       ok: false,
       timedOut: true,
@@ -91,11 +88,50 @@ describe('SqaaDelegatedBackend', () => {
 
     const tally = await underTest.run(PREPARED, OPTIONS);
 
-    expect(hubSpy).not.toHaveBeenCalled();
     expect(tally.totalFailures).toBe(1);
     expect(tally.allResults[0]).toMatchObject({ filePath: 'src/a.ts' });
     expect((tally.allResults[0] as { failure: Error }).failure.message).toContain('timed out');
   });
+
+  it.each([
+    { name: 'invalid JSON', result: { ok: true, stdout: 'not json', stderr: '' } },
+    {
+      name: 'another contract version',
+      result: { ok: true, stdout: JSON.stringify({ version: 2, files: [] }), stderr: '' },
+    },
+    {
+      name: 'a failing exit code and no document',
+      result: {
+        ok: false,
+        failureMessage: 'sonar-context-augmentation exited with code 3.',
+        stdout: '',
+        stderr: 'boom',
+      },
+    },
+    {
+      name: 'a spawn failure',
+      result: {
+        ok: false,
+        failureMessage: 'sonar-context-augmentation failed to start: ENOENT',
+        stdout: '',
+        stderr: '',
+      },
+    },
+  ])(
+    'records the files as failed when the analyzer process answers with $name',
+    async ({ result }) => {
+      analyzeSpy.mockResolvedValue(result);
+
+      const tally = await underTest.run(PREPARED, OPTIONS);
+
+      expect(tally.totalFailures).toBe(1);
+      expect(tally.globalError).toBeUndefined();
+      const failure = (tally.allResults[0] as { failure: Error }).failure;
+      expect(failure).toBeInstanceOf(CommandFailedError);
+      expect(failure.message).toContain('The analyzer process gave no usable result.');
+      expect((failure as CommandFailedError).remediationHint).toContain('sonar system status');
+    },
+  );
 
   describe('with several projects', () => {
     const SECOND_GROUP = {
@@ -160,7 +196,6 @@ describe('SqaaDelegatedBackend', () => {
 
     const tally = await underTest.run(PREPARED, OPTIONS);
 
-    expect(hubSpy).not.toHaveBeenCalled();
     expect(tally.globalError?.cause).toBeInstanceOf(ServiceUnavailableError);
   });
 });

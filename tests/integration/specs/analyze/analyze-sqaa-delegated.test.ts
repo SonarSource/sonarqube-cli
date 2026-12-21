@@ -210,15 +210,18 @@ describe('analyze agentic — delegated analysis backend', () => {
     },
     { name: 'no document and a failing exit code', stdout: undefined, exitCode: 3 },
   ])(
-    'falls back to the CLI analysis when the analyzer process answers with $name',
+    'fails the analysis without calling the Hub when the analyzer process answers with $name',
     async ({ stdout, exitCode }) => {
       useDelegatedAnalysis({ [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: true }, stdout, exitCode);
 
       const result = await harness.run(`analyze agentic --file ${FILE}`);
 
-      expect(result.stdout).toContain(ISSUE.message);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout + result.stderr).toContain(
+        'The analyzer process gave no usable result.',
+      );
       expect(readSqaaAnalyzeRequests(harness)).toHaveLength(1);
-      expect(hubAnalyses()).toHaveLength(1);
+      expect(hubAnalyses()).toHaveLength(0);
     },
     TEST_TIMEOUT,
   );
