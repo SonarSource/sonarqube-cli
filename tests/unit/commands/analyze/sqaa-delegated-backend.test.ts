@@ -200,6 +200,48 @@ describe('SqaaDelegatedBackend', () => {
     });
   });
 
+  describe('session in the analyze request', () => {
+    const backendWith = (sendSessionDiff: boolean) =>
+      new SqaaDelegatedBackend('/bin/cag', {
+        organizationId: 'org-uuid',
+        syncFileSources: false,
+        sendSessionDiff,
+      });
+    const requestSent = () =>
+      JSON.parse((analyzeSpy.mock.calls[0][0] as { request: string }).request) as {
+        session?: { id: string };
+      };
+
+    beforeEach(() => {
+      analyzeSpy.mockResolvedValue({
+        ok: true,
+        stdout: JSON.stringify({
+          version: 1,
+          files: [{ path: 'src/a.ts', issues: [], errors: [], sessionDiff: 'none' }],
+        }),
+        stderr: '',
+      });
+    });
+
+    it('sends the session id when the session diff is on', async () => {
+      await backendWith(true).run(PREPARED, { ...OPTIONS, sessionId: 'session-1' });
+
+      expect(requestSent().session).toEqual({ id: 'session-1' });
+    });
+
+    it('leaves the session out when the session diff is off', async () => {
+      await backendWith(false).run(PREPARED, { ...OPTIONS, sessionId: 'session-1' });
+
+      expect(requestSent().session).toBeUndefined();
+    });
+
+    it('leaves the session out when the caller has no session id', async () => {
+      await backendWith(true).run(PREPARED, OPTIONS);
+
+      expect(requestSent().session).toBeUndefined();
+    });
+  });
+
   it('reports a service_unavailable answer as the run-level unavailable error', async () => {
     analyzeSpy.mockResolvedValue({
       ok: true,
