@@ -616,7 +616,7 @@ function escHtml(str) {
     .replace(/"/g, '&quot;');
 }
 function escAttr(str) {
-  return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return escHtml(str).replace(/'/g, '&#39;');
 }
 
 function expandParents(id) {
