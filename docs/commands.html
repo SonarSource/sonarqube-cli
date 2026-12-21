@@ -560,7 +560,7 @@ function renderDetail(cmd) {
     parts.push(`<thead><tr><th>Argument</th><th>Required</th><th>Description</th></tr></thead>`);
     parts.push(`<tbody>`);
     for (const arg of cmd.arguments) {
-      const displayName = arg.variadic ? `[${escHtml(arg.name)}...]` : `<${escHtml(arg.name)}>`;
+      const displayName = arg.variadic ? `[${escHtml(arg.name)}...]` : `&lt;${escHtml(arg.name)}&gt;`;
       const req = arg.required
         ? `<span class="opt-req-yes">Yes</span>`
         : `<span class="opt-req-no">No</span>`;
