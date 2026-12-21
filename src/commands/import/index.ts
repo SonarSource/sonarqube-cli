@@ -198,7 +198,7 @@ function warnAboutExistingProjects(
   if (conflictKeys.length > 0) {
     const one = conflictKeys.length === 1;
     notices.push(
-      `${conflictKeys.length} requested ${noun(conflictKeys.length)} already ${one ? 'exists' : 'exist'} but ${one ? 'is' : 'are'} not bound to ${repo.slug}; the import will report ${one ? 'it' : 'them'} as failed: ${conflictKeys.join(', ')}`,
+      `${conflictKeys.length} requested ${noun(conflictKeys.length)} already ${one ? 'exists' : 'exist'} but ${one ? 'is' : 'are'} not bound to ${repo.slug} and cannot be created: ${conflictKeys.join(', ')}`,
     );
   }
   for (const notice of notices) console.warn(` ${notice}`);
@@ -284,11 +284,10 @@ async function runMonorepoImport(
     interactive,
   );
   if (deferredKeys.length > 0) {
-    console.warn(
-      ` Skipped ${deferredKeys.length} ${noun(deferredKeys.length)} (${deferredKeys.join(', ')}) because this run cannot ask for confirmation. Rerun interactively, or pass only the new project keys.`,
+    throw new CommandFailedError(
+      `Skipped ${deferredKeys.length} ${noun(deferredKeys.length)} (${deferredKeys.join(', ')}) because this run cannot ask for confirmation. Nothing was created.`,
+      { remediationHint: 'Rerun interactively, or pass only the new project keys.' },
     );
-    console.outro('Nothing was created', 'success');
-    return;
   }
   if (toImport.length === 0) {
     console.outro(
