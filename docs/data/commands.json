@@ -1,5 +1,5 @@
 {
-  "version": "1.14.0",
+  "version": "1.15.0",
   "commands": [
     {
       "id": "sonar",
@@ -745,7 +745,7 @@
       "examples": [
         {
           "command": "sonar integrate",
-          "description": "Interactively choose a tool (Claude Code, Codex, Copilot, Cursor, …) to integrate with"
+          "description": "Interactively choose a tool (Claude Code, Codex, Copilot, Grok Build, …) to integrate with"
         },
         {
           "command": "sonar integrate claude",
@@ -762,7 +762,7 @@
         "sonar-integrate-copilot",
         "sonar-integrate-codex",
         "sonar-integrate-antigravity",
-        "sonar-integrate-cursor",
+        "sonar-integrate-grok-build",
         "sonar-integrate-opencode",
         "sonar-integrate-devin",
         "sonar-integrate-pi"
@@ -993,11 +993,11 @@
       "children": []
     },
     {
-      "id": "sonar-integrate-cursor",
-      "name": "cursor",
-      "fullName": "sonar integrate cursor",
+      "id": "sonar-integrate-grok-build",
+      "name": "grok-build",
+      "fullName": "sonar integrate grok-build",
       "aliases": [],
-      "description": "Setup SonarQube integration for Cursor. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Cursor's cloud/background agents only pick up project-level hooks, not global ones.",
+      "description": "Setup SonarQube integration for Grok Build. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Grok Build's cloud/background agents only pick up project-level hooks, not global ones.",
       "isGroup": false,
       "isRoot": false,
       "stage": "stable",
@@ -1023,7 +1023,7 @@
           "stage": "deprecated",
           "deprecation": {
             "sinceVersion": "1.9.0",
-            "replacement": "sonar integrate cursor"
+            "replacement": "sonar integrate grok-build"
           }
         }
       ],
@@ -1581,71 +1581,56 @@
       "name": "init",
       "fullName": "sonar init",
       "aliases": [],
-      "description": "Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository",
+      "description": "Connect this repo to SonarQube projects.\n\nSigns you in, picks your organization, and links an existing SonarQube project or creates one bound to your repository.\nSafe to run again: it picks up from what's already set up.",
       "isGroup": false,
       "isRoot": false,
-      "stage": "beta",
+      "stage": "stable",
       "requiresAuth": false,
       "depth": 1,
       "parentId": "sonar",
-      "arguments": [],
+      "arguments": [
+        {
+          "name": "folder",
+          "description": "Folders to set up, one SonarQube project each. Add =<key> to use an existing project (default: current folder)",
+          "required": false,
+          "variadic": true
+        }
+      ],
       "options": [
-        {
-          "flags": "--path <directory>",
-          "long": "--path",
-          "description": "Directory to onboard (default: current directory)",
-          "type": "string",
-          "required": false
-        },
-        {
-          "flags": "--non-interactive",
-          "long": "--non-interactive",
-          "description": "Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible",
-          "type": "boolean",
-          "required": false
-        },
-        {
-          "flags": "--monorepo",
-          "long": "--monorepo",
-          "description": "Onboard several project roots: choose the folders in a tree, or name them with --root. Roots already in .sonar-config.json are reported as configured",
-          "type": "boolean",
-          "required": false
-        },
-        {
-          "flags": "--root <path[=key]>",
-          "long": "--root",
-          "description": "With --monorepo: a project root relative to the repository root, optionally with its project key (generated when omitted), e.g. services/api=my_api. Repeatable; skips the folder tree",
-          "type": "string",
-          "required": false
-        },
         {
           "flags": "--link [key]",
           "long": "--link",
-          "description": "Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each root with --root <path>=<key>)",
+          "description": "Use an existing project: the one found for this repo, or <key>",
           "type": "string",
           "required": false
         },
         {
           "flags": "--bind",
           "long": "--bind",
-          "description": "Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo (SonarQube Cloud only), a root whose project already exists is offered for linking, and fails when declined or without a terminal",
+          "description": "Bind this repo: link its project if it exists, otherwise create one (default with --non-interactive)",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "flags": "--dry-run",
+          "long": "--dry-run",
+          "description": "Preview the changes without making them. Sign in first",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "flags": "--non-interactive",
+          "long": "--non-interactive",
+          "description": "Never prompt. Stops with a hint when it needs an answer",
           "type": "boolean",
           "required": false
         },
         {
           "flags": "--dop-setting <key>",
           "long": "--dop-setting",
-          "description": "SonarQube Server only: key of the DevOps platform setting to bind through",
+          "description": "SonarQube Server: the DevOps platform setting to bind through",
           "type": "string",
           "required": false
-        },
-        {
-          "flags": "--dry-run",
-          "long": "--dry-run",
-          "description": "Preview what init would do without changing anything. Requires being signed in already",
-          "type": "boolean",
-          "required": false,
-          "defaultValue": false
         }
       ],
       "examples": [],
@@ -1665,28 +1650,13 @@
       "parentId": "sonar",
       "arguments": [
         {
-          "name": "projectKey",
-          "description": "SonarQube project key (omit to pick one: a verified suggestion, or a search)",
+          "name": "projectKeyOrFolders",
+          "description": "A project key for the repository root, or <folder>=<project-key> for each folder (omit to pick one: a verified suggestion, or a search)",
           "required": false,
-          "variadic": false
+          "variadic": true
         }
       ],
-      "options": [
-        {
-          "flags": "--path <path>",
-          "long": "--path",
-          "description": "Path to the project root, relative to the repository root (default: the root, or picked interactively without a key)",
-          "type": "string",
-          "required": false
-        },
-        {
-          "flags": "--monorepo",
-          "long": "--monorepo",
-          "description": "Add or update this directory among the existing links instead of replacing them",
-          "type": "boolean",
-          "required": false
-        }
-      ],
+      "options": [],
       "examples": [],
       "children": [
         "sonar-link-list"

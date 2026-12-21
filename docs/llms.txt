@@ -2,7 +2,7 @@
 
 > Code quality and security in your terminal. Scan, integrate, and fix issues — locally or with AI.
 
-- Version: 1.14.0
+- Version: 1.15.0
 - Install (Linux/macOS): curl -o- https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.sh | bash
 - Install (Windows): irm https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.ps1 | iex
 - Machine-readable schema: https://sonarsource.com/sonarqube/cli/data/commands.json
@@ -235,13 +235,13 @@ Options:
   --non-interactive   Non-interactive mode (no prompts)
   --global, -g   Backwards compatibility; integrations are installed globally by default [DEPRECATED] This option is deprecated since 1.9.0 and will be removed in a future version. Use 'sonar integrate antigravity' instead.
 
-### sonar integrate cursor *
-Setup SonarQube integration for Cursor. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Cursor's cloud/background agents only pick up project-level hooks, not global ones.
-Usage: sonar integrate cursor [--non-interactive] [--global]
+### sonar integrate grok-build *
+Setup SonarQube integration for Grok Build. This will configure the SonarQube MCP Server, install secrets scanning hooks, and configure Vortex analysis. Note: Grok Build's cloud/background agents only pick up project-level hooks, not global ones.
+Usage: sonar integrate grok-build [--non-interactive] [--global]
 
 Options:
   --non-interactive   Non-interactive mode (no prompts)
-  --global, -g   Backwards compatibility; integrations are installed globally by default [DEPRECATED] This option is deprecated since 1.9.0 and will be removed in a future version. Use 'sonar integrate cursor' instead.
+  --global, -g   Backwards compatibility; integrations are installed globally by default [DEPRECATED] This option is deprecated since 1.9.0 and will be removed in a future version. Use 'sonar integrate grok-build' instead.
 
 ### sonar integrate opencode *
 Setup SonarQube integration for OpenCode. This will install secrets scanning hooks, configure Vortex analysis and MCP Server.
@@ -348,18 +348,18 @@ Options:
   --issues  <string>   Comma-separated issue keys to remediate non-interactively (max 20). Required when stdin is not a TTY.
 
 ### sonar init
-Set up SonarQube for this project: log in, pick an organization and link an existing SonarQube project or create one bound to the repository [BETA]
-Usage: sonar init [--path <value>] [--non-interactive] [--monorepo] [--root <value>] [--link <value>] [--bind] [--dop-setting <value>] [--dry-run]
+Connect this repo to SonarQube projects.
+
+Signs you in, picks your organization, and links an existing SonarQube project or creates one bound to your repository.
+Safe to run again: it picks up from what's already set up.
+Usage: sonar init [--link <value>] [--bind] [--dry-run] [--non-interactive] [--dop-setting <value>] [folder]
 
 Options:
-  --path  <string>   Directory to onboard (default: current directory)
-  --non-interactive   Never prompt: link the project found for the repository, or else create one bound to it; fail with a hint when neither is possible
-  --monorepo   Onboard several project roots: choose the folders in a tree, or name them with --root. Roots already in .sonar-config.json are reported as configured
-  --root  <string>   With --monorepo: a project root relative to the repository root, optionally with its project key (generated when omitted), e.g. services/api=my_api. Repeatable; skips the folder tree
-  --link  <string>   Link a directory to an existing project: the one found for the repository, or the one named by key. With --monorepo, never creates projects (name each root with --root <path>=<key>)
-  --bind   Create a project bound to the repository without prompting for project creation (requires a connected DevOps platform). With --monorepo (SonarQube Cloud only), a root whose project already exists is offered for linking, and fails when declined or without a terminal
-  --dop-setting  <string>   SonarQube Server only: key of the DevOps platform setting to bind through
-  --dry-run   Preview what init would do without changing anything. Requires being signed in already
+  --link  <string>   Use an existing project: the one found for this repo, or <key>
+  --bind   Bind this repo: link its project if it exists, otherwise create one (default with --non-interactive)
+  --dry-run   Preview the changes without making them. Sign in first
+  --non-interactive   Never prompt. Stops with a hint when it needs an answer
+  --dop-setting  <string>   SonarQube Server: the DevOps platform setting to bind through
 
 ### sonar link *
 Link a project to the active connection in .sonar-config.json
