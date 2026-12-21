@@ -40,8 +40,9 @@ import {
 
 const HOOK_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 120_000;
-// Waiting for another run's lock can take as long as that whole run.
-const LOCK_TIMEOUT_MS = 16 * 60_000;
+// A crashed run's lock only becomes reclaimable after its TTL, so the wait must outlast it.
+const LOCK_TTL_MS = 20 * 60_000;
+const LOCK_TIMEOUT_MS = LOCK_TTL_MS + 60_000;
 const CONFIG_FILE = '.sonar-config.json';
 // A real repository: --bind provisions the project through the organization's DevOps binding.
 const BIND_REMOTE = 'https://github.com/SonarQubeIDE-IT-Tests/sonar-angular-exercise.git';
@@ -69,7 +70,10 @@ for (const region of STAGING_REGIONS) {
     let lock: StagingLock | undefined;
 
     beforeAll(async () => {
-      lock = await acquireStagingLock(bindCfg, 'init-bind', { timeoutMs: LOCK_TIMEOUT_MS });
+      lock = await acquireStagingLock(bindCfg, 'init-bind', {
+        ttlMs: LOCK_TTL_MS,
+        timeoutMs: LOCK_TIMEOUT_MS,
+      });
     }, LOCK_TIMEOUT_MS + HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
