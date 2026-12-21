@@ -105,8 +105,10 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
         tallies.push(await sqaaDirectBackend.run(onlyGroup(prepared, group), options));
         continue;
       }
-      tallies.push(toRunTally(outcome.response, group.files, prepared.mode));
-      if (outcome.response.globalError) break;
+      const tally = toRunTally(outcome.response, group.files, prepared.mode);
+      tallies.push(tally);
+      // Like the direct backend: an error the presenters do not render as run-level is a file failure, so later groups still run.
+      if (tally.globalError) break;
     }
     return mergeTallies(tallies);
   }

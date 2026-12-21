@@ -97,6 +97,56 @@ describe('SqaaDelegatedBackend', () => {
     expect((tally.allResults[0] as { failure: Error }).failure.message).toContain('timed out');
   });
 
+  describe('with several projects', () => {
+    const SECOND_GROUP = {
+      projectKey: 'other',
+      projectRoot: '/other',
+      files: [{ absolutePath: '/other/b.ts', displayPath: 'other/b.ts', serverPath: 'b.ts' }],
+    };
+    const TWO_PROJECTS: PreparedSqaaRun = {
+      ...PREPARED,
+      files: {
+        ...PREPARED.files,
+        projects: [...PREPARED.files.projects, SECOND_GROUP],
+      },
+    };
+    const answerWith = (globalError: { code: string; message: string }) => ({
+      ok: true as const,
+      stdout: JSON.stringify({ version: 1, files: [], globalError }),
+      stderr: '',
+    });
+
+    it('still analyzes the next project after an error the presenters do not render as run-level', async () => {
+      analyzeSpy.mockResolvedValueOnce(answerWith({ code: 'unauthorized', message: 'Bad token' }));
+      analyzeSpy.mockResolvedValueOnce({
+        ok: true,
+        stdout: JSON.stringify({
+          version: 1,
+          files: [{ path: 'b.ts', issues: [], errors: [], sessionDiff: 'none' }],
+        }),
+        stderr: '',
+      });
+
+      const tally = await underTest.run(TWO_PROJECTS, OPTIONS);
+
+      expect(analyzeSpy).toHaveBeenCalledTimes(2);
+      expect(tally.globalError).toBeUndefined();
+      expect(tally.totalFailures).toBe(1);
+      expect(tally.allResults).toHaveLength(2);
+      expect(tally.allResults[0]).toMatchObject({ filePath: 'src/a.ts' });
+      expect((tally.allResults[0] as { failure: Error }).failure.message).toContain('Bad token');
+    });
+
+    it('stops at a run-level error', async () => {
+      analyzeSpy.mockResolvedValue(answerWith({ code: 'forbidden', message: 'Not entitled' }));
+
+      const tally = await underTest.run(TWO_PROJECTS, OPTIONS);
+
+      expect(analyzeSpy).toHaveBeenCalledTimes(1);
+      expect(tally.globalError).toBeDefined();
+    });
+  });
+
   it('reports a service_unavailable answer as the run-level unavailable error', async () => {
     analyzeSpy.mockResolvedValue({
       ok: true,
