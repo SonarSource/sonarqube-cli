@@ -122,6 +122,7 @@
         <li role="option" class="install-picker-option is-selected" data-os="mac" data-tool="Homebrew" data-os-label="macOS" data-command="brew install sonarqube-cli">macOS — Homebrew</li>
         <li role="option" class="install-picker-option" data-os="mac" data-tool="Install script" data-os-label="macOS" data-command="curl -o- https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.sh | bash">macOS — Install script</li>
         <li role="option" class="install-picker-option install-picker-option-divider" data-os="windows" data-tool="Install script" data-os-label="Windows" data-command="irm https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.ps1 | iex">Windows — Install script</li>
+        <li role="option" class="install-picker-option" data-os="windows" data-tool="Chocolatey" data-os-label="Windows" data-command="choco install sonarqube-cli">Windows — Chocolatey</li>
         <li role="option" class="install-picker-option install-picker-option-divider" data-os="linux" data-tool="Homebrew" data-os-label="Linux" data-command="brew install sonarqube-cli">Linux — Homebrew</li>
         <li role="option" class="install-picker-option" data-os="linux" data-tool="Install script" data-os-label="Linux" data-command="curl -o- https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/heads/master/user-scripts/install.sh | bash">Linux — Install script</li>
         <li role="option" class="install-picker-option install-picker-option-divider" data-os="any" data-tool="Mise" data-os-label="all platforms" data-command="mise use -g sonarqube-cli@latest">All platforms — Mise</li>
@@ -198,6 +199,7 @@
       <span class="install-channel-label">Channel:</span>
       <div class="tab-group">
         <button class="tab-btn active" data-tab-target-group="install-windows-channel" data-tab-name="mise">Mise</button>
+        <button class="tab-btn" data-tab-target-group="install-windows-channel" data-tab-name="chocolatey">Chocolatey</button>
         <button class="tab-btn" data-tab-target-group="install-windows-channel" data-tab-name="script">Install script</button>
       </div>
     </div>
@@ -207,6 +209,13 @@
         <button class="copy-btn" data-copy-install>Copy</button>
       </div>
       <p class="install-channel-note">This adds the CLI to your global Mise config and installs the latest release.</p>
+    </div>
+    <div class="tab-panel" data-tab-panel-group="install-windows-channel" data-tab-name="chocolatey">
+      <div class="code-block">
+        <pre><code>choco install sonarqube-cli</code></pre>
+        <button class="copy-btn" data-copy-install>Copy</button>
+      </div>
+      <p class="install-channel-note">Chocolatey adds <code>sonar</code> to your PATH. Update it with <code>choco upgrade sonarqube-cli</code>, because <code>sonar update</code> does not manage Chocolatey installs.</p>
     </div>
     <div class="tab-panel" data-tab-panel-group="install-windows-channel" data-tab-name="script">
       <div class="code-block">
@@ -290,7 +299,7 @@
     </div>
     <div class="feature-card">
       <h3>Multi-platform</h3>
-      <p>Native binaries for Linux, macOS (Apple Silicon), and Windows with Homebrew, Mise, and install script options.</p>
+      <p>Native binaries for Linux, macOS (Apple Silicon), and Windows with Homebrew, Mise, Chocolatey, and install script options.</p>
     </div>
     <div class="feature-card">
       <h3>Code Quality Analysis</h3>
