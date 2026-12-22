@@ -190,7 +190,7 @@ describe('sonar import --monorepo', () => {
           server,
         );
 
-        expect(result.exitCode).toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain(
           '2 projects already bound to my-org/repo: my-org_repo_web, my-org_repo_docs',
         );
@@ -198,8 +198,27 @@ describe('sonar import --monorepo', () => {
         expect(result.stderr).toContain(
           '1 requested project already exists and will be skipped: my-org_repo_web',
         );
-        expect(result.stdout).toContain('Skipped (already exist): my-org_repo_web');
-        expect(result.stdout).toContain('Bound 1 project to my-org/repo (1 skipped)');
+        expect(result.stderr).toContain('Skipped 1 project (my-org_repo_api)');
+        expect(result.stderr).toContain('Nothing was created');
+        expect(result.stderr).toContain('Rerun interactively, or pass only the new project keys.');
+        expect(batchKeys(server)).toEqual([]);
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'imports only new keys without a prompt when other projects are bound to the repository',
+      async () => {
+        const server = await startCloud(
+          (s) => s.withProject('my-org_repo_web'),
+          boundTo('my-org_repo_web'),
+        );
+
+        const result = await run('--monorepo my-org/repo --project my-org_repo_api', server);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr).toContain('1 project already bound to my-org/repo: my-org_repo_web');
+        expect(result.stderr).not.toContain('cannot ask for confirmation');
         expect(batchKeys(server)).toEqual(['my-org_repo_api']);
       },
       { timeout: 15000 },
@@ -239,8 +258,35 @@ describe('sonar import --monorepo', () => {
         const output = result.stdout + result.stderr;
         expect(output).not.toContain('Nothing to import');
         expect(output).toContain('exists but is not bound to my-org/repo');
-        expect(output).toContain('Project key already exists');
-        expect(batchKeys(server)).toEqual(['my-org_repo_api']);
+        expect(output).toContain('cannot be created because the key is taken: my-org_repo_api');
+        expect(batchKeys(server)).toEqual([]);
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'does not prompt with --non-interactive on a terminal and skips the remaining projects',
+      async () => {
+        const server = await startCloud(
+          (s) => s.withProject('my-org_repo_web'),
+          boundTo('my-org_repo_web'),
+        );
+
+        const session = harness.runInteractive(
+          'import --monorepo my-org/repo --project my-org_repo_api,my-org_repo_web --non-interactive',
+          {
+            extraEnv: {
+              SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
+              CI: 'false',
+              SONARQUBE_CLI_MOCK_TTY: '1',
+            },
+          },
+        );
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain('Skipped 1 project (my-org_repo_api)');
+        expect(batchKeys(server)).toEqual([]);
       },
       { timeout: 15000 },
     );
@@ -379,14 +425,14 @@ describe('sonar import --monorepo', () => {
           'import --monorepo group/repo --project group_repo_api,group_repo_web',
         );
 
-        expect(result.exitCode).toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain(
           '2 projects already bound to group/repo: group_repo_web, group_repo_docs',
         );
         expect(result.stderr).not.toContain('other_repo');
         expect(result.stderr).toContain('already exists and will be skipped: group_repo_web');
-        expect(result.stdout).toContain('Skipped (already exist): group_repo_web');
-        expect(payloads(server).map(({ projectKey }) => projectKey)).toEqual(['group_repo_api']);
+        expect(result.stderr).toContain('Skipped 1 project (group_repo_api)');
+        expect(payloads(server)).toEqual([]);
       },
       { timeout: 15000 },
     );
@@ -414,8 +460,8 @@ describe('sonar import --monorepo', () => {
         const output = result.stdout + result.stderr;
         expect(output).not.toContain('Skipped (already exist)');
         expect(output).toContain('is not bound to group/repo');
-        expect(output).toContain('Bound 1 of 2 projects to group/repo (1 failed)');
-        expect(payloads(server).map(({ projectKey }) => projectKey)).toEqual(['group_repo_api']);
+        expect(output).toContain('cannot be created because the key is taken: group_repo_web');
+        expect(payloads(server)).toEqual([]);
       },
       { timeout: 15000 },
     );

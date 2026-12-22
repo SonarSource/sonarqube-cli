@@ -198,7 +198,7 @@ function warnAboutExistingProjects(
   if (conflictKeys.length > 0) {
     const one = conflictKeys.length === 1;
     notices.push(
-      `${conflictKeys.length} requested ${noun(conflictKeys.length)} already ${one ? 'exists' : 'exist'} but ${one ? 'is' : 'are'} not bound to ${repo.slug}; the import will report ${one ? 'it' : 'them'} as failed: ${conflictKeys.join(', ')}`,
+      `${conflictKeys.length} requested ${noun(conflictKeys.length)} already ${one ? 'exists' : 'exist'} but ${one ? 'is' : 'are'} not bound to ${repo.slug} and cannot be created: ${conflictKeys.join(', ')}`,
     );
   }
   for (const notice of notices) console.warn(` ${notice}`);
@@ -210,13 +210,15 @@ function warnAboutExistingProjects(
  * and is already bound to `repo` is skipped; a key that exists but is not bound to it (taken by
  * another project) stays in the import so the backend reports that conflict as a failure. Skipped
  * keys are announced before anything is created, and an interactive user decides whether to go on.
+ * A run that cannot ask fails on a taken key and creates nothing when a requested key is skipped.
  */
 async function selectNewProjects(
   plan: ImportPlan,
   repo: ResolvedRepo,
   projects: MonorepoProject[],
   console: Console,
-): Promise<{ toImport: MonorepoProject[]; skippedKeys: string[] }> {
+  interactive: boolean,
+): Promise<{ toImport: MonorepoProject[]; skippedKeys: string[]; deferredKeys: string[] }> {
   const existing = new Set(
     await plan.findExistingProjectKeys(
       repo,
@@ -233,19 +235,31 @@ async function selectNewProjects(
     .map((p) => p.projectKey);
   const toImport = projects.filter((p) => !skippedKeys.includes(p.projectKey));
   const warned = warnAboutExistingProjects(console, repo, bound, skippedKeys, conflictKeys);
-  if (!warned) {
-    return { toImport, skippedKeys };
+  if (!warned || toImport.length === 0) {
+    return { toImport, skippedKeys, deferredKeys: [] };
   }
-  if (toImport.length > 0 && console.canPrompt()) {
-    const proceed = await console.confirmPrompt(
-      `Import the other ${toImport.length} ${noun(toImport.length)} (${toImport.map((p) => p.projectKey).join(', ')})?`,
-      true,
-    );
-    if (!proceed) {
-      throw new CommandFailedError('Monorepo import cancelled; nothing was created.');
+  if (!interactive) {
+    if (conflictKeys.length > 0) {
+      throw new CommandFailedError(
+        `${conflictKeys.length} requested ${noun(conflictKeys.length)} cannot be created because the key is taken: ${conflictKeys.join(', ')}. Nothing was created.`,
+        { remediationHint: 'Choose another project key for each listed project, then retry.' },
+      );
     }
+    // A notice about other bound projects asks nothing about the request, so only skipped keys need a confirmation.
+    if (skippedKeys.length === 0) {
+      return { toImport, skippedKeys, deferredKeys: [] };
+    }
+    // A run that cannot ask picks the safe outcome: create nothing.
+    return { toImport: [], skippedKeys, deferredKeys: toImport.map((p) => p.projectKey) };
   }
-  return { toImport, skippedKeys };
+  const proceed = await console.confirmPrompt(
+    `Import the other ${toImport.length} ${noun(toImport.length)} (${toImport.map((p) => p.projectKey).join(', ')})?`,
+    true,
+  );
+  if (!proceed) {
+    throw new CommandFailedError('Monorepo import cancelled; nothing was created.');
+  }
+  return { toImport, skippedKeys, deferredKeys: [] };
 }
 
 /** Binds the not-yet-existing `projects` to the single repository the plan resolved, then reports per project. */
@@ -253,6 +267,7 @@ async function runMonorepoImport(
   plan: ImportPlan,
   projects: MonorepoProject[],
   console: Console,
+  interactive: boolean,
 ): Promise<void> {
   const { selection } = plan;
   if (selection.kind !== 'batch' || selection.repos.length !== 1) {
@@ -261,7 +276,19 @@ async function runMonorepoImport(
   const [repo] = selection.repos;
   console.info(`Repository: ${repo.slug}`);
 
-  const { toImport, skippedKeys } = await selectNewProjects(plan, repo, projects, console);
+  const { toImport, skippedKeys, deferredKeys } = await selectNewProjects(
+    plan,
+    repo,
+    projects,
+    console,
+    interactive,
+  );
+  if (deferredKeys.length > 0) {
+    throw new CommandFailedError(
+      `Skipped ${deferredKeys.length} ${noun(deferredKeys.length)} (${deferredKeys.join(', ')}) because this run cannot ask for confirmation. Nothing was created.`,
+      { remediationHint: 'Rerun interactively, or pass only the new project keys.' },
+    );
+  }
   if (toImport.length === 0) {
     console.outro(
       `Nothing to import: every project already exists (${skippedKeys.join(', ')})`,
@@ -371,7 +398,12 @@ export async function importHandler(
     throw err;
   }
   if (monorepo) {
-    await runMonorepoImport(plan, monorepo.projects, console);
+    await runMonorepoImport(
+      plan,
+      monorepo.projects,
+      console,
+      !options.nonInteractive && console.canPrompt(),
+    );
     return;
   }
   const { selection, outroLink } = plan;
