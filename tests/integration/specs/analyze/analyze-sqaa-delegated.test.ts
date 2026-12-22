@@ -171,7 +171,7 @@ describe('analyze agentic — delegated analysis backend', () => {
         },
       ]);
       const [invocation] = readCagInvocations(harness);
-      expect(invocation.argv).toEqual(['analyze']);
+      expect(invocation.argv).toEqual(['a3s', 'analyze']);
       expect(invocation.env).toMatchObject({
         SONAR_CONTEXT_ORGANIZATION: TEST_ORG,
         SONAR_CONTEXT_ORGANIZATION_ID: FEATURE_FLAG_ORGANIZATION_UUID,
