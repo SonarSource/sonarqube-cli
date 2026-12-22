@@ -233,7 +233,7 @@ describe('opencodePostToolUse', () => {
   });
 
   describe('writes an empty result without analyzing', () => {
-    it('when the tool is not edit or write', async () => {
+    it('when the tool does not edit files', async () => {
       readStdinJsonSpy.mockResolvedValue({ tool: 'read', filePath: TEST_FILE });
 
       await opencodePostToolUse(ctx);

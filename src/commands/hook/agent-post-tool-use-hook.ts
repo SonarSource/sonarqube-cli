@@ -27,7 +27,7 @@ import { analyzeEditedSqaaFile } from './sqaa-edited-file.ts';
 import { readStdinJson } from './stdin.ts';
 import { resolveVortexUnavailableHookNotice } from './vortex-unavailable-hook-notice.ts';
 
-const SQAA_TOOLS = new Set(['edit', 'write']);
+const SQAA_TOOLS = new Set(['edit', 'write', 'patch']);
 
 interface PostToolUsePayload {
   tool?: string;

@@ -68,6 +68,15 @@ export function completedEvent(
   };
 }
 
+/** A completed `patch` call, shaped as OpenCode 2 reports it: no input path, one file entry per hunk. */
+export function patchedEvent(
+  files: { file: string; status: 'added' | 'modified' | 'deleted' }[],
+): OpenCodePluginStep {
+  const step = completedEvent('patch', { patchText: '*** Begin Patch\n*** End Patch' }, 'Success');
+  step.event.result = { content: 'Success', metadata: { files } };
+  return step;
+}
+
 export function promptEvent(
   text: string,
   attachments: Record<string, unknown> = {},

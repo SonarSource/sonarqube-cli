@@ -120,9 +120,9 @@ describe('sonar hook opencode-post-tool-use', () => {
     },
   );
 
-  it(
-    'analyzes files written with the write tool',
-    async () => {
+  it.each(['write', 'patch'])(
+    'analyzes files changed with the %s tool',
+    async (tool) => {
       const server = await harness
         .newFakeServer()
         .withAuthToken(VALID_TOKEN)
@@ -132,7 +132,7 @@ describe('sonar hook opencode-post-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook opencode-post-tool-use',
-        toolPayload(editedFilePath, 'write'),
+        toolPayload(editedFilePath, tool),
       );
 
       expect(result.exitCode).toBe(0);
@@ -166,7 +166,7 @@ describe('sonar hook opencode-post-tool-use', () => {
   );
 
   it(
-    'exits 0 with an empty result and skips analysis for tools other than edit and write',
+    'exits 0 with an empty result and skips analysis for tools that do not edit files',
     async () => {
       const server = await harness
         .newFakeServer()

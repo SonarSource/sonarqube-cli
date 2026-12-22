@@ -29,8 +29,10 @@ import {
   completedEvent,
   type OpenCodePluginStep,
   type OpenCodePluginStepResult,
+  patchedEvent,
   runOpenCodePlugin,
 } from '../../harness/opencode-plugin-host';
+import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers';
 import { commitFile, initGitRepo } from '../hook/git-test-helpers';
 
 const TOKEN = 'cloud-token';
@@ -44,6 +46,7 @@ interface SetUpOptions {
   linked?: boolean;
   sqaa?: SqaaResponseConfig;
   sqaaStatusCode?: number;
+  usageLimitReached?: boolean;
 }
 
 function chunksOf(result: OpenCodePluginStepResult): { type: string; text: string }[] {
@@ -57,6 +60,7 @@ function completion(id: string, sessionID = 'ses_test'): OpenCodePluginStep {
 describe('integrate opencode: Vortex SQAA plugin, run against the real CLI', () => {
   let harness: TestHarness;
   let sqaaCalls: () => number;
+  let analyzedPaths: () => string[];
   let pluginPath: string;
 
   async function setUp(options: SetUpOptions = {}): Promise<void> {
@@ -71,7 +75,11 @@ describe('integrate opencode: Vortex SQAA plugin, run against the real CLI', () 
       .newFakeServer()
       .withAuthToken(TOKEN)
       .withOrganizations([{ key: TEST_ORG, name: 'My Org' }])
-      .withVortexEntitlement(TEST_ORG, 'test-uuid-1234')
+      .withVortexEntitlement(
+        TEST_ORG,
+        'test-uuid-1234',
+        options.usageLimitReached ? { allowed: false, hasEntitlement: true } : undefined,
+      )
       .withProject(TEST_PROJECT);
     const configured =
       options.sqaaStatusCode === undefined
@@ -79,8 +87,13 @@ describe('integrate opencode: Vortex SQAA plugin, run against the real CLI', () 
         : base.withSqaaStatusCode(options.sqaaStatusCode);
     const server = await configured.start();
     harness.withAuth(server.baseUrl(), TOKEN, TEST_ORG);
-    sqaaCalls = () =>
-      server.getRecordedRequests().filter((request) => SQAA_PATHS.has(request.path)).length;
+    const sqaaRequests = () =>
+      server.getRecordedRequests().filter((request) => SQAA_PATHS.has(request.path));
+    sqaaCalls = () => sqaaRequests().length;
+    analyzedPaths = () =>
+      sqaaRequests().flatMap((request) =>
+        (parseSqaaRequestBody(request.body).files ?? []).map((file) => file.path),
+      );
 
     const install = await harness.run('integrate opencode --non-interactive', {
       extraEnv: {
@@ -269,6 +282,94 @@ describe('integrate opencode: Vortex SQAA plugin, run against the real CLI', () 
       expect(chunks[1].text).toEndWith('\n</system-reminder>');
       expect(chunksOf(run.results[1])[1].text).toContain('b.ts');
       expect(sqaaCalls()).toBe(2);
+    },
+    { timeout: 60000 },
+  );
+
+  it(
+    'analyzes every file a patch added, updated or moved, once, and no deleted file',
+    async () => {
+      await setUp();
+      // The deleted file stays on disk, so only the plugin's status filter can leave it out.
+      for (const name of ['added.ts', 'updated.ts', 'moved.ts', 'deleted.ts']) {
+        harness.cwd.writeFile(name, 'const a = 1;');
+      }
+
+      const run = await runOpenCodePlugin(harness, pluginPath, [
+        patchedEvent([
+          { file: 'added.ts', status: 'added' },
+          { file: 'updated.ts', status: 'modified' },
+          { file: 'updated.ts', status: 'modified' },
+          { file: 'moved.ts', status: 'modified' },
+          { file: 'deleted.ts', status: 'deleted' },
+        ]),
+      ]);
+
+      expect(analyzedPaths()).toEqual(['added.ts', 'updated.ts', 'moved.ts']);
+      const chunks = chunksOf(run.results[0]);
+      expect(chunks).toHaveLength(2);
+      expect(chunks[1].text).toContain('added.ts');
+      expect(chunks[1].text).toContain('updated.ts');
+      expect(chunks[1].text).toContain('moved.ts');
+      expect(chunks[1].text).not.toContain('deleted.ts');
+    },
+    { timeout: 60000 },
+  );
+
+  it(
+    'keeps the other results of a patch when the analysis of one file times out',
+    async () => {
+      let release!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let requests = 0;
+      await setUp({
+        sqaa: {
+          beforeSqaaResponse: async () => {
+            requests += 1;
+            if (requests === 1) await blocked;
+          },
+        },
+      });
+      harness.cwd.writeFile('slow.ts', 'const a = 1;');
+      harness.cwd.writeFile('fast.ts', 'const b = 1;');
+
+      try {
+        const run = await runOpenCodePlugin(harness, pluginPath, [
+          patchedEvent([
+            { file: 'slow.ts', status: 'modified' },
+            { file: 'fast.ts', status: 'modified' },
+          ]),
+        ]);
+
+        const chunks = chunksOf(run.results[0]);
+        expect(chunks).toHaveLength(2);
+        expect(chunks[1].text).toContain('fast.ts');
+        expect(chunks[1].text).not.toContain('slow.ts');
+      } finally {
+        release();
+      }
+    },
+    { timeout: 60000 },
+  );
+
+  it(
+    'says the usage limit is reached once for a patch that touched several files',
+    async () => {
+      await setUp({ sqaaStatusCode: 403, usageLimitReached: true });
+      harness.cwd.writeFile('a.ts', 'const a = 1;');
+      harness.cwd.writeFile('b.ts', 'const b = 1;');
+
+      const run = await runOpenCodePlugin(harness, pluginPath, [
+        patchedEvent([
+          { file: 'a.ts', status: 'modified' },
+          { file: 'b.ts', status: 'modified' },
+        ]),
+      ]);
+
+      expect(sqaaCalls()).toBe(2);
+      expect(chunksOf(run.results[0])[1].text.split('usage limit')).toHaveLength(2);
     },
     { timeout: 60000 },
   );

@@ -25,12 +25,19 @@ export const OPENCODE_SQAA_PLUGIN_CONTENT = String.raw`${OPENCODE_PLUGIN_MANAGED
 ${OPENCODE_PLUGIN_HELPERS_CONTENT}
 const HOOK_TIMEOUT_MS = 20000;
 const COMPLETION_TIMEOUT_MS = 60000;
-const ANALYZED_TOOLS = new Set(['edit', 'write']);
+const ANALYZED_TOOLS = new Set(['edit', 'write', 'patch']);
 
 function toContentChunks(content: unknown): any[] {
   if (Array.isArray(content)) return content;
   if (typeof content === 'string' && content) return [{ type: 'text', text: content }];
   return [];
+}
+
+// The patch tool has no input path: its result lists one entry per hunk, a moved file under its new path.
+function editedPaths(event: any): unknown[] {
+  if (event.tool !== 'patch') return [event.input?.path];
+  const files: any[] = event.result?.metadata?.files ?? [];
+  return [...new Set(files.filter((file) => file.status !== 'deleted').map((file) => file.file))];
 }
 
 export default {
@@ -41,22 +48,28 @@ export default {
     await ctx.tool.hook('execute.after', async (event: any) => {
       try {
         if (event.status !== 'completed' || !ANALYZED_TOOLS.has(event.tool)) return;
-        const path = event.input?.path;
-        if (typeof path !== 'string' || !path) return;
-
-        const response = await runHook(
-          'opencode-post-tool-use',
-          { tool: event.tool, filePath: toFullPath(path, directory), sessionID: event.sessionID },
-          HOOK_TIMEOUT_MS,
-          directory,
-        );
-        if (!response.context) return;
+        const contexts = new Set<string>();
+        for (const path of editedPaths(event)) {
+          if (typeof path !== 'string' || !path) continue;
+          try {
+            const response = await runHook(
+              'opencode-post-tool-use',
+              { tool: event.tool, filePath: toFullPath(path, directory), sessionID: event.sessionID },
+              HOOK_TIMEOUT_MS,
+              directory,
+            );
+            if (response.context) contexts.add(response.context);
+          } catch {
+            continue;
+          }
+        }
+        if (contexts.size === 0) return;
 
         const reminder = {
           type: 'text',
           text:
             '<system-reminder>\n' +
-            response.context +
+            [...contexts].join('\n\n') +
             '\nYou must report this to the user and say it comes from the Sonar Vortex analysis.\n</system-reminder>',
         };
         event.result = { ...event.result, content: [...toContentChunks(event.result?.content), reminder] };
