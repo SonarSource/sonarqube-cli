@@ -525,7 +525,9 @@ describe('sonar hook agent-session-start', () => {
           .additionalContext;
         expect(context.startsWith(`${CAG_CONTEXT}\n\n## Multi-project workspace`)).toBe(true);
         // A daemon serves one project, so a multi-project workspace gets no baseline yet.
-        expect(readCagInvocations(harness).filter((i) => i.argv[0] === 'session')).toEqual([]);
+        expect(
+          readCagInvocations(harness).filter((i) => i.argv[0] === 'a3s' && i.argv[1] === 'session'),
+        ).toEqual([]);
         expect(context).toContain('- `apps/web/` (web)\n- `services/api/` (api)');
         expect(context).not.toContain('sonar link list');
         expect(context).not.toContain('cannot be resolved to a single project');
@@ -767,7 +769,7 @@ describe('sonar hook agent-session-start', () => {
   describe('session snapshot', () => {
     function snapshotInvocations(): CagInvocation[] {
       return readCagInvocations(harness).filter(
-        (i) => i.argv[0] === 'session' && i.argv[1] === 'snapshot',
+        (i) => i.argv[0] === 'a3s' && i.argv[1] === 'session' && i.argv[2] === 'snapshot',
       );
     }
 
@@ -803,7 +805,8 @@ describe('sonar hook agent-session-start', () => {
           },
         });
         const [snapshot] = snapshotInvocations();
-        expect(snapshot.argv.slice(0, 6)).toEqual([
+        expect(snapshot.argv.slice(0, 7)).toEqual([
+          'a3s',
           'session',
           'snapshot',
           '--session-id',
@@ -811,8 +814,8 @@ describe('sonar hook agent-session-start', () => {
           '--root',
           harness.cwd.path,
         ]);
-        expect(snapshot.argv[6]).toBe('--started-at-ms');
-        const startedAtMs = Number(snapshot.argv[7]);
+        expect(snapshot.argv[7]).toBe('--started-at-ms');
+        const startedAtMs = Number(snapshot.argv[8]);
         expect(startedAtMs).toBeGreaterThanOrEqual(before);
         expect(startedAtMs).toBeLessThanOrEqual(Date.now());
         // The daemon that records the snapshot is the project's own, like the one serving the context.
@@ -875,7 +878,7 @@ describe('sonar hook agent-session-start', () => {
 
         await runHook(agent, payload(`sess-${agent}`, harness.cwd.path));
 
-        expect(snapshotInvocations().map((i) => i.argv.slice(2, 4))).toEqual([
+        expect(snapshotInvocations().map((i) => i.argv.slice(3, 5))).toEqual([
           ['--session-id', `sess-${agent}`],
         ]);
       },
