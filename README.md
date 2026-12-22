@@ -127,6 +127,12 @@ brew install sonarqube-cli
 mise use -g sonarqube-cli@latest
 ```
 
+**Chocolatey (Windows):**
+
+```powershell
+choco install sonarqube-cli
+```
+
 **Install script (Linux/macOS):**
 
 ```bash
@@ -146,7 +152,7 @@ sonar --version
 # Example output: 1.0.0
 ```
 
-**Note:** Restart your terminal after using the install scripts so your updated `PATH` is reloaded. Homebrew manages `PATH` automatically, and Mise assumes its shell activation is already configured.
+**Note:** Restart your terminal after using the install scripts so your updated `PATH` is reloaded. Homebrew and Chocolatey manage `PATH` automatically, and Mise assumes its shell activation is already configured. `sonar update` does not update Homebrew or Chocolatey installs: use `brew upgrade --cask sonarqube-cli` or `choco upgrade sonarqube-cli`.
 
 ### Fastest path: `sonar init`
 
@@ -607,6 +613,12 @@ brew uninstall sonarqube-cli
 ```bash
 mise use -g --remove sonarqube-cli
 mise uninstall --all sonarqube-cli
+```
+
+### Chocolatey
+
+```powershell
+choco uninstall sonarqube-cli
 ```
 
 ### Install script (Linux/macOS)
