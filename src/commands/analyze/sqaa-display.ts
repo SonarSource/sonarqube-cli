@@ -44,6 +44,28 @@ export const EXIT_CODE_ISSUES_FOUND = 51;
 
 const ISSUE_LINE_INDENT = '     ';
 
+/** The server's code for a failed call to a language analysis service: the file may not be checked. */
+const SERVICE_FAILURE_ERROR_CODE = 'SERVICE_CALL_ERROR';
+
+export function hasServiceFailure(
+  results: ReadonlyArray<{ errors?: Array<{ code: string }> | null } | { failure: Error }>,
+): boolean {
+  return results.some(
+    (result) =>
+      'errors' in result &&
+      result.errors?.some((error) => error.code === SERVICE_FAILURE_ERROR_CODE) === true,
+  );
+}
+
+function printServiceFailureNotice(results: FileResult[], console: Console): void {
+  if (!hasServiceFailure(results)) return;
+  console.text(
+    yellow(
+      'The analysis service failed, so some files may not have been fully analyzed. Do not treat this as a clean result.',
+    ),
+  );
+}
+
 function stripSqaaFailureHeading(text: string): string | null {
   const trimmed = text.trim();
   if (trimmed.length === 0 || trimmed === SQAA_FAILURE_HEADING) {
@@ -503,6 +525,7 @@ export function printSqaaTextReport(options: PrintSqaaTextReportOptions, console
 
   console.text('');
   console.text(formatSqaaRunSummaryColored(stats));
+  printServiceFailureNotice(options.tally.allResults, console);
 }
 
 /** Single `--file` failure: same ✗ row + summary footer as change-set analysis. */
@@ -529,10 +552,11 @@ export function resolveSqaaCommandExitCode(
   totalIssues: number,
   totalFailures: number,
   hasGlobalError = false,
+  serviceFailed = false,
 ): number {
   if (totalFailures > 0 || hasGlobalError) return 1;
   if (totalIssues > 0) return EXIT_CODE_ISSUES_FOUND;
-  return 0;
+  return serviceFailed ? 1 : 0;
 }
 
 export function applyExitCode(stats: SqaaRunSummaryStats): void;
@@ -540,16 +564,18 @@ export function applyExitCode(
   totalIssues: number,
   totalFailures: number,
   hasGlobalError?: boolean,
+  serviceFailed?: boolean,
 ): void;
 export function applyExitCode(
   statsOrIssues: SqaaRunSummaryStats | number,
   totalFailures = 0,
   hasGlobalError = false,
+  serviceFailed = false,
 ): void {
   const failures = typeof statsOrIssues === 'number' ? totalFailures : statsOrIssues.totalFailures;
   const issues = typeof statsOrIssues === 'number' ? statsOrIssues : statsOrIssues.totalIssues;
 
-  const exitCode = resolveSqaaCommandExitCode(issues, failures, hasGlobalError);
+  const exitCode = resolveSqaaCommandExitCode(issues, failures, hasGlobalError, serviceFailed);
   if (exitCode !== 0) process.exitCode = exitCode;
 }
 
@@ -592,6 +618,7 @@ export function displaySqaaResults(
 
   console.text('');
   console.text(formatSqaaRunSummaryColored(stats));
+  printServiceFailureNotice([result], console);
 
   return issues.length;
 }

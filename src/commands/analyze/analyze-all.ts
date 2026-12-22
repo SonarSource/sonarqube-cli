@@ -31,7 +31,12 @@ import { analyzeSecrets, parseSecretsJson, runSecretsBinary } from './secrets.ts
 import type { OutputFormat } from './sqaa.ts';
 import { analyzeSqaa, assertNoStagedWithBase, buildSqaaJsonReport } from './sqaa.ts';
 import { resolveChangeSet } from './sqaa-changeset.ts';
-import { applyExitCode, makeReport, type SqaaJsonReport } from './sqaa-display.ts';
+import {
+  applyExitCode,
+  hasServiceFailure,
+  makeReport,
+  type SqaaJsonReport,
+} from './sqaa-display.ts';
 import { resolveSqaaFileArgs } from './sqaa-file-arg.ts';
 import { enrichForbiddenGlobalError } from './sqaa-run.ts';
 
@@ -199,6 +204,7 @@ async function runSecretsAndAgentic(
       agentic.summary.totalIssues,
       agentic.summary.totalFailures,
       agentic.globalError !== undefined,
+      hasServiceFailure(agentic.files),
     );
   }
 }

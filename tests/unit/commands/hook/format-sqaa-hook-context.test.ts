@@ -29,7 +29,7 @@ function emptyReport(overrides: Partial<SqaaJsonReport> = {}): SqaaJsonReport {
     ignored: [],
     failures: [],
     skipped: [],
-    summary: { totalIssues: 0, totalFailures: 0, totalSkipped: 0 },
+    summary: { totalIssues: 0, totalErrors: 0, totalFailures: 0, totalSkipped: 0 },
     analysisDepth: 'STANDARD',
     ...overrides,
   };
@@ -45,7 +45,7 @@ describe('formatSqaaJsonReportForHook', () => {
       formatSqaaJsonReportForHook(
         emptyReport({
           skipped: ['src/a.ts', 'src/b.ts'],
-          summary: { totalIssues: 0, totalFailures: 0, totalSkipped: 2 },
+          summary: { totalIssues: 0, totalErrors: 0, totalFailures: 0, totalSkipped: 2 },
         }),
       ),
     ).toBe('Skipped 2 file(s) (analysis not completed).');
@@ -101,7 +101,7 @@ describe('formatSqaaJsonReportForHook', () => {
     const text = formatSqaaJsonReportForHook(
       emptyReport({
         failures: [{ path: 'src/broken.ts', message: 'analysis crashed' }],
-        summary: { totalIssues: 0, totalFailures: 1, totalSkipped: 0 },
+        summary: { totalIssues: 0, totalErrors: 0, totalFailures: 1, totalSkipped: 0 },
       }),
     );
 
@@ -122,7 +122,7 @@ describe('formatSqaaJsonReportForHook', () => {
           },
         ],
         skipped: ['src/skipped.ts'],
-        summary: { totalIssues: 0, totalFailures: 0, totalSkipped: 1 },
+        summary: { totalIssues: 0, totalErrors: 0, totalFailures: 0, totalSkipped: 1 },
       }),
     );
 

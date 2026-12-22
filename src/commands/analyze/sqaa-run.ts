@@ -39,6 +39,7 @@ import type { SqaaDeepWireDepth } from './sqaa-depth.ts';
 import {
   buildJsonReport,
   displaySqaaResults,
+  hasServiceFailure,
   ignoredReportPath,
   printSingleFileTextFailure,
   printSqaaTextReport,
@@ -182,6 +183,7 @@ export async function runSqaaAnalysis(
           tally.totalIssues,
           tally.totalFailures,
           tally.globalError !== undefined,
+          hasServiceFailure(tally.allResults),
         ),
     );
   }

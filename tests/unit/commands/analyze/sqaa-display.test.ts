@@ -597,7 +597,12 @@ describe('buildJsonReport project field', () => {
 
     expect(report.files.map((f) => f.project)).toEqual(['app-a']);
     expect(report.failures.map((f) => f.project)).toEqual(['app-b']);
-    expect(report.summary).toEqual({ totalIssues: 1, totalFailures: 1, totalSkipped: 0 });
+    expect(report.summary).toEqual({
+      totalIssues: 1,
+      totalErrors: 0,
+      totalFailures: 1,
+      totalSkipped: 0,
+    });
   });
 
   it('tags a single-project run too, so the shape does not depend on the project count', () => {
