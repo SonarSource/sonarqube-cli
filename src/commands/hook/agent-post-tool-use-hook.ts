@@ -23,15 +23,14 @@ import type { CommandInvocationContext } from '@/core/commands/invocation-contex
 import logger from '@/core/observability/logger.ts';
 
 import type { HookCommandResult } from './hook-command-result.ts';
-import { analyzeEditedSqaaFile } from './sqaa-edited-file.ts';
+import { analyzeEditedSqaaFile, analyzeEditedSqaaFiles } from './sqaa-edited-file.ts';
 import { readStdinJson } from './stdin.ts';
 import { resolveVortexUnavailableHookNotice } from './vortex-unavailable-hook-notice.ts';
-
-const SQAA_TOOLS = new Set(['edit', 'write']);
 
 interface PostToolUsePayload {
   tool?: string;
   filePath?: string;
+  filePaths?: string[];
   sessionID?: string;
 }
 
@@ -42,6 +41,8 @@ interface PostToolUseResult {
 interface PostToolUseHookOptions {
   callerCommand: SqaaTelemetryCallerCommand;
   logPrefix: string;
+  /** The agent's tools that change files. */
+  tools: ReadonlySet<string>;
 }
 
 function writeResult(result: PostToolUseResult): void {
@@ -61,15 +62,21 @@ export function createPostToolUseHook(
     }
 
     const agentSessionId = payload.sessionID ?? null;
-    const filePath = payload.filePath;
+    const filePaths = (
+      Array.isArray(payload.filePaths) ? payload.filePaths : [payload.filePath]
+    ).filter((path): path is string => typeof path === 'string' && path !== '');
 
-    if (!SQAA_TOOLS.has(payload.tool ?? '') || !filePath) {
+    if (!options.tools.has(payload.tool ?? '') || filePaths.length === 0) {
       writeResult({});
       return { agentSessionId };
     }
 
     try {
-      const result = await analyzeEditedSqaaFile(filePath, ctx, options.callerCommand);
+      const analyze =
+        filePaths.length === 1
+          ? analyzeEditedSqaaFile(filePaths[0], ctx, options.callerCommand)
+          : analyzeEditedSqaaFiles(filePaths, ctx, options.callerCommand);
+      const result = await analyze;
       const context =
         result?.kind === 'forbidden'
           ? await resolveVortexUnavailableHookNotice(result.connection)

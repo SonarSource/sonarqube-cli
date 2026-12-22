@@ -29,7 +29,7 @@ import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers';
 import { TestHarness } from '../../harness';
 import { parseSqaaRequestBody, sqaaRequestFileCount } from '../analyze/sqaa-request-helpers';
-import { commitFile, initGitRepo } from './git-test-helpers';
+import { commitFile, git, initGitRepo } from './git-test-helpers';
 
 const VALID_TOKEN = 'integration-test-token';
 const TEST_ORG = 'my-org';
@@ -120,9 +120,9 @@ describe('sonar hook opencode-post-tool-use', () => {
     },
   );
 
-  it(
-    'analyzes files written with the write tool',
-    async () => {
+  it.each(['write', 'patch'])(
+    'analyzes files changed with the %s tool',
+    async (tool) => {
       const server = await harness
         .newFakeServer()
         .withAuthToken(VALID_TOKEN)
@@ -132,12 +132,181 @@ describe('sonar hook opencode-post-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook opencode-post-tool-use',
-        toolPayload(editedFilePath, 'write'),
+        toolPayload(editedFilePath, tool),
       );
 
       expect(result.exitCode).toBe(0);
       expect(JSON.parse(result.stdout.trim()).context).toContain('No issues found');
       expect(sqaaCalls(server)).toHaveLength(1);
+    },
+    { timeout: 15000 },
+  );
+
+  function patchPayload(...paths: string[]): string {
+    return JSON.stringify({
+      tool: 'patch',
+      filePaths: paths.map((path) => join(harness.cwd.path, path)),
+      sessionID: 'ses_test',
+    });
+  }
+
+  it(
+    'analyzes the files of a patch in one request, leaving out missing and outside ones',
+    async () => {
+      harness.cwd.writeFile('src/other.ts', 'const y = 1;');
+      harness.userHome.writeFile('outside.ts', 'const z = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload(EDITED_FILE, 'src/other.ts', './src/other.ts', 'gone.ts', '../outside.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout.trim()).context).toContain('2 files analyzed');
+      const calls = sqaaCalls(server);
+      expect(calls).toHaveLength(1);
+      expect(parseSqaaRequestBody(calls[0].body).files?.map((file) => file.path)).toEqual([
+        EDITED_FILE,
+        'src/other.ts',
+      ]);
+    },
+    { timeout: 15000 },
+  );
+
+  it.each([
+    ['a server error', [500]],
+    ['exhausted retries', [503, 503, 503, 503]],
+  ])(
+    'stays silent when no file of a patch is analyzed because of %s',
+    async (_, statuses) => {
+      harness.cwd.writeFile('src/other.ts', 'const y = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .withSqaaStatusSequence(statuses)
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload(EDITED_FILE, 'src/other.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout.trim())).toEqual({});
+      expect(sqaaCalls(server)).toHaveLength(statuses.length);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'reports the project that was analyzed when the next project of a patch fails',
+    async () => {
+      harness.cwd.writeFile('one/a.ts', 'const y = 1;');
+      harness.cwd.writeFile('two/a.ts', 'const y = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .withSqaaStatusSequence([200, 503, 503, 503, 503])
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          projects: ['one', 'two'].map((name) => ({
+            serverUrl: server.baseUrl(),
+            organization: TEST_ORG,
+            projectKey: name,
+            path: name,
+          })),
+        }),
+      );
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload('one/a.ts', 'two/a.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      const { context } = JSON.parse(result.stdout.trim());
+      expect(context).toContain('1 files analyzed');
+      expect(context).not.toContain('Skipped');
+      expect(context).not.toContain('fail');
+      expect(sqaaCalls(server)).toHaveLength(5);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'does not warn about a large change set when a patch has many files',
+    async () => {
+      const paths = Array.from({ length: 51 }, (_, i) => `src/file-${i}.ts`);
+      for (const path of paths) harness.cwd.writeFile(path, 'const y = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload(...paths),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout.trim()).context).toContain('51 files analyzed');
+      expect(result.stderr).not.toContain('large number of files');
+    },
+    { timeout: 30000 },
+  );
+
+  it(
+    'analyzes each project of a patch against the branch of its own files',
+    async () => {
+      for (const name of ['one', 'two']) {
+        const root = join(harness.cwd.path, name);
+        initGitRepo(root);
+        git(['checkout', '-b', `branch-${name}`], root);
+        commitFile(root, 'README.md', 'baseline');
+        harness.cwd.writeFile(`${name}/a.ts`, 'const y = 1;');
+      }
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          projects: ['one', 'two'].map((name) => ({
+            serverUrl: server.baseUrl(),
+            organization: TEST_ORG,
+            projectKey: name,
+            path: name,
+          })),
+        }),
+      );
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload('one/a.ts', 'two/a.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(sqaaCalls(server).map((call) => parseSqaaRequestBody(call.body).branchName)).toEqual([
+        'branch-one',
+        'branch-two',
+      ]);
     },
     { timeout: 15000 },
   );
@@ -166,7 +335,7 @@ describe('sonar hook opencode-post-tool-use', () => {
   );
 
   it(
-    'exits 0 with an empty result and skips analysis for tools other than edit and write',
+    'exits 0 with an empty result and skips analysis for tools that do not edit files',
     async () => {
       const server = await harness
         .newFakeServer()

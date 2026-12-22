@@ -74,6 +74,8 @@ export async function runSqaaGroups(
   connection: SonarConnection,
   run: {
     branch: string | undefined;
+    /** Edited files can sit in different repositories, so each project reads its own branch. */
+    branchPerProject?: boolean;
     wireDepth: SqaaDeepWireDepth | undefined;
     displayDepth: SqaaAnalysisDepth;
     console: Console;
@@ -90,11 +92,14 @@ export async function runSqaaGroups(
       silent: run.silent,
       console: run.console,
     });
+    const branch = run.branchPerProject
+      ? await resolveSqaaBranch(undefined, files[0].absolutePath)
+      : run.branch;
     const tally = await runAnalyses({
       paths: files,
       connection,
       projectKey,
-      branch: run.branch,
+      branch,
       progress,
       analysisDepth: run.wireDepth,
       displayAnalysisDepth: run.displayDepth,
@@ -221,6 +226,7 @@ async function executeSqaaRun(
     execute = () =>
       runSqaaGroups(files.projects, connection, {
         branch,
+        branchPerProject: mode === 'edited-files',
         wireDepth,
         displayDepth,
         console: options.console,

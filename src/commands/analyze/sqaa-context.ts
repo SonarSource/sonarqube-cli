@@ -18,6 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { existsSync } from 'node:fs';
+
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { canonicalizePath, toRelativePosixPath } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
@@ -174,6 +176,20 @@ function editedFileTarget(file: string): SqaaTarget | null {
   };
 }
 
+/** One batched run; a file that cannot be analyzed is left out rather than failing the others. */
+function editedFilesTarget(files: string[]): SqaaTarget | null {
+  const paths = [...new Set(files.filter((file) => existsSync(file)).map(canonicalizePath))].filter(
+    (path) => toRelativePosixPath(path) !== null,
+  );
+  if (paths.length === 0) return null;
+  return {
+    mode: 'edited-files',
+    files: paths,
+    ignored: [],
+    check: (resolved) => resolved.groups.length > 0,
+  };
+}
+
 export async function prepareSqaaRun(
   options: AnalyzeSqaaOptions,
   connection: SonarConnection,
@@ -183,10 +199,12 @@ export async function prepareSqaaRun(
   const explicitDepth =
     options.depth === undefined ? undefined : parseSqaaDepthOption(options.depth);
   let target: SqaaTarget | null;
-  if (options.editedFile === undefined) {
-    target = await (options.file?.length ? explicitFilesTarget(options) : changeSetTarget(options));
-  } else {
+  if (options.editedFiles !== undefined) {
+    target = editedFilesTarget(options.editedFiles);
+  } else if (options.editedFile !== undefined) {
     target = editedFileTarget(options.editedFile);
+  } else {
+    target = await (options.file?.length ? explicitFilesTarget(options) : changeSetTarget(options));
   }
   if (!target) return null;
   const { files: inputFiles, check, ...run } = target;

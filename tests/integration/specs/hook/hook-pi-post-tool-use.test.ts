@@ -177,9 +177,9 @@ describe('sonar hook pi-post-tool-use', () => {
     { timeout: 15000 },
   );
 
-  it(
-    'exits 0 with an empty result and skips analysis for tools other than edit and write',
-    async () => {
+  it.each(['read', 'patch'])(
+    'exits 0 with an empty result and skips analysis for the %s tool',
+    async (tool) => {
       const server = await harness
         .newFakeServer()
         .withAuthToken(VALID_TOKEN)
@@ -189,7 +189,7 @@ describe('sonar hook pi-post-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook pi-post-tool-use',
-        toolPayload(editedFilePath, 'read'),
+        toolPayload(editedFilePath, tool),
       );
 
       expect(result.exitCode).toBe(0);
