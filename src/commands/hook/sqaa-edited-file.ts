@@ -24,6 +24,7 @@ import {
   SQAA_HOOK_TELEMETRY_EXIT_CODE,
   type SqaaTelemetryCallerCommand,
 } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
+import { makeReport } from '@/commands/analyze/sqaa-display-json.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
 import type { AnalyzeSqaaOptions } from '@/commands/analyze/sqaa-types.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
@@ -45,7 +46,8 @@ function runEditedSqaaAnalysis(
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
 ) {
-  return runSqaaAnalysis({ ...target, forcedDepth: 'STANDARD' }, connection, {
+  // `format` in the options too: it is what skips the large change set confirmation.
+  return runSqaaAnalysis({ ...target, forcedDepth: 'STANDARD', format: 'json' }, connection, {
     requireProject: false,
     silentSkip: true,
     noteFocusedProject: false,
@@ -109,13 +111,8 @@ export async function analyzeEditedSqaaFiles(
     logger.debug(`PostToolUse SQAA analysis failed: ${reason}`);
     return null;
   }
-  const context = formatSqaaJsonReportForHook({
-    ...report,
-    failures: [],
-    skipped: [],
-    ignored: [],
-    globalError: undefined,
-    summary: { ...report.summary, totalFailures: 0, totalSkipped: 0 },
-  });
+  const context = formatSqaaJsonReportForHook(
+    makeReport(report.files, [], [], report.analysisDepth),
+  );
   return context === null ? null : { kind: 'context', context };
 }

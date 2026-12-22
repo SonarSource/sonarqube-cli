@@ -177,15 +177,14 @@ function editedFileTarget(file: string): SqaaTarget | null {
 }
 
 /** One batched run; a file that cannot be analyzed is left out rather than failing the others. */
-async function editedFilesTarget(files: string[]): Promise<SqaaTarget | null> {
+function editedFilesTarget(files: string[]): SqaaTarget | null {
   const paths = [...new Set(files.filter((file) => existsSync(file)).map(canonicalizePath))].filter(
     (path) => toRelativePosixPath(path) !== null,
   );
   if (paths.length === 0) return null;
   return {
-    mode: 'multi-file',
+    mode: 'edited-files',
     files: paths,
-    branch: await resolveSqaaBranch(undefined, paths[0]),
     ignored: [],
     check: (resolved) => resolved.groups.length > 0,
   };
@@ -201,7 +200,7 @@ export async function prepareSqaaRun(
     options.depth === undefined ? undefined : parseSqaaDepthOption(options.depth);
   let target: SqaaTarget | null;
   if (options.editedFiles !== undefined) {
-    target = await editedFilesTarget(options.editedFiles);
+    target = editedFilesTarget(options.editedFiles);
   } else if (options.editedFile !== undefined) {
     target = editedFileTarget(options.editedFile);
   } else {
