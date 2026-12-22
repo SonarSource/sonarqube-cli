@@ -20,13 +20,13 @@
 
 /**
  * Shared helpers for e2e tests that run the real CLI against SonarQube Cloud
- * staging (EU + US): per-region config plus project create/delete over the Web
+ * staging (EU): per-region config plus project create/delete over the Web
  * API.
  */
 
-export type StagingRegion = 'eu' | 'us';
+export type StagingRegion = 'eu';
 
-export const STAGING_REGIONS: StagingRegion[] = ['eu', 'us'];
+export const STAGING_REGIONS: StagingRegion[] = ['eu'];
 
 interface RegionDescriptor {
   tokenEnv: string;
@@ -39,20 +39,12 @@ interface RegionDescriptor {
 
 const REGIONS: Record<StagingRegion, RegionDescriptor> = {
   eu: {
-    tokenEnv: 'SONARCLOUD_IT_TOKEN',
-    org: 'sonarlint-it',
+    tokenEnv: 'SONARQUBE_CLI_E2E_TOKEN',
+    org: 'techsq-cli-e2e-tests',
     serverUrl: 'https://sc-staging.io',
     apiUrl: 'https://api.sc-staging.io',
     cloudUrlEnv: 'SONARQUBE_CLI_SONARCLOUD_URL',
     cloudApiUrlEnv: 'SONARQUBE_CLI_SONARCLOUD_API_URL',
-  },
-  us: {
-    tokenEnv: 'SONARCLOUD_IT_TOKEN_US',
-    org: 'sonarlint-it',
-    serverUrl: 'https://us-sc-staging.io',
-    apiUrl: 'https://api.us-sc-staging.io',
-    cloudUrlEnv: 'SONARQUBE_CLI_SONARCLOUD_US_URL',
-    cloudApiUrlEnv: 'SONARQUBE_CLI_SONARCLOUD_US_API_URL',
   },
 };
 

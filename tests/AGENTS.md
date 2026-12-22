@@ -10,6 +10,8 @@
 - Keep integration tests deterministic with fake network, keychain, and temporary files. E2E tests cover required real external dependencies; follow sibling specs' environment-variable skip behavior.
 - Run `bun run pretest:integration` once before iterating with `bun test <file>`; unit files need no setup. Use `bun run test:coverage` or `test:coverage:unit`, never `bun test --coverage`: native LCOV mislabels non-executable lines.
 
+- SonarQube Cloud staging specs use `tests/e2e/_common/staging.ts`: organization `techsq-cli-e2e-tests` (EU), token `SONARQUBE_CLI_E2E_TOKEN`, from Vault `development/kv/data/devex/sq-cli-e2e` in CI. Without the token they are skipped, not failed. `techsq-cli-e2e` belongs to the Harbor benchmark; do not add test data there.
+
 ## Telemetry isolation — all four safeguards are required
 
 - Spawn the CLI through the harness or spread `ISOLATED_CLI_SPAWN_ENV` from `tests/_common/isolated-cli-env.ts`. It disables egress; hand-rolled spawns otherwise inherit production transmission.

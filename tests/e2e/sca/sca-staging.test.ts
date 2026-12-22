@@ -20,7 +20,7 @@
 
 /**
  * End-to-end happy path for `sonar analyze dependency-risks` against SonarQube
- * Cloud staging (EU + US) (CLI-452). Mirrors the SLCore SonarCloud ITS pattern:
+ * Cloud staging (EU) (CLI-452). Mirrors the SLCore SonarCloud ITS pattern:
  * provision a project, scan a static vulnerable npm fixture with the real
  * `sca-scanner-cli`, assert risks are reported, then tear the project down.
  *
@@ -32,9 +32,8 @@
  * fixture's vulnerable dependency surfaces as dependency risks.
  *
  * Credential-gated per region: a region is SKIPPED unless its token is set
- * (`SONARCLOUD_IT_TOKEN` for EU, `SONARCLOUD_IT_TOKEN_US` for US; values in
- * 1Password under "SonarLint Core - SonarCloud ITs"). Requires the CLI binary
- * to be built first (`bun run build:binary`).
+ * (`SONARQUBE_CLI_E2E_TOKEN` for EU). Requires the CLI binary to be built first
+ * (`bun run build:binary`).
  */
 
 import { cpSync, mkdirSync } from 'node:fs';
