@@ -202,10 +202,10 @@ export async function prepareSqaaRun(
   let target: SqaaTarget | null;
   if (options.editedFiles !== undefined) {
     target = await editedFilesTarget(options.editedFiles);
-  } else if (options.editedFile === undefined) {
-    target = await (options.file?.length ? explicitFilesTarget(options) : changeSetTarget(options));
-  } else {
+  } else if (options.editedFile !== undefined) {
     target = editedFileTarget(options.editedFile);
+  } else {
+    target = await (options.file?.length ? explicitFilesTarget(options) : changeSetTarget(options));
   }
   if (!target) return null;
   const { files: inputFiles, check, ...run } = target;

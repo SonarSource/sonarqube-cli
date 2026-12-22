@@ -105,7 +105,8 @@ export async function analyzeEditedSqaaFiles(
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
   const report = buildSqaaRunReport(prepared, tally);
   if (report.files.length === 0) {
-    logger.debug(`PostToolUse SQAA analysis failed: ${report.failures[0]?.message ?? 'no result'}`);
+    const reason = report.failures.at(0)?.message ?? tally.globalError?.message ?? 'no result';
+    logger.debug(`PostToolUse SQAA analysis failed: ${reason}`);
     return null;
   }
   const context = formatSqaaJsonReportForHook({
@@ -114,7 +115,7 @@ export async function analyzeEditedSqaaFiles(
     skipped: [],
     ignored: [],
     globalError: undefined,
-    summary: { ...report.summary, totalFailures: 0 },
+    summary: { ...report.summary, totalFailures: 0, totalSkipped: 0 },
   });
   return context === null ? null : { kind: 'context', context };
 }

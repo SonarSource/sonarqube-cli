@@ -64,7 +64,7 @@ export function createPostToolUseHook(
     const agentSessionId = payload.sessionID ?? null;
     const filePaths = (
       Array.isArray(payload.filePaths) ? payload.filePaths : [payload.filePath]
-    ).filter((path): path is string => !!path);
+    ).filter((path): path is string => typeof path === 'string' && path !== '');
 
     if (!options.tools.has(payload.tool ?? '') || filePaths.length === 0) {
       writeResult({});
