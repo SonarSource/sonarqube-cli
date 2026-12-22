@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// Analysis backend that delegates each project's files to the analyzer process's `analyze`, which calls
+// Analysis backend that delegates each project's files to the analyzer process's `a3s analyze`, which calls
 // the Vortex analysis endpoint itself and answers with one structured document.
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';

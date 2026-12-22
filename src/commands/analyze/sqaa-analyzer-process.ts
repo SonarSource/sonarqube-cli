@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// The Vortex analysis command the CAG binary hosts: `analyze`.
+// The Vortex analysis command the CAG binary hosts: `a3s analyze`.
 
 import {
   type CagSubprocessResult,
@@ -34,14 +34,14 @@ const ANALYZE_TIMEOUT_MS = 600_000;
 
 export interface RunSqaaAnalyzeParams {
   binaryPath: string;
-  /** The `analyze` request document, written to the process's stdin. */
+  /** The `a3s analyze` request document, written to the process's stdin. */
   request: string;
   context: ContextAugmentationEnvContext & { workspaceDir: string };
 }
 
-/** Runs `analyze`, which answers the request on stdin with one response document on stdout. */
+/** Runs `a3s analyze`, which answers the request on stdin with one response document on stdout. */
 export async function runSqaaAnalyze(p: RunSqaaAnalyzeParams): Promise<CagSubprocessResult> {
-  return runCagSubprocess(p.binaryPath, ['analyze'], {
+  return runCagSubprocess(p.binaryPath, ['a3s', 'analyze'], {
     projectRoot: p.context.workspaceDir,
     env: await buildContextAugmentationEnv(p.context),
     stdinData: p.request,
