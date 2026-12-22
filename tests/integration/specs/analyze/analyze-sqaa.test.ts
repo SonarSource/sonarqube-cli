@@ -1196,6 +1196,17 @@ describe('analyze — analysis service failures', () => {
         const result = await run(command);
 
         expect(result.exitCode).toBe(51);
+        if (!command.endsWith('json')) {
+          expect(result.stdout + result.stderr).toContain(notice);
+        }
+        const event = readAnalysisEvents(harness.sonarUserHome.path).find(
+          (candidate) => candidate.event_payload.analyzer === 'sqaa',
+        );
+        expect(JSON.parse(event?.event_payload.details ?? '{}')).toEqual({
+          rule_keys: [issue.rule],
+          counts_by_rule: { [issue.rule]: 1 },
+          counts_by_error_code: { SERVICE_CALL_ERROR: 1 },
+        });
       },
       { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
     );
