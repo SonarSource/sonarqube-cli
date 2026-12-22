@@ -512,6 +512,7 @@ describe('sonar hook agent-session-start', () => {
       async () => {
         await setup({ isProjectDiscoverable: false });
         writeSharedProjectConfig([TEST_ORG, TEST_ORG]);
+        harness.state().withFeatureFlags({ [A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG]: true });
 
         const result = await runHook('claude', {
           session_id: 'sess-1',
@@ -523,6 +524,8 @@ describe('sonar hook agent-session-start', () => {
         const context: string = JSON.parse(result.stdout.trim()).hookSpecificOutput
           .additionalContext;
         expect(context.startsWith(`${CAG_CONTEXT}\n\n## Multi-project workspace`)).toBe(true);
+        // A daemon serves one project, so a multi-project workspace gets no baseline yet.
+        expect(readCagInvocations(harness).filter((i) => i.argv[0] === 'session')).toEqual([]);
         expect(context).toContain('- `apps/web/` (web)\n- `services/api/` (api)');
         expect(context).not.toContain('sonar link list');
         expect(context).not.toContain('cannot be resolved to a single project');
@@ -812,7 +815,11 @@ describe('sonar hook agent-session-start', () => {
         const startedAtMs = Number(snapshot.argv[7]);
         expect(startedAtMs).toBeGreaterThanOrEqual(before);
         expect(startedAtMs).toBeLessThanOrEqual(Date.now());
-        expect(snapshot.env.SONAR_CONTEXT_TOKEN).toBeUndefined();
+        // The daemon that records the snapshot is the project's own, like the one serving the context.
+        expect(snapshot.env).toMatchObject({
+          SONAR_CONTEXT_PROJECT: TEST_PROJECT,
+          SONAR_CONTEXT_TOKEN: VALID_TOKEN,
+        });
       },
       TEST_TIMEOUT,
     );

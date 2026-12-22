@@ -271,14 +271,27 @@ async function snapshotSession(
     const connection = await ctx.resolveConnection();
     if (!connection || !isSonarQubeCloud(connection.auth.serverUrl)) return;
     const discovered = await lookupStartProject();
-    // Files outside any SonarQube project are never analyzed, so their baseline would go unused.
-    if (!discovered.projectKey && !discovered.ambiguousProject) return;
+    // Files outside any SonarQube project are never analyzed. The daemon that records the baseline serves one
+    // project, so a workspace of several projects is not snapshotted yet.
+    if (!discovered.projectKey) return;
     const binaryPath = resolveContextAugmentationBinaryPath();
     if (!binaryPath || !(await ctx.isFeatureFlagEnabled(A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG)))
       return;
     const startDir = input.startDir ?? process.cwd();
     const root = (await resolveGitRepoRoot(startDir)) ?? startDir;
-    const result = await startSqaaSessionSnapshot(binaryPath, { sessionId, root, startedAtMs });
+    const { auth } = connection;
+    const result = await startSqaaSessionSnapshot(binaryPath, {
+      sessionId,
+      root,
+      startedAtMs,
+      context: {
+        workspaceDir: discovered.projectRoot,
+        projectKey: discovered.projectKey,
+        serverUrl: auth.serverUrl,
+        token: auth.token,
+        organization: auth.orgKey,
+      },
+    });
     if (!result.ok) {
       logger.debug(`Session snapshot skipped: ${result.failureMessage ?? 'unknown error'}`);
     }
