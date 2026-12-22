@@ -29,7 +29,7 @@ import {
   type ContextAugmentationEnvContext,
 } from '@/core/host/context-augmentation-env.ts';
 
-// One run can send several batches, each up to 4 attempts x 60 s plus retry backoff, so DEEP needs minutes.
+// The project's daemon may have to start first (up to 120 s). One run can then send several batches, each up to 4 attempts x 60 s plus retry backoff, so DEEP needs minutes.
 const ANALYZE_TIMEOUT_MS = 600_000;
 
 export interface RunSqaaAnalyzeParams {
@@ -49,16 +49,18 @@ export async function runSqaaAnalyze(p: RunSqaaAnalyzeParams): Promise<CagSubpro
   });
 }
 
-// The binary hands the snapshot to a detached worker and exits at once.
-const SESSION_SNAPSHOT_TIMEOUT_MS = 5_000;
+// The command starts the project's daemon when needed (up to 120 s), then returns once the daemon has started the job.
+const SESSION_SNAPSHOT_TIMEOUT_MS = 130_000;
 
 export interface StartSqaaSessionSnapshotParams {
   sessionId: string;
   root: string;
   startedAtMs: number;
+  /** The project whose daemon records the snapshot: the same one the session-start context and the analyses use. */
+  context: ContextAugmentationEnvContext & { workspaceDir: string };
 }
 
-/** Snapshots `root` as the baseline of the agent session's changed lines. */
+/** Has the project's daemon snapshot `root` as the baseline of the agent session's changed lines. */
 export async function startSqaaSessionSnapshot(
   binaryPath: string,
   p: StartSqaaSessionSnapshotParams,
@@ -76,10 +78,9 @@ export async function startSqaaSessionSnapshot(
       '--started-at-ms',
       String(p.startedAtMs),
     ],
-    // The snapshot needs no credentials, so none reach the detached worker.
     {
-      projectRoot: p.root,
-      env: await buildContextAugmentationEnv({}),
+      projectRoot: p.context.workspaceDir,
+      env: await buildContextAugmentationEnv(p.context),
       timeoutMs: SESSION_SNAPSHOT_TIMEOUT_MS,
     },
   );
