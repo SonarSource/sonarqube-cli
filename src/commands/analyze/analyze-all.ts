@@ -30,13 +30,10 @@ import type { SecretsJsonIssue } from './secrets.ts';
 import { analyzeSecrets, parseSecretsJson, runSecretsBinary } from './secrets.ts';
 import type { OutputFormat } from './sqaa.ts';
 import { analyzeSqaa, assertNoStagedWithBase, buildSqaaJsonReport } from './sqaa.ts';
+import { hasServiceFailure } from './sqaa-analysis.ts';
 import { resolveChangeSet } from './sqaa-changeset.ts';
-import {
-  applyExitCode,
-  hasServiceFailure,
-  makeReport,
-  type SqaaJsonReport,
-} from './sqaa-display.ts';
+import { makeReport, type SqaaJsonReport } from './sqaa-display.ts';
+import { applyExitCode } from './sqaa-exit-code.ts';
 import { resolveSqaaFileArgs } from './sqaa-file-arg.ts';
 import { enrichForbiddenGlobalError } from './sqaa-run.ts';
 

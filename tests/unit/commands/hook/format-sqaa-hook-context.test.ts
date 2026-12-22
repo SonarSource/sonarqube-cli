@@ -61,6 +61,7 @@ describe('formatSqaaJsonReportForHook', () => {
             errors: [{ code: 'FILE_NOT_FOUND', message: 'File not indexed' }],
           },
         ],
+        summary: { totalIssues: 0, totalErrors: 1, totalFailures: 0, totalSkipped: 0 },
       }),
     );
 
@@ -122,7 +123,7 @@ describe('formatSqaaJsonReportForHook', () => {
           },
         ],
         skipped: ['src/skipped.ts'],
-        summary: { totalIssues: 0, totalErrors: 0, totalFailures: 0, totalSkipped: 1 },
+        summary: { totalIssues: 0, totalErrors: 1, totalFailures: 0, totalSkipped: 1 },
       }),
     );
 

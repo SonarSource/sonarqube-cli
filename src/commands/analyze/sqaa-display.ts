@@ -28,7 +28,12 @@ import type { Console } from '@/core/ui/console.ts';
 import { vortexUnavailableCommandMessage } from '@/core/vortex/availability-messages.ts';
 import type { VortexEntitlementStatus } from '@/core/vortex/entitlement.ts';
 
-import type { FileResult, FileSuccess, RunTally } from './sqaa-analysis.ts';
+import {
+  type FileResult,
+  type FileSuccess,
+  hasServiceFailure,
+  type RunTally,
+} from './sqaa-analysis.ts';
 import type { IgnoredFile } from './sqaa-changeset.ts';
 import { formatProjectHeader } from './sqaa-display-headers.ts';
 import { renderIgnoredLines } from './sqaa-display-ignored.ts';
@@ -39,23 +44,7 @@ import type { SqaaAnalysisDepth, SqaaIssue } from './sqaa-wire-types.ts';
 /** When analyzed file count exceeds this, clean files collapse to one summary row. */
 export const SQAA_COLLAPSE_CLEAN_THRESHOLD = 20;
 
-/** Exit code when analysis succeeds and issues are found. */
-export const EXIT_CODE_ISSUES_FOUND = 51;
-
 const ISSUE_LINE_INDENT = '     ';
-
-/** The server's code for a failed call to a language analysis service: the file may not be checked. */
-const SERVICE_FAILURE_ERROR_CODE = 'SERVICE_CALL_ERROR';
-
-export function hasServiceFailure(
-  results: ReadonlyArray<{ errors?: Array<{ code: string }> | null } | { failure: Error }>,
-): boolean {
-  return results.some(
-    (result) =>
-      'errors' in result &&
-      result.errors?.some((error) => error.code === SERVICE_FAILURE_ERROR_CODE) === true,
-  );
-}
 
 function printServiceFailureNotice(results: FileResult[], console: Console): void {
   if (!hasServiceFailure(results)) return;
@@ -546,37 +535,6 @@ export function printSingleFileTextFailure(
 
 export function printVortexUnavailable(status: VortexEntitlementStatus, console: Console): void {
   console.text(vortexUnavailableCommandMessage(status));
-}
-
-export function resolveSqaaCommandExitCode(
-  totalIssues: number,
-  totalFailures: number,
-  hasGlobalError = false,
-  serviceFailed = false,
-): number {
-  if (totalFailures > 0 || hasGlobalError) return 1;
-  if (totalIssues > 0) return EXIT_CODE_ISSUES_FOUND;
-  return serviceFailed ? 1 : 0;
-}
-
-export function applyExitCode(stats: SqaaRunSummaryStats): void;
-export function applyExitCode(
-  totalIssues: number,
-  totalFailures: number,
-  hasGlobalError?: boolean,
-  serviceFailed?: boolean,
-): void;
-export function applyExitCode(
-  statsOrIssues: SqaaRunSummaryStats | number,
-  totalFailures = 0,
-  hasGlobalError = false,
-  serviceFailed = false,
-): void {
-  const failures = typeof statsOrIssues === 'number' ? totalFailures : statsOrIssues.totalFailures;
-  const issues = typeof statsOrIssues === 'number' ? statsOrIssues : statsOrIssues.totalIssues;
-
-  const exitCode = resolveSqaaCommandExitCode(issues, failures, hasGlobalError, serviceFailed);
-  if (exitCode !== 0) process.exitCode = exitCode;
 }
 
 export function displaySqaaResults(

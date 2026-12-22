@@ -30,7 +30,7 @@ import { vortexUnavailableCommandMessage } from '@/core/vortex/availability-mess
 import { recheckVortexEntitlement } from '@/core/vortex/entitlement.ts';
 
 import type { RunTally } from './sqaa-analysis.ts';
-import { mergeTallies, runAnalyses } from './sqaa-analysis.ts';
+import { hasServiceFailure, mergeTallies, runAnalyses } from './sqaa-analysis.ts';
 import { recordSqaaAnalysisTelemetry } from './sqaa-analysis-telemetry.ts';
 import { fetchWithRetry, MAX_503_RETRIES, readSqaaFileContent } from './sqaa-api.ts';
 import { resolveSqaaBranch } from './sqaa-changeset.ts';
@@ -39,15 +39,14 @@ import type { SqaaDeepWireDepth } from './sqaa-depth.ts';
 import {
   buildJsonReport,
   displaySqaaResults,
-  hasServiceFailure,
   ignoredReportPath,
   printSingleFileTextFailure,
   printSqaaTextReport,
   printVortexUnavailable,
-  resolveSqaaCommandExitCode,
   type SqaaJsonReport,
 } from './sqaa-display.ts';
 import { isGlobalSqaaError } from './sqaa-errors.ts';
+import { resolveSqaaCommandExitCode } from './sqaa-exit-code.ts';
 import { soleFile, type SqaaPath, withDisplayFilePath } from './sqaa-paths.ts';
 import { SqaaProgress } from './sqaa-progress.ts';
 import type {

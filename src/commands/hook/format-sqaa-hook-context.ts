@@ -36,9 +36,7 @@ import {
 function hookSummaryFromReport(report: SqaaJsonReport): SqaaRunSummaryStats {
   let filesWithIssues = 0;
   let filesWithErrors = 0;
-  let totalErrors = 0;
   for (const file of report.files) {
-    totalErrors += file.errors?.length ?? 0;
     if (file.issues.length > 0) {
       filesWithIssues += 1;
     }
@@ -52,7 +50,7 @@ function hookSummaryFromReport(report: SqaaJsonReport): SqaaRunSummaryStats {
     filesWithErrors,
     totalIssues: report.summary.totalIssues,
     totalFailures: report.summary.totalFailures,
-    totalErrors,
+    totalErrors: report.summary.totalErrors,
     analysisDepth: report.analysisDepth,
     hasGlobalError: report.globalError !== undefined,
   };
