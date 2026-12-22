@@ -24,26 +24,28 @@ import {
   SQAA_HOOK_TELEMETRY_EXIT_CODE,
   type SqaaTelemetryCallerCommand,
 } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
-import { runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
+import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
+import type { AnalyzeSqaaOptions } from '@/commands/analyze/sqaa-types.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import logger from '@/core/observability/logger.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
 
-import { formatSqaaIssuesForHook } from './format-sqaa-hook-context.ts';
+import {
+  formatSqaaIssuesForHook,
+  formatSqaaJsonReportForHook,
+} from './format-sqaa-hook-context.ts';
 
 type EditedFileResult =
   { kind: 'context'; context: string } | { kind: 'forbidden'; connection: SonarConnection };
 
-export async function analyzeEditedSqaaFile(
-  filePath: string,
+function runEditedSqaaAnalysis(
+  target: Pick<AnalyzeSqaaOptions, 'editedFile' | 'editedFiles'>,
+  connection: SonarConnection,
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
-): Promise<EditedFileResult | null> {
-  if (!existsSync(filePath)) return null;
-  const connection = await ctx.resolveConnection();
-  if (!connection) return null;
-  const run = await runSqaaAnalysis({ editedFile: filePath, forcedDepth: 'STANDARD' }, connection, {
+) {
+  return runSqaaAnalysis({ ...target, forcedDepth: 'STANDARD' }, connection, {
     requireProject: false,
     silentSkip: true,
     noteFocusedProject: false,
@@ -54,6 +56,17 @@ export async function analyzeEditedSqaaFile(
     console: ctx.console,
     format: 'json',
   });
+}
+
+export async function analyzeEditedSqaaFile(
+  filePath: string,
+  ctx: CommandInvocationContext,
+  callerCommand: SqaaTelemetryCallerCommand,
+): Promise<EditedFileResult | null> {
+  if (!existsSync(filePath)) return null;
+  const connection = await ctx.resolveConnection();
+  if (!connection) return null;
+  const run = await runEditedSqaaAnalysis({ editedFile: filePath }, connection, ctx, callerCommand);
   if (!run) return null;
   const { tally } = run;
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
@@ -71,4 +84,37 @@ export async function analyzeEditedSqaaFile(
     logger.debug(`PostToolUse SQAA hook output failed: ${(err as Error).message}`);
     return null;
   }
+}
+
+/** Reports only the files that were analyzed, so a failure stays as silent as for a single file. */
+export async function analyzeEditedSqaaFiles(
+  filePaths: string[],
+  ctx: CommandInvocationContext,
+  callerCommand: SqaaTelemetryCallerCommand,
+): Promise<EditedFileResult | null> {
+  const connection = await ctx.resolveConnection();
+  if (!connection) return null;
+  const run = await runEditedSqaaAnalysis(
+    { editedFiles: filePaths },
+    connection,
+    ctx,
+    callerCommand,
+  );
+  if (!run) return null;
+  const { prepared, tally } = run;
+  if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
+  const report = buildSqaaRunReport(prepared, tally);
+  if (report.files.length === 0) {
+    logger.debug(`PostToolUse SQAA analysis failed: ${report.failures[0]?.message ?? 'no result'}`);
+    return null;
+  }
+  const context = formatSqaaJsonReportForHook({
+    ...report,
+    failures: [],
+    skipped: [],
+    ignored: [],
+    globalError: undefined,
+    summary: { ...report.summary, totalFailures: 0 },
+  });
+  return context === null ? null : { kind: 'context', context };
 }

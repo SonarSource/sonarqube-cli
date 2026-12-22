@@ -24,4 +24,5 @@ import { createPostToolUseHook } from './agent-post-tool-use-hook.ts';
 export const piPostToolUse = createPostToolUseHook({
   callerCommand: SQAA_PI_POST_TOOL_USE_CALLER_COMMAND,
   logPrefix: 'pi-post-tool-use',
+  tools: new Set(['edit', 'write']),
 });

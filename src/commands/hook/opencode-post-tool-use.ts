@@ -24,4 +24,5 @@ import { createPostToolUseHook } from './agent-post-tool-use-hook.ts';
 export const opencodePostToolUse = createPostToolUseHook({
   callerCommand: SQAA_OPENCODE_POST_TOOL_USE_CALLER_COMMAND,
   logPrefix: 'opencode-post-tool-use',
+  tools: new Set(['edit', 'write', 'patch']),
 });

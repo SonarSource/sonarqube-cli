@@ -142,6 +142,109 @@ describe('sonar hook opencode-post-tool-use', () => {
     { timeout: 15000 },
   );
 
+  function patchPayload(...paths: string[]): string {
+    return JSON.stringify({
+      tool: 'patch',
+      filePaths: paths.map((path) => join(harness.cwd.path, path)),
+      sessionID: 'ses_test',
+    });
+  }
+
+  it(
+    'analyzes the files of a patch in one request, leaving out missing and outside ones',
+    async () => {
+      harness.cwd.writeFile('src/other.ts', 'const y = 1;');
+      harness.userHome.writeFile('outside.ts', 'const z = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload(EDITED_FILE, 'src/other.ts', './src/other.ts', 'gone.ts', '../outside.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout.trim()).context).toContain('2 files analyzed');
+      const calls = sqaaCalls(server);
+      expect(calls).toHaveLength(1);
+      expect(parseSqaaRequestBody(calls[0].body).files?.map((file) => file.path)).toEqual([
+        EDITED_FILE,
+        'src/other.ts',
+      ]);
+    },
+    { timeout: 15000 },
+  );
+
+  it.each([
+    ['a server error', [500]],
+    ['exhausted retries', [503, 503, 503, 503]],
+  ])(
+    'stays silent when no file of a patch is analyzed because of %s',
+    async (_, statuses) => {
+      harness.cwd.writeFile('src/other.ts', 'const y = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .withSqaaStatusSequence(statuses)
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload(EDITED_FILE, 'src/other.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout.trim())).toEqual({});
+      expect(sqaaCalls(server)).toHaveLength(statuses.length);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'reports the project that was analyzed when the next project of a patch fails',
+    async () => {
+      harness.cwd.writeFile('one/a.ts', 'const y = 1;');
+      harness.cwd.writeFile('two/a.ts', 'const y = 1;');
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken(VALID_TOKEN)
+        .withSqaaResponse({ issues: [] })
+        .withSqaaStatusSequence([200, 503, 503, 503, 503])
+        .start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          projects: ['one', 'two'].map((name) => ({
+            serverUrl: server.baseUrl(),
+            organization: TEST_ORG,
+            projectKey: name,
+            path: name,
+          })),
+        }),
+      );
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload('one/a.ts', 'two/a.ts'),
+      );
+
+      expect(result.exitCode).toBe(0);
+      const { context } = JSON.parse(result.stdout.trim());
+      expect(context).toContain('1 files analyzed');
+      expect(context).not.toContain('Skipped');
+      expect(context).not.toContain('fail');
+      expect(sqaaCalls(server)).toHaveLength(5);
+    },
+    { timeout: 15000 },
+  );
+
   it(
     'auto-detects the project key from sonar-project.properties',
     async () => {

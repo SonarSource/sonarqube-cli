@@ -51,6 +51,8 @@ export interface AnalyzeSqaaOptions {
   file?: string[];
   /** Hook-supplied path uses silent ownership checks instead of CLI argument validation. */
   editedFile?: string;
+  /** `editedFile` for a hook whose one tool call changed several files. */
+  editedFiles?: string[];
   staged?: boolean;
   base?: string;
   branch?: string;

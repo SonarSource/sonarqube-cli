@@ -130,9 +130,7 @@ export function registerHookCommands(
 
   hookCommand
     .command('opencode-post-tool-use')
-    .description(
-      'OpenCode execute.after handler: run Vortex analysis after agent edits or writes a file',
-    )
+    .description('OpenCode execute.after handler: run Vortex analysis after agent changes files')
     .anonymousAction(handleHookInvocation(opencodePostToolUse));
 
   hookCommand

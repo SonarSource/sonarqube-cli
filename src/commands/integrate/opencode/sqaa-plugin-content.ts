@@ -24,6 +24,7 @@ import { OPENCODE_PLUGIN_MANAGED_HEADER } from './secrets-plugin-content.ts';
 export const OPENCODE_SQAA_PLUGIN_CONTENT = String.raw`${OPENCODE_PLUGIN_MANAGED_HEADER}
 ${OPENCODE_PLUGIN_HELPERS_CONTENT}
 const HOOK_TIMEOUT_MS = 20000;
+const MULTI_FILE_HOOK_TIMEOUT_MS = 60000;
 const COMPLETION_TIMEOUT_MS = 60000;
 const ANALYZED_TOOLS = new Set(['edit', 'write', 'patch']);
 
@@ -48,28 +49,29 @@ export default {
     await ctx.tool.hook('execute.after', async (event: any) => {
       try {
         if (event.status !== 'completed' || !ANALYZED_TOOLS.has(event.tool)) return;
-        const contexts = new Set<string>();
-        for (const path of editedPaths(event)) {
-          if (typeof path !== 'string' || !path) continue;
-          try {
-            const response = await runHook(
-              'opencode-post-tool-use',
-              { tool: event.tool, filePath: toFullPath(path, directory), sessionID: event.sessionID },
-              HOOK_TIMEOUT_MS,
-              directory,
-            );
-            if (response.context) contexts.add(response.context);
-          } catch {
-            continue;
-          }
-        }
-        if (contexts.size === 0) return;
+        const paths = editedPaths(event)
+          .filter((path): path is string => typeof path === 'string' && path !== '')
+          .map((path) => toFullPath(path, directory));
+        if (paths.length === 0) return;
+        const single = paths.length === 1;
+
+        const response = await runHook(
+          'opencode-post-tool-use',
+          {
+            tool: event.tool,
+            ...(single ? { filePath: paths[0] } : { filePaths: paths }),
+            sessionID: event.sessionID,
+          },
+          single ? HOOK_TIMEOUT_MS : MULTI_FILE_HOOK_TIMEOUT_MS,
+          directory,
+        );
+        if (!response.context) return;
 
         const reminder = {
           type: 'text',
           text:
             '<system-reminder>\n' +
-            [...contexts].join('\n\n') +
+            response.context +
             '\nYou must report this to the user and say it comes from the Sonar Vortex analysis.\n</system-reminder>',
         };
         event.result = { ...event.result, content: [...toContentChunks(event.result?.content), reminder] };
