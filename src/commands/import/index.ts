@@ -402,7 +402,7 @@ export async function importHandler(
       plan,
       monorepo.projects,
       console,
-      !options.nonInteractive && console.canPrompt(),
+      !options.nonInteractive && process.env.CI !== 'true' && console.canPrompt(),
     );
     return;
   }

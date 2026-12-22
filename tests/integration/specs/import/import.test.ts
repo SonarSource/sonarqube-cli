@@ -44,6 +44,8 @@ const GITLAB_ALM = {
   membersSync: false,
 };
 const ADMIN_ACTIONS = { admin: true };
+// The harness sets CI=true and has no terminal; Cloud import prompts only when it can.
+const PROMPT_ENV = { CI: 'false', SONARQUBE_CLI_MOCK_TTY: '1' };
 
 // `/organizations/organizations` defaults an org's legacy ID to its key
 // (see fake-sonarqube-server.ts), so repos are keyed by org key here too.
@@ -324,7 +326,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await session.accept('How do you want to import repositories?');
         const result = await session.waitFinish();
@@ -368,7 +370,7 @@ describe('sonar import', () => {
 
         // Cancel the Manual picker, then Recommended on the re-shown mode menu.
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.write('q');
@@ -414,7 +416,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'org-one');
 
         const result = await harness.run('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
 
         expect(result.exitCode).toBe(1);
@@ -443,7 +445,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -474,7 +476,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keyDown();
@@ -688,7 +690,65 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const result = await harness.run('import --non-interactive', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
+        });
+
+        expect(result.exitCode).toBe(2);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('--repo, --all, or --regex is required in non-interactive mode');
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'exits with code 2 when there is no terminal and no repository selection flag is given',
+      async () => {
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            { key: 'my-org', name: 'My Organization', alm: AZURE_ALM, actions: ADMIN_ACTIONS },
+          ])
+          .withDopRepositories('my-org', SAMPLE_REPOS)
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run('import', {
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, CI: 'false' },
+        });
+
+        expect(result.exitCode).toBe(2);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('--repo, --all, or --regex is required in non-interactive mode');
+        const listingRequests = server
+          .getRecordedRequests()
+          .filter((r) => r.path.endsWith('/dop-repositories'));
+        expect(listingRequests).toHaveLength(0);
+      },
+      { timeout: 15000 },
+    );
+
+    it(
+      'exits with code 2 when CI=true and no repository selection flag is given, even with a terminal',
+      async () => {
+        const server = await harness
+          .newFakeServer()
+          .withAuthToken('test-token')
+          .withOrganizations([
+            { key: 'my-org', name: 'My Organization', alm: AZURE_ALM, actions: ADMIN_ACTIONS },
+          ])
+          .withDopRepositories('my-org', SAMPLE_REPOS)
+          .start();
+        const serverUrl = server.baseUrl();
+        harness.withAuth(serverUrl, 'test-token', 'my-org');
+
+        const result = await harness.run('import', {
+          extraEnv: {
+            SONARQUBE_CLI_SONARCLOUD_URL: serverUrl,
+            CI: 'true',
+            SONARQUBE_CLI_MOCK_TTY: '1',
+          },
         });
 
         expect(result.exitCode).toBe(2);
@@ -712,7 +772,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const result = await harness.run('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
 
         expect(result.exitCode).toBe(1);
@@ -741,7 +801,7 @@ describe('sonar import', () => {
 
         // Toggle the eligible repo, then attempt to toggle the already-imported row (no-op).
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -785,7 +845,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const result = await harness.run('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
 
         expect(result.exitCode).toBe(1);
@@ -821,7 +881,7 @@ describe('sonar import', () => {
         // 50 downs reach "Load more..."; after the next page loads, toggle the 51st repo
         // (cursor carries over onto it).
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
           timeoutMs: 20000,
         });
         await chooseManual(session);
@@ -866,7 +926,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -908,7 +968,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -960,7 +1020,7 @@ describe('sonar import', () => {
 
         // Toggle the first repo, then (down+toggle) 25 more times — all 26 must be accepted.
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
           timeoutMs: 20000,
         });
         await chooseManual(session);
@@ -1005,7 +1065,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -1041,7 +1101,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -1108,7 +1168,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -1194,7 +1254,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -1355,7 +1415,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -1393,7 +1453,7 @@ describe('sonar import', () => {
         // No private-projects entitlement configured → org is public-only, so the private
         // repo must be dropped from the list rather than merely shown as disabled.
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -1429,7 +1489,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const result = await harness.run('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
 
         expect(result.exitCode).toBe(1);
@@ -1658,7 +1718,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseManual(session);
         session.keySpace();
@@ -2212,7 +2272,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseByPattern(session);
         await session.waitText('Import repositories whose name matches');
@@ -2247,7 +2307,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseByPattern(session);
         await session.accept('Import repositories whose name matches');
@@ -2283,7 +2343,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const session = harness.runInteractive('import', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
         await chooseByPattern(session);
         await session.waitText('Import repositories whose name matches');

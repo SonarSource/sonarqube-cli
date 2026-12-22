@@ -70,6 +70,7 @@ export class CloudBackend implements ImportBackend {
 
     const selection = await resolveRepos(this.client, resolvedOrgKey, almKey, onlyPrivateProjects, {
       ...options,
+      nonInteractive: options.nonInteractive || process.env.CI === 'true' || !console.canPrompt(),
       console,
     });
 
