@@ -690,7 +690,7 @@ describe('sonar import', () => {
         harness.withAuth(serverUrl, 'test-token', 'my-org');
 
         const result = await harness.run('import --non-interactive', {
-          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl },
+          extraEnv: { SONARQUBE_CLI_SONARCLOUD_URL: serverUrl, ...PROMPT_ENV },
         });
 
         expect(result.exitCode).toBe(2);

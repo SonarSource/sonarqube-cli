@@ -292,6 +292,33 @@ describe('sonar import --monorepo', () => {
     );
 
     it(
+      'does not prompt when CI is true on a terminal and skips the remaining projects',
+      async () => {
+        const server = await startCloud(
+          (s) => s.withProject('my-org_repo_web'),
+          boundTo('my-org_repo_web'),
+        );
+
+        const session = harness.runInteractive(
+          'import --monorepo my-org/repo --project my-org_repo_api,my-org_repo_web',
+          {
+            extraEnv: {
+              SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
+              CI: 'true',
+              SONARQUBE_CLI_MOCK_TTY: '1',
+            },
+          },
+        );
+        const result = await session.waitFinish();
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain('Skipped 1 project (my-org_repo_api)');
+        expect(batchKeys(server)).toEqual([]);
+      },
+      { timeout: 15000 },
+    );
+
+    it(
       'asks before creating the remaining projects and creates nothing when declined',
       async () => {
         const server = await startCloud(
