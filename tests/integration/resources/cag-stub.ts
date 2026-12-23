@@ -37,6 +37,7 @@
 //   CAG_STUB_STDOUT_LINE  — a line emitted to stdout on non-`print-session-start-context` and non-`print-skill` calls
 //   CAG_STUB_STDERR_LINE  — a line emitted to stderr on non-`print-session-start-context` and non-`print-skill` calls
 //   CAG_STUB_ANALYZE_STDOUT — the document `a3s analyze` writes to stdout (default: none)
+//   CAG_STUB_SNAPSHOT_DELAY_MS — how long `a3s session snapshot` runs before it is recorded (default 0)
 //   CAG_STUB_ANALYZE_EXIT — exit code returned for `a3s analyze` (default 0)
 //
 // `a3s analyze` reads its request from stdin; the invocation log records it as `stdin`.
@@ -54,6 +55,11 @@ if (args[0] === '--version') {
 // Other subcommands inherit the CLI's stdin, so only `a3s analyze` may read it without blocking.
 const isAnalyze = args[0] === 'a3s' && args[1] === 'analyze';
 const stdin = isAnalyze ? readFileSync(0, 'utf-8') : undefined;
+
+const snapshotDelayMs = Number(process.env.CAG_STUB_SNAPSHOT_DELAY_MS ?? '0');
+if (args[0] === 'a3s' && args[1] === 'session' && snapshotDelayMs > 0) {
+  await Bun.sleep(snapshotDelayMs);
+}
 
 const sentinel = process.env.CAG_STUB_SENTINEL;
 if (sentinel) {

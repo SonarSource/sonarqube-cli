@@ -28,6 +28,7 @@ import {
   buildContextAugmentationEnv,
   type ContextAugmentationEnvContext,
 } from '@/core/host/context-augmentation-env.ts';
+import { disableHandleInheritance } from '@/core/host/windows-handle-inheritance.ts';
 
 // The project's daemon may have to start first (up to 120 s). One run can then send several batches, each up to 4 attempts x 60 s plus retry backoff, so DEEP needs minutes.
 const ANALYZE_TIMEOUT_MS = 600_000;
@@ -49,9 +50,6 @@ export async function runSqaaAnalyze(p: RunSqaaAnalyzeParams): Promise<CagSubpro
   });
 }
 
-// The command starts the project's daemon when needed (up to 120 s), then returns once the daemon has started the job.
-const SESSION_SNAPSHOT_TIMEOUT_MS = 130_000;
-
 export interface StartSqaaSessionSnapshotParams {
   sessionId: string;
   root: string;
@@ -60,14 +58,20 @@ export interface StartSqaaSessionSnapshotParams {
   context: ContextAugmentationEnvContext & { workspaceDir: string };
 }
 
-/** Has the project's daemon snapshot `root` as the baseline of the agent session's changed lines. */
+/**
+ * Has the project's daemon snapshot `root` as the baseline of the agent session's changed lines.
+ * Detached: starting a cold daemon takes tens of seconds, which must not delay the agent's startup.
+ */
 export async function startSqaaSessionSnapshot(
   binaryPath: string,
   p: StartSqaaSessionSnapshotParams,
-): Promise<CagSubprocessResult> {
-  return runCagSubprocess(
-    binaryPath,
+): Promise<void> {
+  const env = await buildContextAugmentationEnv(p.context);
+  // On Windows the child would hold the agent's pipes open, and the agent would discard the hook output.
+  if (process.platform === 'win32') disableHandleInheritance();
+  const child = Bun.spawn(
     [
+      binaryPath,
       'a3s',
       'session',
       'snapshot',
@@ -79,9 +83,11 @@ export async function startSqaaSessionSnapshot(
       String(p.startedAtMs),
     ],
     {
-      projectRoot: p.context.workspaceDir,
-      env: await buildContextAugmentationEnv(p.context),
-      timeoutMs: SESSION_SNAPSHOT_TIMEOUT_MS,
+      cwd: p.context.workspaceDir,
+      env,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      detached: true,
     },
   );
+  child.unref();
 }
