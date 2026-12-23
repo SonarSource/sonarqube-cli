@@ -135,6 +135,26 @@ export async function deleteProject(cfg: StagingConfig, projectKey: string): Pro
   }
 }
 
+/** Creates a user token for the staging account. Revoke it with {@link revokeUserToken}. */
+export async function createUserToken(cfg: StagingConfig, name: string): Promise<string> {
+  const response = await postForm(cfg, 'api/user_tokens/generate', { name });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Failed to create staging token ${name}: HTTP ${response.status} ${body}`);
+  }
+  const { token } = (await response.json()) as { token: string };
+  return token;
+}
+
+/** Revokes a staging token by name. Succeeds when the token is already revoked. */
+export async function revokeUserToken(cfg: StagingConfig, name: string): Promise<void> {
+  const response = await postForm(cfg, 'api/user_tokens/revoke', { name });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Failed to revoke staging token ${name}: HTTP ${response.status} ${body}`);
+  }
+}
+
 /** Builds a unique project key for a test run. */
 export function uniqueProjectKey(prefix: string): string {
   const random = Math.floor(Math.random() * 0x7fffffff);
