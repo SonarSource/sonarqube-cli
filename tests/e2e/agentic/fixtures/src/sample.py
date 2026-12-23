@@ -1,4 +1,5 @@
 def calculate_total(price):
+    unused_discount = 10
     return price + 5
     print("unreachable")
 

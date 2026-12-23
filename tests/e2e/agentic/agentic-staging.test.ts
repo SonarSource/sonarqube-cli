@@ -24,13 +24,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { TestHarness } from '../../integration/harness';
-import {
-  createProject,
-  deleteProject,
-  STAGING_REGIONS,
-  stagingConfig,
-  uniqueProjectKey,
-} from '../_common/staging';
+import { STAGING_REGIONS, stagingConfig } from '../_common/staging';
 
 const FIXTURE_DIR = join(import.meta.dir, 'fixtures');
 
@@ -44,24 +38,16 @@ for (const region of STAGING_REGIONS) {
     `analyze agentic against SonarQube Cloud staging (${region}) (e2e)`,
     () => {
       let harness: TestHarness;
-      let projectKey: string;
+      const projectKey = 'techsq-cli-e2e-tests_analyzed';
 
       beforeEach(async () => {
         harness = await TestHarness.create();
         mkdirSync(harness.cwd.path, { recursive: true });
 
         cpSync(FIXTURE_DIR, harness.cwd.path, { recursive: true });
-
-        projectKey = uniqueProjectKey('sonarqube-cli-its-agentic');
-        await createProject(cfg, projectKey);
       }, HOOK_TIMEOUT_MS);
 
       afterEach(async () => {
-        if (projectKey) {
-          await deleteProject(cfg, projectKey).catch((err) => {
-            console.warn(`[agentic-staging] teardown failed for project ${projectKey}: ${err}`);
-          });
-        }
         await harness?.dispose();
       }, HOOK_TIMEOUT_MS);
 
@@ -69,30 +55,29 @@ for (const region of STAGING_REGIONS) {
         'reports quality issues in json format',
         async () => {
           const result = await harness.run(
-            `analyze agentic --file sample.py --project ${projectKey} --format json`,
+            `analyze agentic --file src/sample.py --project ${projectKey} --format json`,
             { extraEnv: cfg.cliEnv, timeoutMs: SCAN_TIMEOUT_MS },
           );
 
           expect(result.exitCode, result.stderr || result.stdout).toBe(51);
-          // A fresh project can report INVALID_CONTEXT until its first CI analysis.
           expect(JSON.parse(result.stdout)).toMatchObject({
             failures: [],
             files: [
               {
                 project: projectKey,
-                path: 'sample.py',
+                path: 'src/sample.py',
                 issues: expect.arrayContaining([
                   expect.objectContaining({
                     rule: 'python:S1763',
-                    textRange: expect.objectContaining({ startLine: 3 }),
+                    textRange: expect.objectContaining({ startLine: 4 }),
                   }),
                   expect.objectContaining({
                     rule: 'python:S3516',
-                    textRange: expect.objectContaining({ startLine: 6 }),
+                    textRange: expect.objectContaining({ startLine: 7 }),
                   }),
                   expect.objectContaining({
                     rule: 'python:S3923',
-                    textRange: expect.objectContaining({ startLine: 7 }),
+                    textRange: expect.objectContaining({ startLine: 8 }),
                   }),
                 ]),
               },
