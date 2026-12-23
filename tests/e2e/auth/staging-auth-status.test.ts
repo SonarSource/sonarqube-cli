@@ -39,15 +39,19 @@ for (const region of STAGING_REGIONS) {
     let token: string;
 
     beforeEach(async () => {
+      tokenName = '';
       harness = await TestHarness.create();
-      tokenName = `sonarqube-cli-its-auth-status-${crypto.randomUUID()}`;
-      token = await createUserToken(cfg, tokenName);
+      const name = `sonarqube-cli-its-auth-status-${crypto.randomUUID()}`;
+      token = await createUserToken(cfg, name);
+      tokenName = name;
     }, TIMEOUT_MS);
 
     afterEach(async () => {
-      await revokeUserToken(cfg, tokenName).catch((error) => {
-        console.warn(`[staging-auth-status] teardown failed for token ${tokenName}: ${error}`);
-      });
+      if (tokenName) {
+        await revokeUserToken(cfg, tokenName).catch((error) => {
+          console.warn(`[staging-auth-status] teardown failed for token ${tokenName}: ${error}`);
+        });
+      }
       await harness?.dispose();
     }, TIMEOUT_MS);
 
