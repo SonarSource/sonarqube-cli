@@ -64,7 +64,9 @@ describe.skipIf(!cfg.hasCredentials)('quality-gate status against EU staging (e2
         qualityGate: { project, status: 'NOT_COMPUTED', conditions: [] },
       });
     } finally {
-      await deleteProject(cfg, project);
+      await deleteProject(cfg, project).catch((err) => {
+        console.warn(`[quality-gate-staging] teardown failed for project ${project}: ${err}`);
+      });
     }
   }, 60000);
 });
