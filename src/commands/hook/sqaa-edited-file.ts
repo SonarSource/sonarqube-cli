@@ -26,7 +26,8 @@ import {
 } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import { makeReport } from '@/commands/analyze/sqaa-display-json.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
-import type { AnalyzeSqaaOptions, RecordedConnection } from '@/commands/analyze/sqaa-types.ts';
+import type { AnalyzeSqaaOptions } from '@/commands/analyze/sqaa-types.ts';
+import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import logger from '@/core/observability/logger.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
@@ -36,17 +37,19 @@ import {
   formatSqaaIssuesForHook,
   formatSqaaJsonReportForHook,
 } from './format-sqaa-hook-context.ts';
-import { relayToUser, takeOtherConnectionNotice } from './other-connection-hook-notice.ts';
+import { takeOtherConnectionNotice } from './other-connection-hook-notice.ts';
 
 type EditedFileResult =
-  { kind: 'context'; context: string } | { kind: 'forbidden'; connection: SonarConnection };
+  | { kind: 'context'; context: string }
+  | { kind: 'notice'; message: string }
+  | { kind: 'forbidden'; connection: SonarConnection };
 
 function otherConnectionResult(
   recorded: RecordedConnection | undefined,
   connection: SonarConnection,
 ): EditedFileResult | null {
-  const notice = recorded && takeOtherConnectionNotice(recorded, connection.auth);
-  return notice ? { kind: 'context', context: relayToUser(notice) } : null;
+  const message = recorded && takeOtherConnectionNotice(recorded, connection.auth);
+  return message ? { kind: 'notice', message } : null;
 }
 
 function runEditedSqaaAnalysis(
@@ -54,14 +57,12 @@ function runEditedSqaaAnalysis(
   connection: SonarConnection,
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
-  onOtherConnection: (recorded: RecordedConnection) => void,
 ) {
   // `format` in the options too: it is what skips the large change set confirmation.
   return runSqaaAnalysis({ ...target, forcedDepth: 'STANDARD', format: 'json' }, connection, {
     requireProject: false,
     silentSkip: true,
     noteFocusedProject: false,
-    onOtherConnection,
     onExecutionError: 'record-and-skip',
     telemetryCtx: ctx,
     telemetryCallerCommand: callerCommand,
@@ -79,16 +80,12 @@ export async function analyzeEditedSqaaFile(
   if (!existsSync(filePath)) return null;
   const connection = await ctx.resolveConnection();
   if (!connection) return null;
-  let recorded: RecordedConnection | undefined;
-  const run = await runEditedSqaaAnalysis(
-    { editedFile: filePath },
-    connection,
-    ctx,
-    callerCommand,
-    (other) => (recorded = other),
-  );
-  if (!run) return otherConnectionResult(recorded, connection);
-  const { tally } = run;
+  const run = await runEditedSqaaAnalysis({ editedFile: filePath }, connection, ctx, callerCommand);
+  if (!run) return null;
+  const { prepared, tally } = run;
+  if (prepared.files.displayPaths.length === 0) {
+    return otherConnectionResult(prepared.otherConnection, connection);
+  }
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
   const result = tally.allResults[0];
   if ('failure' in result) {
@@ -114,16 +111,17 @@ export async function analyzeEditedSqaaFiles(
 ): Promise<EditedFileResult | null> {
   const connection = await ctx.resolveConnection();
   if (!connection) return null;
-  let recorded: RecordedConnection | undefined;
   const run = await runEditedSqaaAnalysis(
     { editedFiles: filePaths },
     connection,
     ctx,
     callerCommand,
-    (other) => (recorded = other),
   );
-  if (!run) return otherConnectionResult(recorded, connection);
+  if (!run) return null;
   const { prepared, tally } = run;
+  if (prepared.files.displayPaths.length === 0) {
+    return otherConnectionResult(prepared.otherConnection, connection);
+  }
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
   const report = buildSqaaRunReport(prepared, tally);
   if (report.files.length === 0) {

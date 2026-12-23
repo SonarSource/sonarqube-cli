@@ -123,6 +123,33 @@ describe('sonar hook devin-post-tool-use', () => {
   );
 
   it(
+    'asks the agent to tell the user that the project records another server',
+    async () => {
+      await startServer();
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          project: {
+            path: '.',
+            serverUrl: 'https://sonar.other.example',
+            projectKey: TEST_PROJECT,
+          },
+        }),
+      );
+
+      const result = await harness.runWithStdin(
+        'hook devin-post-tool-use',
+        toolPayload(editedFilePath),
+      );
+
+      expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toStartWith(
+        'Tell the user: Vortex analysis was skipped: this project uses https://sonar.other.example,',
+      );
+    },
+    { timeout: 15000 },
+  );
+
+  it(
     'stays silent when the edited file does not exist',
     async () => {
       const server = await startServer();

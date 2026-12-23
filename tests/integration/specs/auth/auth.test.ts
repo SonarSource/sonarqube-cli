@@ -337,6 +337,21 @@ describe('auth login', () => {
     { timeout: 15000 },
   );
 
+  it(
+    'warns about the replaced connection before the trust question is answered',
+    async () => {
+      const server = await harness.newFakeServer().start();
+      harness.state().withActiveConnection('https://previous.example.com');
+
+      const result = await declineTrust(harness, `auth login --server ${server.baseUrl()}`);
+
+      expect(stripControlSequences(result.stdout + result.stderr)).toContain(
+        `Logging in to ${server.baseUrl()} replaces your saved connection to https://previous.example.com.`,
+      );
+    },
+    { timeout: 15000 },
+  );
+
   it.each([
     ['there is no saved connection', false],
     ['the server is the saved one', true],

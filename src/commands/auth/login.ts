@@ -98,11 +98,12 @@ export async function authLogin(
   const server = resolved.server;
   assertNoCleartextTokenDowngrade(server);
   const isCloud = isSonarQubeCloud(server);
+  // Before the trust question, so the answer is given knowing what it replaces.
+  warnIfReplacingConnection(server, console);
   if (!isCloud) {
     await confirmServerTrust(server, console, resolved.configFile);
   }
   onServerChosen?.(server, resolved.prompted === true);
-  warnIfReplacingConnection(server, console);
 
   // SonarQube Server has no organizations, so --org cannot mean anything there. Dropping it here
   // keeps the recorded connection and the resolved organization consistent.
