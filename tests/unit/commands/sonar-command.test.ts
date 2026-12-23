@@ -1087,6 +1087,8 @@ describe('SonarCommand', () => {
       const cmd = sonarCommand({ runtime: mocked.runtime });
       cmd.authenticatedAction(() => Promise.resolve());
       await cmd.parseAsync([], { from: 'user' });
+      const errCall = ui.calls.find((c) => c.method === 'error');
+      expect(errCall?.args[0]).toContain('Not authenticated');
       const hint = ui.calls.find((c) => c.method === 'print')?.args[0];
       expect(hint).toContain("Run 'sonar auth login' in a separate terminal");
       expect(hint).toContain('Do not paste a token');

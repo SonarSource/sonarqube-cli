@@ -1183,11 +1183,11 @@ describe('gitPrePush', () => {
       logArgs([FAKE_REF.localSha], '--remotes=origin'),
     );
   });
-});
 
-it('inactive authentication hints point to a separate-terminal login', () => {
-  for (const hint of [SECRETS_INACTIVE_UNAUTHENTICATED, HOOK_INACTIVE_UNAUTHENTICATED]) {
-    expect(hint).toContain('Do not paste a token');
-    expect(hint).toContain('separate terminal');
-  }
+  it('inactive authentication hints point to a separate-terminal login', () => {
+    for (const hint of [SECRETS_INACTIVE_UNAUTHENTICATED, HOOK_INACTIVE_UNAUTHENTICATED]) {
+      expect(hint).toContain('Do not paste a token');
+      expect(hint).toContain('separate terminal');
+    }
+  });
 });
