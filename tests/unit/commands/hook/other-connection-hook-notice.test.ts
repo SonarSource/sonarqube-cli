@@ -114,7 +114,7 @@ describe('takeOtherConnectionNotice', () => {
     expect(notice).toContain(`connected to ${CLOUD} (organization my-org)`);
   });
 
-  it.each([undefined, 'not a key'])(
+  it.each([undefined, 'not a key', '--help', 'a'.repeat(256)])(
     'gives no notice for the active server recorded with organization %s',
     (organization) => {
       const notice = takeOtherConnectionNotice({ serverUrl: CLOUD, organization }, auth());
@@ -122,6 +122,52 @@ describe('takeOtherConnectionNotice', () => {
       expect(notice).toBeUndefined();
     },
   );
+
+  it('accepts an organization key at the 255 character limit', () => {
+    const organization = 'a'.repeat(255);
+
+    const notice = takeOtherConnectionNotice({ serverUrl: CLOUD, organization }, auth());
+
+    expect(notice).toContain(`sonar auth org ${organization}'`);
+  });
+
+  it('accepts an organization key that starts with an underscore', () => {
+    const notice = takeOtherConnectionNotice({ serverUrl: CLOUD, organization: '_acme' }, auth());
+
+    expect(notice).toContain("sonar auth org _acme'");
+  });
+
+  it.each(['--help', '.hidden', 'a'.repeat(256)])(
+    'leaves organization %s of another server out',
+    (organization) => {
+      const notice = takeOtherConnectionNotice(
+        { serverUrl: 'https://sonar.other.example', organization },
+        auth(),
+      );
+
+      expect(notice).toContain('this project uses https://sonar.other.example, but');
+      expect(notice).not.toContain(organization);
+    },
+  );
+
+  it.each([
+    ['embedded credentials', 'https://user:secret@sonar.other.example'],
+    ['a control character', 'https://sonar\n.other.example'],
+    ['a label over 63 characters', `https://${'a'.repeat(64)}.example`],
+    ['a name over 253 characters', `https://${`${'a'.repeat(50)}.`.repeat(5)}example`],
+  ])('does not name a server URL with %s', (_case, serverUrl) => {
+    const notice = takeOtherConnectionNotice({ serverUrl }, auth());
+
+    expect(notice).toContain('this project uses another server, but');
+  });
+
+  it('stores a hash instead of the recorded values', () => {
+    takeOtherConnectionNotice({ serverUrl: 'https://sonar.other.example' }, auth());
+
+    const keys = Object.keys(recordedNotices());
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[0-9a-f]{16}$/);
+  });
 
   it('gives the same notice once within a day', () => {
     takeOtherConnectionNotice({ serverUrl: 'https://sonar.other.example' }, auth());
@@ -133,7 +179,8 @@ describe('takeOtherConnectionNotice', () => {
 
   it('gives it again after a day and drops expired entries', () => {
     const expired = new Date(Date.now() - 2 * ONE_DAY_MS).toISOString();
-    const pair = `https://sonar.other.example ${CLOUD} (organization my-org)`;
+    takeOtherConnectionNotice({ serverUrl: 'https://sonar.other.example' }, auth());
+    const [pair] = Object.keys(recordedNotices());
     seedNotices({ [pair]: expired, 'some other pair': expired });
 
     const notice = takeOtherConnectionNotice({ serverUrl: 'https://sonar.other.example' }, auth());

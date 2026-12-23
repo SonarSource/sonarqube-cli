@@ -245,7 +245,7 @@ export interface CliConfig {
   updateCheck?: CliUpdateCheckState;
   /** Throttle for the Vortex entitlement-loss warning shown by per-edit hooks */
   vortexEntitlementLossNotice?: VortexEntitlementLossNoticeState;
-  /** When hooks last warned about each pair of recorded and active connections (ISO timestamps) */
+  /** When hooks last warned about each pair of recorded and active connections (hashed pair to ISO timestamp) */
   otherConnectionNotices?: Record<string, string>;
   /** Last CLI version that warned about each invoked Beta command */
   betaCommandWarnings?: Record<string, string>;
