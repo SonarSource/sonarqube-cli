@@ -20,7 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { runSqaaGroups } from '@/commands/analyze/sqaa-run.ts';
+import { runSqaaGroups } from '@/commands/analyze/sqaa-direct-backend.ts';
 import type { SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';

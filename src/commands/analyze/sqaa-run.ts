@@ -20,22 +20,19 @@
 
 import { relative } from 'node:path';
 
-import { getSqaaRetry503BaseDelayMs } from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 import { timed } from '@/core/observability/timed.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
-import type { Console } from '@/core/ui/console.ts';
 import { vortexUnavailableCommandMessage } from '@/core/vortex/availability-messages.ts';
 import { recheckVortexEntitlement } from '@/core/vortex/entitlement.ts';
 
 import type { RunTally } from './sqaa-analysis.ts';
-import { mergeTallies, runAnalyses } from './sqaa-analysis.ts';
+import { mergeTallies } from './sqaa-analysis.ts';
 import { recordSqaaAnalysisTelemetry } from './sqaa-analysis-telemetry.ts';
-import { fetchWithRetry, MAX_503_RETRIES, readSqaaFileContent } from './sqaa-api.ts';
 import { resolveSqaaBranch } from './sqaa-changeset.ts';
 import { prepareSqaaRun } from './sqaa-context.ts';
-import type { SqaaDeepWireDepth } from './sqaa-depth.ts';
+import { sqaaDirectBackend } from './sqaa-direct-backend.ts';
 import {
   buildJsonReport,
   displaySqaaResults,
@@ -46,16 +43,8 @@ import {
   resolveSqaaCommandExitCode,
   type SqaaJsonReport,
 } from './sqaa-display.ts';
-import { isGlobalSqaaError } from './sqaa-errors.ts';
-import { soleFile, type SqaaPath, withDisplayFilePath } from './sqaa-paths.ts';
-import { SqaaProgress } from './sqaa-progress.ts';
-import type {
-  AnalyzeSqaaOptions,
-  PreparedSqaaRun,
-  SqaaPreparedRunOptions,
-  SqaaProjectFiles,
-} from './sqaa-types.ts';
-import type { SqaaAnalysisDepth } from './sqaa-wire-types.ts';
+import { soleFile } from './sqaa-paths.ts';
+import type { AnalyzeSqaaOptions, PreparedSqaaRun, SqaaPreparedRunOptions } from './sqaa-types.ts';
 
 export async function enrichForbiddenGlobalError(
   report: SqaaJsonReport,
@@ -67,86 +56,6 @@ export async function enrichForbiddenGlobalError(
     ...report.globalError,
     message: vortexUnavailableCommandMessage(status),
   };
-}
-
-export async function runSqaaGroups(
-  projects: SqaaProjectFiles[],
-  connection: SonarConnection,
-  run: {
-    branch: string | undefined;
-    /** Edited files can sit in different repositories, so each project reads its own branch. */
-    branchPerProject?: boolean;
-    wireDepth: SqaaDeepWireDepth | undefined;
-    displayDepth: SqaaAnalysisDepth;
-    console: Console;
-    silent: boolean;
-    isTTY?: boolean;
-  },
-): Promise<RunTally> {
-  const tallies: RunTally[] = [];
-  for (const [index, { projectKey, files }] of projects.entries()) {
-    const progress = new SqaaProgress({
-      files: files.map((file) => file.displayPath),
-      project: { key: projectKey, index: index + 1, total: projects.length },
-      isTTY: run.isTTY,
-      silent: run.silent,
-      console: run.console,
-    });
-    const branch = run.branchPerProject
-      ? await resolveSqaaBranch(undefined, files[0].absolutePath)
-      : run.branch;
-    const tally = await runAnalyses({
-      paths: files,
-      connection,
-      projectKey,
-      branch,
-      progress,
-      analysisDepth: run.wireDepth,
-      displayAnalysisDepth: run.displayDepth,
-    });
-    progress.finish();
-    tallies.push(tally);
-    if (tally.globalError) break;
-  }
-  return mergeTallies(tallies);
-}
-
-async function fetchSingleFileTally(
-  connection: SonarConnection,
-  projectKey: string,
-  path: SqaaPath,
-  fileContent: string,
-  branch?: string,
-  wireDepth?: SqaaDeepWireDepth,
-  onRetry?: (attempt: number) => Promise<void>,
-): Promise<RunTally> {
-  try {
-    const response = await fetchWithRetry(
-      connection,
-      projectKey,
-      { path: path.serverPath, content: fileContent },
-      branch,
-      { analysisDepth: wireDepth, onRetry },
-    );
-    const issues = withDisplayFilePath(response.issues, path.displayPath);
-    return {
-      allResults: [
-        { file: path.absolutePath, filePath: path.displayPath, issues, errors: response.errors },
-      ],
-      totalIssues: issues.length,
-      totalErrors: response.errors?.length ?? 0,
-      totalFailures: 0,
-    };
-  } catch (err) {
-    const error = err as Error;
-    return {
-      allResults: [{ file: path.absolutePath, filePath: path.displayPath, failure: error }],
-      totalIssues: 0,
-      totalErrors: 0,
-      totalFailures: 1,
-      ...(isGlobalSqaaError(error) ? { globalError: error } : {}),
-    };
-  }
 }
 
 export async function runSqaaAnalysis(
@@ -188,52 +97,31 @@ export async function runSqaaAnalysis(
   return completed ? { prepared, tally, durationMs } : null;
 }
 
+/** Edited files can sit in different repositories, so each project gets the branch of its own. */
+async function withEditedFileBranches(prepared: PreparedSqaaRun): Promise<PreparedSqaaRun> {
+  const { files, mode } = prepared;
+  if (mode === 'edited-file') {
+    const branch = await resolveSqaaBranch(undefined, soleFile(files).file.absolutePath);
+    return { ...prepared, branch };
+  }
+  if (mode !== 'edited-files') return prepared;
+  const projects = await Promise.all(
+    files.projects.map(async (project) => ({
+      ...project,
+      branch: await resolveSqaaBranch(undefined, project.files[0].absolutePath),
+    })),
+  );
+  return { ...prepared, files: { ...files, projects } };
+}
+
 async function executeSqaaRun(
   prepared: PreparedSqaaRun,
   options: SqaaPreparedRunOptions,
 ): Promise<{ tally: RunTally; durationMs: number }> {
-  const { connection, files, branch, wireDepth, displayDepth, mode } = prepared;
-  let execute: () => Promise<RunTally>;
-  if (mode === 'single-file' || mode === 'edited-file') {
-    const { projectKey, file: path } = soleFile(files);
-    const content = readSqaaFileContent(path.absolutePath);
-    const singleBranch =
-      mode === 'edited-file' ? await resolveSqaaBranch(undefined, path.absolutePath) : branch;
-    const progress = new SqaaProgress({
-      files: [path.displayPath],
-      console: options.console,
-      silent: options.format === 'json',
-    });
-    execute = () =>
-      fetchSingleFileTally(
-        connection,
-        projectKey,
-        path,
-        content,
-        singleBranch,
-        wireDepth,
-        (attempt) =>
-          progress.retryingChunk(
-            0,
-            attempt,
-            MAX_503_RETRIES,
-            getSqaaRetry503BaseDelayMs() * 2 ** (attempt - 1),
-          ),
-      ).finally(() => {
-        progress.finish();
-      });
-  } else {
-    execute = () =>
-      runSqaaGroups(files.projects, connection, {
-        branch,
-        branchPerProject: mode === 'edited-files',
-        wireDepth,
-        displayDepth,
-        console: options.console,
-        silent: options.format === 'json',
-      });
-  }
-  const { result: tally, durationMs } = await timed(execute);
+  const run = await withEditedFileBranches(prepared);
+  const { result: tally, durationMs } = await timed(() =>
+    sqaaDirectBackend.run(run, { console: options.console, silent: options.format === 'json' }),
+  );
   return { tally, durationMs };
 }
 
