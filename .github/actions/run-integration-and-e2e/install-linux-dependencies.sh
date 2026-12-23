@@ -6,8 +6,7 @@ retry_delay_seconds=10
 
 for ((attempt = 1; attempt <= max_attempts; attempt++)); do
   echo "Install Linux dependencies: attempt ${attempt}/${max_attempts}"
-  # Reject incomplete index refreshes instead of installing from stale indexes.
-  if sudo apt-get update -o APT::Update::Error-Mode=any &&
+  if sudo apt-get update &&
     sudo apt-get install -y libsecret-1-0 gnome-keyring dbus-x11 unzip; then
     exit 0
   else
