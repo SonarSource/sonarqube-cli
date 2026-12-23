@@ -30,9 +30,9 @@ import { recheckVortexEntitlement } from '@/core/vortex/entitlement.ts';
 import type { RunTally } from './sqaa-analysis.ts';
 import { mergeTallies } from './sqaa-analysis.ts';
 import { recordSqaaAnalysisTelemetry } from './sqaa-analysis-telemetry.ts';
+import { resolveSqaaBackend } from './sqaa-backend.ts';
 import { resolveSqaaBranch } from './sqaa-changeset.ts';
 import { prepareSqaaRun } from './sqaa-context.ts';
-import { sqaaDirectBackend } from './sqaa-direct-backend.ts';
 import {
   buildJsonReport,
   displaySqaaResults,
@@ -79,9 +79,9 @@ export async function runSqaaAnalysis(
     tally: { allResults: [], totalIssues: 0, totalErrors: 0, totalFailures: 1 },
     durationMs: Math.round(performance.now() - start),
   };
-  if (runOptions.telemetryCallerCommand && runOptions.telemetryCtx) {
+  if (runOptions.telemetryCallerCommand) {
     recordSqaaAnalysisTelemetry(
-      runOptions.telemetryCtx,
+      runOptions.ctx,
       prepared.connection.auth,
       runOptions.telemetryCallerCommand,
       tally,
@@ -119,8 +119,12 @@ async function executeSqaaRun(
   options: SqaaPreparedRunOptions,
 ): Promise<{ tally: RunTally; durationMs: number }> {
   const run = await withEditedFileBranches(prepared);
+  const backend = await resolveSqaaBackend(options.ctx, run.connection);
   const { result: tally, durationMs } = await timed(() =>
-    sqaaDirectBackend.run(run, { console: options.console, silent: options.format === 'json' }),
+    backend.run(run, {
+      console: options.console,
+      silent: options.format === 'json',
+    }),
   );
   return { tally, durationMs };
 }

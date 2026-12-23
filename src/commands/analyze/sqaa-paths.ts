@@ -147,6 +147,7 @@ export function withDisplayFilePath(issues: SqaaIssue[], displayPath: string): S
 export function resolveSqaaRunFiles(groups: SqaaProjectGroup[], displayBase: string): SqaaRunFiles {
   const projects = groups.map(({ projectKey, projectRoot, files }) => ({
     projectKey,
+    projectRoot,
     files: files.map((file) => resolveSqaaPath(file, projectRoot, displayBase)),
   }));
   const displayProjects = projects.map(({ projectKey, files }) => ({

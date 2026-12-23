@@ -44,6 +44,7 @@ const CONNECTION: SonarConnection = {
 function groupOf(projectKey: string, file: string): SqaaProjectFiles {
   return {
     projectKey,
+    projectRoot: `/repo/${projectKey}`,
     files: [
       {
         absolutePath: `/repo/${projectKey}/${file}`,
