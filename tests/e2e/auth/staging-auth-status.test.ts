@@ -41,9 +41,8 @@ for (const region of STAGING_REGIONS) {
     beforeEach(async () => {
       tokenName = '';
       harness = await TestHarness.create();
-      const name = `sonarqube-cli-its-auth-status-${crypto.randomUUID()}`;
-      token = await createUserToken(cfg, name);
-      tokenName = name;
+      tokenName = `sonarqube-cli-its-auth-status-${crypto.randomUUID()}`;
+      token = await createUserToken(cfg, tokenName);
     }, TIMEOUT_MS);
 
     afterEach(async () => {
