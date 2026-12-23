@@ -27,9 +27,10 @@ import {
   STAGING_REGIONS,
   stagingConfig,
   uniqueProjectKey,
+  waitUntilSearchable,
 } from '../_common/staging';
 
-const HOOK_TIMEOUT_MS = 30_000;
+const HOOK_TIMEOUT_MS = 60_000;
 
 for (const region of STAGING_REGIONS) {
   const cfg = stagingConfig(region);
@@ -42,6 +43,7 @@ for (const region of STAGING_REGIONS) {
       harness = await TestHarness.create();
       projectKey = uniqueProjectKey('sonarqube-cli-its-auth');
       await createProject(cfg, projectKey);
+      await waitUntilSearchable(cfg, [projectKey]);
     }, HOOK_TIMEOUT_MS);
 
     afterEach(async () => {
