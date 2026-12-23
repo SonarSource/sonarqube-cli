@@ -336,35 +336,16 @@ function displayProjectConnectionMismatch(
   );
 }
 
-async function displayEnvironmentConnectionStatus(
-  console: Console,
-  auth: ResolvedAuth,
-  format: AuthStatusFormat,
-): Promise<void> {
-  let source = `env vars:  ${ENV_TOKEN}, ${ENV_SERVER}`;
-  if (auth.connectionType === 'cloud') {
-    source = process.env[ENV_SERVER]
-      ? `env vars:  ${ENV_TOKEN}, ${ENV_ORG}, ${ENV_SERVER}`
-      : `env vars:  ${ENV_TOKEN}, ${ENV_ORG}`;
+function describeAuthSource(auth: ResolvedAuth): string {
+  if (!auth.comesFromEnv()) {
+    return 'OS Keychain';
   }
-  const membershipResult = await resolveOrganizationMembershipStatus(
-    auth.serverUrl,
-    auth.token,
-    auth.orgKey,
-  );
-  if (membershipResult.status !== 'ok' && auth.orgKey) {
-    failOrganizationMembershipStatus(
-      console,
-      auth.serverUrl,
-      auth.orgKey,
-      source,
-      format,
-      membershipResult,
-    );
-    return;
+  if (auth.connectionType !== 'cloud') {
+    return `env vars:  ${ENV_TOKEN}, ${ENV_SERVER}`;
   }
-  displayConnected(console, auth.serverUrl, source, auth.orgKey, format);
-  await noteConnectionMismatch(console, auth, format);
+  return process.env[ENV_SERVER]
+    ? `env vars:  ${ENV_TOKEN}, ${ENV_ORG}, ${ENV_SERVER}`
+    : `env vars:  ${ENV_TOKEN}, ${ENV_ORG}`;
 }
 
 function displayConnected(
@@ -414,11 +395,12 @@ function reportMissingSavedAuth(console: Console, format: AuthStatusFormat): voi
   );
 }
 
-async function reportSavedAuthStatus(
+async function reportAuthStatus(
   console: Console,
   auth: ResolvedAuth,
   format: AuthStatusFormat,
 ): Promise<void> {
+  const source = describeAuthSource(auth);
   const status =
     format === 'json'
       ? await checkTokenStatus(auth.serverUrl, auth.token)
@@ -440,13 +422,13 @@ async function reportSavedAuthStatus(
         console,
         auth.serverUrl,
         auth.orgKey,
-        'OS Keychain',
+        source,
         format,
         membershipResult,
       );
       return;
     }
-    displayConnected(console, auth.serverUrl, 'OS Keychain', auth.orgKey, format);
+    displayConnected(console, auth.serverUrl, source, auth.orgKey, format);
     await noteConnectionMismatch(console, auth, format);
   } else {
     displayTokenStatus(console, auth.serverUrl, auth.orgKey, status, format);
@@ -468,7 +450,9 @@ async function reportSavedAuthStatus(
     failAuthStatus(
       format,
       new CommandFailedError('Authentication check failed.', {
-        remediationHint: "Run 'sonar auth login' to reauthenticate.",
+        remediationHint: auth.comesFromEnv()
+          ? `Set ${ENV_TOKEN} to a valid token.`
+          : "Run 'sonar auth login' to reauthenticate.",
       }),
     );
   }
@@ -487,15 +471,10 @@ export async function authStatus(
   }
   const auth = authResult.value;
 
-  if (auth?.comesFromEnv()) {
-    await displayEnvironmentConnectionStatus(console, auth, authStatusFormat);
-    return;
-  }
-
   if (!auth) {
     reportMissingSavedAuth(console, authStatusFormat);
     return;
   }
 
-  await reportSavedAuthStatus(console, auth, authStatusFormat);
+  await reportAuthStatus(console, auth, authStatusFormat);
 }

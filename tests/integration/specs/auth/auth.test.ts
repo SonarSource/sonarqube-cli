@@ -2943,16 +2943,18 @@ describe('auth status', () => {
   it(
     'reports connected when SQS credentials are set via environment variables',
     async () => {
+      const server = await harness.newFakeServer().withAuthToken('env-token').start();
+
       const result = await harness.run('auth status', {
         extraEnv: {
           [ENV_TOKEN]: 'env-token',
-          [ENV_SERVER]: 'http://my-sonarqube.example.com',
+          [ENV_SERVER]: server.baseUrl(),
         },
       });
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain(
-        `[✓ Connected]\nServer  http://my-sonarqube.example.com\nSource  env vars:  ${ENV_TOKEN}, ${ENV_SERVER}`,
+        `[✓ Connected]\nServer  ${server.baseUrl()}\nSource  env vars:  ${ENV_TOKEN}, ${ENV_SERVER}`,
       );
     },
     { timeout: 15000 },
@@ -3027,6 +3029,49 @@ describe('auth status', () => {
       expect(result.stdout).toContain('Token invalid');
       expect(result.stderr).toContain('Authentication check failed.');
       expect(result.stderr).toContain("  → Run 'sonar auth login' to reauthenticate.");
+    },
+    { timeout: 15000 },
+  );
+
+  it.each(['server', 'cloud'] as const)(
+    'reports token invalid when %s rejects the token set via environment variables',
+    async (connectionType) => {
+      const server = await harness.newFakeServer().withAuthToken('valid-token').start();
+      const connectionEnv: Record<string, string> =
+        connectionType === 'server'
+          ? { [ENV_SERVER]: server.baseUrl() }
+          : {
+              [ENV_ORG]: 'my-org',
+              SONARQUBE_CLI_SONARCLOUD_URL: server.baseUrl(),
+              SONARQUBE_CLI_SONARCLOUD_API_URL: server.baseUrl(),
+            };
+
+      const result = await harness.run('auth status', {
+        extraEnv: { [ENV_TOKEN]: 'wrong-token', ...connectionEnv },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain('Token invalid');
+      expect(result.stderr).toContain('Authentication check failed.');
+      expect(result.stderr).toContain(`  → Set ${ENV_TOKEN} to a valid token.`);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'reports cannot reach server when the server set via environment variables is not running',
+    async () => {
+      const server = await harness.newFakeServer().start();
+      const baseUrl = server.baseUrl();
+      await server.stop();
+
+      const result = await harness.run('auth status', {
+        extraEnv: { [ENV_TOKEN]: 'env-token', [ENV_SERVER]: baseUrl },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain('Cannot reach server');
+      expect(result.stderr).toContain('Connection check failed');
     },
     { timeout: 15000 },
   );

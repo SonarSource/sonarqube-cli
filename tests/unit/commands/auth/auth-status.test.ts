@@ -42,7 +42,11 @@ describe('authStatus with FakeConsole', () => {
     const membershipSpy = spyOn(OrganizationsClient.prototype, 'checkMembership').mockResolvedValue(
       { status: 'member' },
     );
-    restorers.push(() => membershipSpy.mockRestore());
+    const tokenSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
+    restorers.push(
+      () => membershipSpy.mockRestore(),
+      () => tokenSpy.mockRestore(),
+    );
   });
 
   afterEach(() => {
@@ -231,11 +235,6 @@ describe('authStatus with FakeConsole', () => {
         );
       }
 
-      beforeEach(() => {
-        const tokenSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({ status: 'valid' });
-        restorers.push(() => tokenSpy.mockRestore());
-      });
-
       it('reports factual membership guidance and fails in text mode', async () => {
         spyOn(OrganizationsClient.prototype, 'checkMembership').mockResolvedValue({
           status: 'not_member',
@@ -332,9 +331,6 @@ describe('authStatus with FakeConsole', () => {
     });
     const authResolver = new AuthResolver();
     spyOn(authResolver, 'resolveAuth').mockReturnValue(okAsync(auth));
-    const checkTokenStatusSpy = spyOn(token, 'checkTokenStatus').mockResolvedValue({
-      status: 'valid',
-    });
 
     const fake = new FakeConsole();
     const ctx = new CommandInvocationContext(fake, undefined, createCliRuntime({ authResolver }));
@@ -348,7 +344,6 @@ describe('authStatus with FakeConsole', () => {
       server: 'https://sonar.example.com',
       source: 'OS Keychain',
     });
-    checkTokenStatusSpy.mockRestore();
   });
 
   it('prints a JSON payload and sets a failing exit code without throwing when nothing is stored', async () => {
