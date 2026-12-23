@@ -40,3 +40,7 @@ SONAR_TOKEN="${SONARQUBE_CLI_E2E_TOKEN:?}" sonar-scanner \
 4. Verify the gate is OK and the three open Python issues are S1763 on line 4,
    S3516 on line 7 (the only BLOCKER), and S3923 on line 8. Check for quality
    profile or gate changes if the results differ.
+
+5. In the project's Issues view, accept **python:S3923** on line 8. Leave
+   S1763 and S3516 open. The default CLI listing should show those two issues,
+   while `--statuses ACCEPTED` should return only S3923.
