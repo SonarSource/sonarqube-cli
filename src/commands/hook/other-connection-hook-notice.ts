@@ -18,22 +18,37 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { createHash } from 'node:crypto';
+
 import { ENV_ORG, ENV_SERVER, ENV_TOKEN, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import { normalizeServerUrl } from '@/core/host/keychain.ts';
 import logger from '@/core/observability/logger.ts';
+import { isValidServerUrl } from '@/core/server/server-url-validation.ts';
 import { tryLoadState, updateState } from '@/core/state/state-manager.ts';
 import { isWithinCooldown, ONE_DAY_MS } from '@/core/time/cooldown.ts';
 
 // The recorded values come from repository files and can reach an agent's context, so nothing
 // free-form is printed: an HTTP(S) origin only, never a path, and a plain organization key.
+// A leading dash would read as an option in the suggested command; SonarQube Cloud keys stop at 255.
 function plainOrganization(organization: string | undefined): string | undefined {
-  return organization && /^[\w.-]+$/.test(organization) ? organization : undefined;
+  return organization && /^\w[\w.-]{0,254}$/.test(organization) ? organization : undefined;
+}
+
+// RFC 1035 limits.
+const DNS_NAME_MAX_LENGTH = 253;
+const DNS_LABEL_MAX_LENGTH = 63;
+
+function fitsDns(hostname: string): boolean {
+  return (
+    hostname.length <= DNS_NAME_MAX_LENGTH &&
+    hostname.split('.').every((label) => label.length <= DNS_LABEL_MAX_LENGTH)
+  );
 }
 
 function describeRecorded({ serverUrl, organization }: RecordedConnection, activeUrl: string) {
-  const url = URL.parse(serverUrl);
-  if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
+  const url = isValidServerUrl(serverUrl) ? new URL(serverUrl) : undefined;
+  if (!url || !fitsDns(url.hostname)) {
     return 'another server';
   }
   const server =
@@ -55,7 +70,9 @@ function nextStep(auth: ResolvedAuth, organization: string | undefined): string 
 }
 
 /** False when the pair was reported within a day. Checked again under the state lock, as hooks run in parallel. */
-function claimNotice(connections: string): boolean {
+function claimNotice(pair: string): boolean {
+  // Hashed so that state.json never stores text taken from a repository.
+  const connections = createHash('sha256').update(pair).digest('hex').slice(0, 16);
   const warned = tryLoadState()?.config.otherConnectionNotices?.[connections];
   if (isWithinCooldown(warned, ONE_DAY_MS)) {
     return false;
