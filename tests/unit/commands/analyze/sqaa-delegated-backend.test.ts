@@ -173,6 +173,22 @@ describe('SqaaDelegatedBackend', () => {
       expect((tally.allResults[0] as { failure: Error }).failure.message).toContain('Bad token');
     });
 
+    it("sends each project's own branch, and the run's branch to the others", async () => {
+      analyzeSpy.mockResolvedValue({ ok: true, stdout: 'not json', stderr: '' });
+      const projects = [PREPARED.files.projects[0], { ...SECOND_GROUP, branch: 'other-branch' }];
+
+      await underTest.run(
+        { ...TWO_PROJECTS, branch: 'main', files: { ...TWO_PROJECTS.files, projects } },
+        OPTIONS,
+      );
+
+      const calls = analyzeSpy.mock.calls as Array<[{ request: string }]>;
+      const branches = calls.map(
+        ([{ request }]) => (JSON.parse(request) as { branchName?: string }).branchName,
+      );
+      expect(branches).toEqual(['main', 'other-branch']);
+    });
+
     it('stops at a run-level error', async () => {
       analyzeSpy.mockResolvedValue(answerWith({ code: 'forbidden', message: 'Not entitled' }));
 
