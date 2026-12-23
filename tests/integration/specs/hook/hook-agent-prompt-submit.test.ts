@@ -59,6 +59,20 @@ describe('sonar hook claude-prompt-submit', () => {
     await harness.dispose();
   });
 
+  it('allows a task notification containing a secret', async () => {
+    harness.state().withSecretsBinaryInstalled();
+    harness.withAuth(FAKE_SERVER, 'fake-token');
+
+    const notification = `<task-notification>\n<result>my token is ${GITHUB_TEST_TOKEN}</result>\n</task-notification>`;
+    const result = await harness.runWithStdin(
+      'hook claude-prompt-submit',
+      JSON.stringify({ prompt: notification }),
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
+  });
+
   it(
     'exits 0 and outputs block JSON when prompt contains a secret',
     async () => {

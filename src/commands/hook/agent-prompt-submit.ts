@@ -39,6 +39,11 @@ interface PromptSubmitPayload {
   session_id?: string;
 }
 
+function shouldScanPrompt(prompt: string): boolean {
+  const trimmed = prompt.trim();
+  return !(trimmed.startsWith('<task-notification>') && trimmed.endsWith('</task-notification>'));
+}
+
 function denyPrompt(reason: string): void {
   process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
 }
@@ -55,7 +60,7 @@ export async function agentPromptSubmit(ctx: CommandInvocationContext): Promise<
   const agentSessionId = payload.session_id ?? null;
 
   const prompt = payload.prompt;
-  if (!prompt) return { agentSessionId };
+  if (!prompt || !shouldScanPrompt(prompt)) return { agentSessionId };
 
   let deps: HookDependencies;
   try {
