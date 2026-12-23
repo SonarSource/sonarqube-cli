@@ -51,6 +51,11 @@ function readRecordedNotices(harness: TestHarness): Record<string, string> {
   return state.config.otherConnectionNotices;
 }
 
+interface CodexOutput {
+  systemMessage?: string;
+  hookSpecificOutput: { additionalContext: string };
+}
+
 describe('sonar hook codex-post-tool-use', () => {
   let harness: TestHarness;
 
@@ -350,10 +355,16 @@ describe('sonar hook codex-post-tool-use', () => {
       harness.state().withOtherConnectionNotices(readRecordedNotices(harness));
       const second = await harness.run('hook codex-post-tool-use');
 
-      expect(JSON.parse(first.stdout).hookSpecificOutput.additionalContext).toContain(
+      const firstOutput = JSON.parse(first.stdout) as CodexOutput;
+      const secondOutput = JSON.parse(second.stdout) as CodexOutput;
+      expect(firstOutput.systemMessage).toContain(
         'this project uses https://sonar.other.example, but you are connected to',
       );
-      expect(JSON.parse(second.stdout).hookSpecificOutput.additionalContext).toContain(
+      expect(firstOutput.hookSpecificOutput.additionalContext).toContain(
+        'src/main.ts (other-connection)',
+      );
+      expect(secondOutput.systemMessage).toBeUndefined();
+      expect(secondOutput.hookSpecificOutput.additionalContext).toContain(
         'src/main.ts (other-connection)',
       );
     },

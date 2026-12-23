@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import type { Console } from '@/core/ui/console.ts';
@@ -31,18 +32,11 @@ import type { SqaaAnalysisDepth } from './sqaa-wire-types.ts';
 export const VALID_FORMATS = ['text', 'json'] as const;
 export type OutputFormat = (typeof VALID_FORMATS)[number];
 
-export interface RecordedConnection {
-  serverUrl: string;
-  organization?: string;
-}
-
 export interface AnalyzeSqaaRunOptions {
   requireProject?: boolean;
   /** A missing project or organization skips without a console warning, for unattended hooks that run in every repository. */
   silentSkip?: boolean;
   noteFocusedProject?: boolean;
-  /** Called when nothing is analyzed because the files' project records another connection. */
-  onOtherConnection?: (recorded: RecordedConnection) => void;
   /** Hooks record execution failures without failing the invocation. */
   onExecutionError?: 'throw' | 'record-and-skip';
   telemetryCallerCommand?: SqaaTelemetryCallerCommand;
@@ -108,6 +102,8 @@ export interface SqaaResolvedRun {
   ignored: IgnoredFile[];
   /** Every root the files were matched against, so an error about `outside-project` files can name them. */
   projectRoots: string[];
+  /** Recorded by the first project skipped for belonging to another connection. */
+  otherConnection?: RecordedConnection;
 }
 
 export interface PreparedSqaaRun {
@@ -120,6 +116,8 @@ export interface PreparedSqaaRun {
   branch?: string;
   wireDepth?: SqaaDeepWireDepth;
   displayDepth: SqaaAnalysisDepth;
+  /** Set only when nothing is analyzed because a project records another connection. */
+  otherConnection?: RecordedConnection;
 }
 
 export type SqaaPreparedRunOptions = AnalyzeSqaaRunOptions & {

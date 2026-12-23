@@ -315,15 +315,18 @@ describe('agentPostToolUse', () => {
     // The real notice writes state, which this file does not isolate.
     const noticeSpy = spyOn(noticeModule, 'takeOtherConnectionNotice').mockReturnValue(undefined);
 
-    await agentPostToolUse(ctx);
+    try {
+      await agentPostToolUse(ctx);
 
-    expect(createAnalysisSpy).not.toHaveBeenCalled();
-    expect(stdoutSpy).not.toHaveBeenCalled();
-    expect(noticeSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ organization: 'other-org' }),
-      FAKE_AUTH,
-    );
-    noticeSpy.mockRestore();
+      expect(createAnalysisSpy).not.toHaveBeenCalled();
+      expect(stdoutSpy).not.toHaveBeenCalled();
+      expect(noticeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ organization: 'other-org' }),
+        FAKE_AUTH,
+      );
+    } finally {
+      noticeSpy.mockRestore();
+    }
   });
 
   it('returns without output when the edited file is outside every project root', async () => {

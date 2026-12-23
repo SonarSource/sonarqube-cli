@@ -34,16 +34,18 @@ import type {
 } from './claude-hook-dispatch.ts';
 import { runClaudePostToolUseDispatch } from './claude-hook-dispatch.ts';
 import { createContextAugmentationPostToolUseSubscriber } from './context-augmentation-hook-subscriber.ts';
+import { writePostToolUseUserMessage } from './format-sqaa-hook-context.ts';
 import type { HookCommandResult } from './hook-command-result.ts';
 import { analyzeEditedSqaaFile } from './sqaa-edited-file.ts';
 import { readStdinJsonWithRaw } from './stdin.ts';
 import { emitVortexUnavailableHookNotice } from './vortex-unavailable-hook-notice.ts';
 
+/** A notice is for the user, so each agent delivers it its own way. */
 export async function handleSqaaPostToolUse(
   payload: ClaudePostToolUsePayload,
   ctx: CommandInvocationContext,
   callerCommand: SqaaTelemetryCallerCommand,
-): Promise<ClaudePostToolUseResult> {
+): Promise<ClaudePostToolUseResult | { decision: 'notice'; message: string }> {
   const filePath = payload.tool_input?.file_path;
   if (!filePath) return { decision: 'none' };
   const result = await analyzeEditedSqaaFile(filePath, ctx, callerCommand);
@@ -52,6 +54,7 @@ export async function handleSqaaPostToolUse(
     const wrote = await emitVortexUnavailableHookNotice(result.connection);
     return { decision: wrote ? 'handled' : 'none' };
   }
+  if (result.kind === 'notice') return { decision: 'notice', message: result.message };
   return { decision: 'context', additionalContext: result.context };
 }
 
@@ -61,8 +64,16 @@ function createSqaaPostToolUseSubscriber(
   return {
     id: 'sqaa',
     matches: (toolName) => toolName === 'Edit' || toolName === 'Write',
-    handle: (payload) =>
-      handleSqaaPostToolUse(payload, ctx, SQAA_CLAUDE_POST_TOOL_USE_CALLER_COMMAND),
+    handle: async (payload) => {
+      const result = await handleSqaaPostToolUse(
+        payload,
+        ctx,
+        SQAA_CLAUDE_POST_TOOL_USE_CALLER_COMMAND,
+      );
+      if (result.decision !== 'notice') return result;
+      writePostToolUseUserMessage(result.message);
+      return { decision: 'handled' };
+    },
   };
 }
 

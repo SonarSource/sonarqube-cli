@@ -18,32 +18,64 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import type { RecordedConnection } from '@/commands/analyze/sqaa-types.ts';
-import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { ENV_ORG, ENV_SERVER, ENV_TOKEN, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import { normalizeServerUrl } from '@/core/host/keychain.ts';
 import logger from '@/core/observability/logger.ts';
 import { tryLoadState, updateState } from '@/core/state/state-manager.ts';
 import { isWithinCooldown, ONE_DAY_MS } from '@/core/time/cooldown.ts';
 
+// The recorded values come from repository files and can reach an agent's context, so nothing
+// free-form is printed: an HTTP(S) origin only, never a path, and a plain organization key.
 function plainOrganization(organization: string | undefined): string | undefined {
   return organization && /^[\w.-]+$/.test(organization) ? organization : undefined;
 }
 
-// The recorded values come from repository files and end up in the agent's context, so nothing
-// free-form is printed: an HTTP(S) origin only, never a path, and a plain organization key.
-function describeRecorded(
-  { serverUrl, organization }: RecordedConnection,
-  activeUrl: string,
-): string {
+function describeRecorded({ serverUrl, organization }: RecordedConnection, activeUrl: string) {
   const url = URL.parse(serverUrl);
   if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
     return 'another server';
   }
-  const samePlace = url.origin === URL.parse(activeUrl)?.origin;
-  const otherPath = samePlace && normalizeServerUrl(serverUrl) !== normalizeServerUrl(activeUrl);
-  const server = otherPath ? `another server under ${url.origin}` : url.origin;
+  const server =
+    url.origin === URL.parse(activeUrl)?.origin ? `another server under ${url.origin}` : url.origin;
   const plain = plainOrganization(organization);
   return plain ? `${server} (organization ${plain})` : server;
+}
+
+/** `organization` is set when only the organization differs. */
+function nextStep(auth: ResolvedAuth, organization: string | undefined): string {
+  if (organization) {
+    return auth.comesFromEnv()
+      ? `Set ${ENV_ORG} to ${organization} to switch.`
+      : `Run 'sonar auth org ${organization}' to switch.`;
+  }
+  return auth.comesFromEnv()
+    ? `Your connection comes from environment variables: change or unset ${ENV_TOKEN}, ${ENV_SERVER} and ${ENV_ORG} if you trust the project's server.`
+    : "Run 'sonar auth login' if you trust the project's server.";
+}
+
+/** False when the pair was reported within a day. Checked again under the state lock, as hooks run in parallel. */
+function claimNotice(connections: string): boolean {
+  const warned = tryLoadState()?.config.otherConnectionNotices?.[connections];
+  if (isWithinCooldown(warned, ONE_DAY_MS)) {
+    return false;
+  }
+  try {
+    return updateState((state) => {
+      const recent = Object.fromEntries(
+        Object.entries(state.config.otherConnectionNotices ?? {}).filter(([, at]) =>
+          isWithinCooldown(at, ONE_DAY_MS),
+        ),
+      );
+      const claimed = !Object.hasOwn(recent, connections);
+      if (claimed) recent[connections] = new Date().toISOString();
+      state.config.otherConnectionNotices = recent;
+      return claimed;
+    });
+  } catch (err) {
+    logger.debug(`Failed to record other-connection notice: ${(err as Error).message}`);
+    return true;
+  }
 }
 
 /** The warning to show, or `undefined` when there is none to give or it was given within a day. */
@@ -51,34 +83,19 @@ export function takeOtherConnectionNotice(
   recorded: RecordedConnection,
   auth: ResolvedAuth,
 ): string | undefined {
+  const activeUrl = normalizeServerUrl(auth.serverUrl);
+  const sameServer = normalizeServerUrl(recorded.serverUrl) === activeUrl;
+  const organization = sameServer ? plainOrganization(recorded.organization) : undefined;
   // The same server with no usable organization recorded is incomplete config, not another connection.
-  if (
-    !plainOrganization(recorded.organization) &&
-    normalizeServerUrl(recorded.serverUrl) === normalizeServerUrl(auth.serverUrl)
-  ) {
+  if (sameServer && !organization) {
     return undefined;
   }
-  const project = describeRecorded(recorded, auth.serverUrl);
-  const active = auth.orgKey ? `${auth.serverUrl} (organization ${auth.orgKey})` : auth.serverUrl;
-  const connections = `${project} ${active}`;
-  const warned = tryLoadState()?.config.otherConnectionNotices?.[connections];
-  if (isWithinCooldown(warned, ONE_DAY_MS)) {
+  const project = organization
+    ? `organization ${organization}`
+    : describeRecorded(recorded, activeUrl);
+  const active = auth.orgKey ? `${activeUrl} (organization ${auth.orgKey})` : activeUrl;
+  if (!claimNotice(`${project} ${active}`)) {
     return undefined;
   }
-  try {
-    updateState((state) => {
-      state.config.otherConnectionNotices = {
-        ...state.config.otherConnectionNotices,
-        [connections]: new Date().toISOString(),
-      };
-    });
-  } catch (err) {
-    logger.debug(`Failed to record other-connection notice: ${(err as Error).message}`);
-  }
-  return `Vortex analysis was skipped: this project uses ${project}, but you are connected to ${active}. Run 'sonar auth login' if you trust the project's server.`;
-}
-
-/** Hook context reaches the agent, not the user. */
-export function relayToUser(notice: string): string {
-  return `Tell the user: ${notice}`;
+  return `Vortex analysis was skipped: this project uses ${project}, but you are connected to ${active}. ${nextStep(auth, organization)}`;
 }

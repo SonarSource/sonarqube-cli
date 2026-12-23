@@ -21,7 +21,6 @@
 import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import { fingerprintGitChangeSet } from '@/commands/analyze/sqaa-fingerprint.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
-import type { RecordedConnection } from '@/commands/analyze/sqaa-types.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import logger from '@/core/observability/logger.ts';
@@ -164,7 +163,6 @@ async function analyzeTurn(
   }
   const options = { base: turn.base };
   const fingerprint = await fingerprintGitChangeSet(cwd, options);
-  let recorded: RecordedConnection | undefined;
   const acquired = acquireAnalysisLock({ ...session, fingerprint, analysisLimit: ANALYSIS_LIMIT });
   if (!acquired) {
     return skipStopAnalysis(
@@ -183,7 +181,6 @@ async function analyzeTurn(
         requireProject: false,
         silentSkip: true,
         noteFocusedProject: false,
-        onOtherConnection: (other) => (recorded = other),
         onExecutionError: 'record-and-skip',
         telemetryCtx: ctx,
         telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
@@ -206,11 +203,12 @@ async function analyzeTurn(
         },
         run?.tally.globalError,
       );
-      const skipped = skipStopAnalysis(session, 'no complete analysis result is available');
+      skipStopAnalysis(session, 'no complete analysis result is available');
       // Only agents with a system message can be told without forcing another turn.
+      const recorded = run?.prepared.otherConnection;
       const notice =
         supportsSystemMessage && recorded && takeOtherConnectionNotice(recorded, connection.auth);
-      return notice ? { findings: '', systemMessage: notice } : skipped;
+      return notice ? { findings: '', systemMessage: notice } : null;
     }
     // Another agent or the user edited files during analysis, so these results are outdated.
     if ((await fingerprintGitChangeSet(cwd, options)) !== fingerprint) {

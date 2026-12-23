@@ -97,6 +97,34 @@ describe('sonar hook opencode-post-tool-use', () => {
     { timeout: 15000 },
   );
 
+  it(
+    'returns the other-server notice as context, leaving the reporting instruction to the plugin',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          project: {
+            path: '.',
+            serverUrl: 'https://sonar.other.example',
+            projectKey: TEST_PROJECT,
+          },
+        }),
+      );
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        toolPayload(editedFilePath),
+      );
+
+      expect(JSON.parse(result.stdout).context).toStartWith(
+        'Vortex analysis was skipped: this project uses https://sonar.other.example,',
+      );
+    },
+    { timeout: 15000 },
+  );
+
   it.each([false, true])(
     'keeps the hook JSON envelope valid during retries (exhausted: %s)',
     async (exhausted) => {

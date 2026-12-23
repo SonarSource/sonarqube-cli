@@ -500,9 +500,9 @@ describe('sonar hook claude-post-tool-use', () => {
       harness.state().withOtherConnectionNotices(readRecordedNotices(harness));
       const second = await harness.runWithStdin('hook claude-post-tool-use', stdin);
 
-      expect(JSON.parse(first.stdout).hookSpecificOutput.additionalContext).toBe(
-        `Tell the user: Vortex analysis was skipped: this project uses https://sonar.other.example, but you are connected to ${server.baseUrl()} (organization ${TEST_ORG}). Run 'sonar auth login' if you trust the project's server.`,
-      );
+      expect(JSON.parse(first.stdout)).toEqual({
+        systemMessage: `Vortex analysis was skipped: this project uses https://sonar.other.example, but you are connected to ${server.baseUrl()} (organization ${TEST_ORG}). Run 'sonar auth login' if you trust the project's server.`,
+      });
       expect(second.exitCode).toBe(0);
       expect(second.stdout.trim()).toBe('');
 

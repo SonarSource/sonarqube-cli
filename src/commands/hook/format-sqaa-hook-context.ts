@@ -183,3 +183,18 @@ export function writePostToolUseHookOutput(additionalContext: string): void {
     }) + '\n',
   );
 }
+
+/** `systemMessage` is shown to the user; unlike `additionalContext`, it is not meant for the model. */
+export function writePostToolUseUserMessage(
+  systemMessage: string,
+  additionalContext?: string | null,
+): void {
+  process.stdout.write(
+    JSON.stringify({
+      systemMessage,
+      ...(additionalContext
+        ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }
+        : {}),
+    }) + '\n',
+  );
+}
