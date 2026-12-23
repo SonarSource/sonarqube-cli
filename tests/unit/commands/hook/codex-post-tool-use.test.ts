@@ -67,7 +67,7 @@ describe('codexPostToolUse', () => {
       ignored: [],
       failures: [],
       skipped: [],
-      summary: { totalIssues: 0, totalFailures: 0, totalSkipped: 0 },
+      summary: { totalIssues: 0, totalErrors: 0, totalFailures: 0, totalSkipped: 0 },
       analysisDepth: 'STANDARD',
     });
     emitSqaaAnalysisTelemetrySpy = spyOn(
@@ -137,7 +137,7 @@ describe('codexPostToolUse', () => {
       ignored: [],
       failures: [],
       skipped: [],
-      summary: { totalIssues: 0, totalFailures: 0, totalSkipped: 0 },
+      summary: { totalIssues: 0, totalErrors: 1, totalFailures: 0, totalSkipped: 0 },
       analysisDepth: 'STANDARD',
     });
 
@@ -166,7 +166,7 @@ describe('codexPostToolUse', () => {
       ignored: [],
       failures: [],
       skipped: [],
-      summary: { totalIssues: 1, totalFailures: 0, totalSkipped: 0 },
+      summary: { totalIssues: 1, totalErrors: 0, totalFailures: 0, totalSkipped: 0 },
       analysisDepth: 'STANDARD',
     });
 
@@ -242,7 +242,7 @@ describe('codexPostToolUse', () => {
       ignored: [],
       failures: [],
       skipped: [],
-      summary: { totalIssues: 0, totalFailures: 0, totalSkipped: 0 },
+      summary: { totalIssues: 0, totalErrors: 0, totalFailures: 0, totalSkipped: 0 },
       analysisDepth: 'STANDARD',
     });
 

@@ -2430,11 +2430,13 @@ describe('analyze agentic — API error codes', () => {
     expect(changeset.exitCode).toBe(1);
     expect(JSON.parse(single.stdout).summary).toEqual({
       totalIssues: 0,
+      totalErrors: 0,
       totalFailures: 1,
       totalSkipped: 0,
     });
     expect(JSON.parse(changeset.stdout).summary).toEqual({
       totalIssues: 0,
+      totalErrors: 0,
       totalFailures: 0,
       totalSkipped: 1,
     });

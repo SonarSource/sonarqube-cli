@@ -93,6 +93,17 @@ function collectIssuesFromTally(tally: RunTally): SqaaIssue[] {
   return issues;
 }
 
+function countErrorsByCode(tally: RunTally): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const result of tally.allResults) {
+    if ('failure' in result) continue;
+    for (const { code } of result.errors ?? []) {
+      counts[code] = (counts[code] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
 function collectRuleMessages(
   issues: ReadonlyArray<Pick<SqaaIssue, 'rule' | 'message'>>,
 ): Record<string, string> {
@@ -121,7 +132,13 @@ export function recordSqaaAnalysisTelemetry(
   const findingsCount = tally.totalIssues;
   const issues = findingsCount > 0 ? collectIssuesFromTally(tally) : [];
   const ruleCounts = issues.length > 0 ? collectRuleCounts(issues) : undefined;
-  const details = ruleCounts ? JSON.stringify(ruleCounts) : '';
+  const countsByErrorCode = countErrorsByCode(tally);
+  const errorCounts =
+    Object.keys(countsByErrorCode).length > 0
+      ? { counts_by_error_code: countsByErrorCode }
+      : undefined;
+  const details =
+    ruleCounts || errorCounts ? JSON.stringify({ ...ruleCounts, ...errorCounts }) : '';
 
   const fact = new TelemetryFact(
     CLI_ANALYSIS_COMPLETED,

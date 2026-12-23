@@ -46,6 +46,22 @@ export type FileSuccess = {
 export type FileFailure = { file: string; filePath: string; failure: Error };
 export type FileResult = FileSuccess | FileFailure;
 
+/** The server's code for a failed call to a language analysis service: the file may not be checked. */
+const SERVICE_FAILURE_ERROR_CODE = 'SERVICE_CALL_ERROR';
+
+export const SERVICE_FAILURE_NOTICE =
+  'Vortex analysis failed, so some files may not have been fully analyzed. Do not treat this as a clean result.';
+
+export function hasServiceFailure(
+  results: ReadonlyArray<{ errors?: Array<{ code: string }> | null } | { failure: Error }>,
+): boolean {
+  return results.some(
+    (result) =>
+      'errors' in result &&
+      result.errors?.some((error) => error.code === SERVICE_FAILURE_ERROR_CODE) === true,
+  );
+}
+
 export interface RunContext {
   paths: SqaaPath[];
   connection: SonarConnection;

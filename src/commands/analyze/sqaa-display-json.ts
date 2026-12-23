@@ -43,7 +43,12 @@ export interface SqaaJsonReport {
   failures: Array<{ path: string; message: string; project?: string }>;
   /** Files in the change set that were never sent to the API (fail-fast skipped them). */
   skipped: string[];
-  summary: { totalIssues: number; totalFailures: number; totalSkipped: number };
+  summary: {
+    totalIssues: number;
+    totalErrors: number;
+    totalFailures: number;
+    totalSkipped: number;
+  };
   analysisDepth: SqaaAnalysisDepth;
   globalError?: { kind: GlobalSqaaErrorKind; message: string };
 }
@@ -61,6 +66,7 @@ export function makeReport(
     skipped: [],
     summary: {
       totalIssues: files.reduce((n, f) => n + f.issues.length, 0),
+      totalErrors: files.reduce((n, f) => n + (f.errors?.length ?? 0), 0),
       totalFailures: failures.length,
       totalSkipped: 0,
     },
@@ -116,6 +122,7 @@ export function buildJsonReport(
     skipped,
     summary: {
       totalIssues: tally.totalIssues,
+      totalErrors: tally.totalErrors,
       totalFailures: tally.totalFailures,
       totalSkipped: skipped.length,
     },

@@ -28,7 +28,13 @@ import type { Console } from '@/core/ui/console.ts';
 import { vortexUnavailableCommandMessage } from '@/core/vortex/availability-messages.ts';
 import type { VortexEntitlementStatus } from '@/core/vortex/entitlement.ts';
 
-import type { FileResult, FileSuccess, RunTally } from './sqaa-analysis.ts';
+import {
+  type FileResult,
+  type FileSuccess,
+  hasServiceFailure,
+  type RunTally,
+  SERVICE_FAILURE_NOTICE,
+} from './sqaa-analysis.ts';
 import type { IgnoredFile } from './sqaa-changeset.ts';
 import { formatProjectHeader } from './sqaa-display-headers.ts';
 import { renderIgnoredLines } from './sqaa-display-ignored.ts';
@@ -39,10 +45,12 @@ import type { SqaaAnalysisDepth, SqaaIssue } from './sqaa-wire-types.ts';
 /** When analyzed file count exceeds this, clean files collapse to one summary row. */
 export const SQAA_COLLAPSE_CLEAN_THRESHOLD = 20;
 
-/** Exit code when analysis succeeds and issues are found. */
-export const EXIT_CODE_ISSUES_FOUND = 51;
-
 const ISSUE_LINE_INDENT = '     ';
+
+function printServiceFailureNotice(results: FileResult[], console: Console): void {
+  if (!hasServiceFailure(results)) return;
+  console.text(yellow(SERVICE_FAILURE_NOTICE));
+}
 
 function stripSqaaFailureHeading(text: string): string | null {
   const trimmed = text.trim();
@@ -503,6 +511,7 @@ export function printSqaaTextReport(options: PrintSqaaTextReportOptions, console
 
   console.text('');
   console.text(formatSqaaRunSummaryColored(stats));
+  printServiceFailureNotice(options.tally.allResults, console);
 }
 
 /** Single `--file` failure: same ✗ row + summary footer as change-set analysis. */
@@ -523,34 +532,6 @@ export function printSingleFileTextFailure(
 
 export function printVortexUnavailable(status: VortexEntitlementStatus, console: Console): void {
   console.text(vortexUnavailableCommandMessage(status));
-}
-
-export function resolveSqaaCommandExitCode(
-  totalIssues: number,
-  totalFailures: number,
-  hasGlobalError = false,
-): number {
-  if (totalFailures > 0 || hasGlobalError) return 1;
-  if (totalIssues > 0) return EXIT_CODE_ISSUES_FOUND;
-  return 0;
-}
-
-export function applyExitCode(stats: SqaaRunSummaryStats): void;
-export function applyExitCode(
-  totalIssues: number,
-  totalFailures: number,
-  hasGlobalError?: boolean,
-): void;
-export function applyExitCode(
-  statsOrIssues: SqaaRunSummaryStats | number,
-  totalFailures = 0,
-  hasGlobalError = false,
-): void {
-  const failures = typeof statsOrIssues === 'number' ? totalFailures : statsOrIssues.totalFailures;
-  const issues = typeof statsOrIssues === 'number' ? statsOrIssues : statsOrIssues.totalIssues;
-
-  const exitCode = resolveSqaaCommandExitCode(issues, failures, hasGlobalError);
-  if (exitCode !== 0) process.exitCode = exitCode;
 }
 
 export function displaySqaaResults(
@@ -592,6 +573,7 @@ export function displaySqaaResults(
 
   console.text('');
   console.text(formatSqaaRunSummaryColored(stats));
+  printServiceFailureNotice([result], console);
 
   return issues.length;
 }

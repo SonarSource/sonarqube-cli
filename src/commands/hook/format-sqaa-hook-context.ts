@@ -22,6 +22,7 @@
 
 import type { SqaaIssue } from '@/commands/analyze/sqaa-wire-types.ts';
 
+import { hasServiceFailure, SERVICE_FAILURE_NOTICE } from '../analyze/sqaa-analysis.ts';
 import {
   formatPlainCleanCollapsedRow,
   formatPlainSkippedOrIgnoredRow,
@@ -36,9 +37,7 @@ import {
 function hookSummaryFromReport(report: SqaaJsonReport): SqaaRunSummaryStats {
   let filesWithIssues = 0;
   let filesWithErrors = 0;
-  let totalErrors = 0;
   for (const file of report.files) {
-    totalErrors += file.errors?.length ?? 0;
     if (file.issues.length > 0) {
       filesWithIssues += 1;
     }
@@ -52,7 +51,7 @@ function hookSummaryFromReport(report: SqaaJsonReport): SqaaRunSummaryStats {
     filesWithErrors,
     totalIssues: report.summary.totalIssues,
     totalFailures: report.summary.totalFailures,
-    totalErrors,
+    totalErrors: report.summary.totalErrors,
     analysisDepth: report.analysisDepth,
     hasGlobalError: report.globalError !== undefined,
   };
@@ -66,7 +65,7 @@ export function formatSqaaIssuesForHook(
   const issueCount = issues.length;
   const errorCount = errors?.length ?? 0;
 
-  return [
+  const lines = [
     ...renderPlainAnalyzedFileLines(filePath, issues, errors),
     '',
     formatSqaaRunSummaryPlain({
@@ -79,7 +78,9 @@ export function formatSqaaIssuesForHook(
       analysisDepth: 'STANDARD',
       hasGlobalError: false,
     }),
-  ].join('\n');
+  ];
+  if (hasServiceFailure([{ errors }])) lines.push(SERVICE_FAILURE_NOTICE);
+  return lines.join('\n');
 }
 
 function appendIgnoredLines(lines: string[], ignored: SqaaJsonReport['ignored']): void {
@@ -170,6 +171,7 @@ export function formatSqaaJsonReportForHook(report: SqaaJsonReport): string | nu
     lines.push('');
   }
   lines.push(formatSqaaRunSummaryPlain(hookSummaryFromReport(report)));
+  if (hasServiceFailure(report.files)) lines.push(SERVICE_FAILURE_NOTICE);
 
   return lines.join('\n');
 }

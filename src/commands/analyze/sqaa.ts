@@ -26,7 +26,9 @@ import type {
 import { resolveFormatOption } from '@/core/commands/params.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 
-import { applyExitCode, type SqaaJsonReport } from './sqaa-display.ts';
+import { hasServiceFailure } from './sqaa-analysis.ts';
+import type { SqaaJsonReport } from './sqaa-display.ts';
+import { applyExitCode } from './sqaa-exit-code.ts';
 import { buildSqaaRunReport, presentSqaaRun, runSqaaAnalysis } from './sqaa-run.ts';
 import type { AnalyzeSqaaOptions, AnalyzeSqaaRunOptions } from './sqaa-types.ts';
 import { VALID_FORMATS } from './sqaa-types.ts';
@@ -71,7 +73,12 @@ export async function analyzeSqaa(
     );
     return;
   }
-  applyExitCode(tally.totalIssues, tally.totalFailures, tally.globalError !== undefined);
+  applyExitCode(
+    tally.totalIssues,
+    tally.totalFailures,
+    tally.globalError !== undefined,
+    hasServiceFailure(tally.allResults),
+  );
   await presentSqaaRun(prepared, tally, execution);
 }
 
