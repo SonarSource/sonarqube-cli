@@ -25,6 +25,10 @@ import logger from '@/core/observability/logger.ts';
 import { tryLoadState, updateState } from '@/core/state/state-manager.ts';
 import { isWithinCooldown, ONE_DAY_MS } from '@/core/time/cooldown.ts';
 
+function plainOrganization(organization: string | undefined): string | undefined {
+  return organization && /^[\w.-]+$/.test(organization) ? organization : undefined;
+}
+
 // The recorded values come from repository files and end up in the agent's context, so nothing
 // free-form is printed: an HTTP(S) origin only, never a path, and a plain organization key.
 function describeRecorded(
@@ -38,9 +42,8 @@ function describeRecorded(
   const samePlace = url.origin === URL.parse(activeUrl)?.origin;
   const otherPath = samePlace && normalizeServerUrl(serverUrl) !== normalizeServerUrl(activeUrl);
   const server = otherPath ? `another server under ${url.origin}` : url.origin;
-  return organization && /^[\w.-]+$/.test(organization)
-    ? `${server} (organization ${organization})`
-    : server;
+  const plain = plainOrganization(organization);
+  return plain ? `${server} (organization ${plain})` : server;
 }
 
 /** The warning to show, or `undefined` when there is none to give or it was given within a day. */
@@ -48,9 +51,9 @@ export function takeOtherConnectionNotice(
   recorded: RecordedConnection,
   auth: ResolvedAuth,
 ): string | undefined {
-  // The same server with no organization recorded is incomplete config, not another connection.
+  // The same server with no usable organization recorded is incomplete config, not another connection.
   if (
-    !recorded.organization &&
+    !plainOrganization(recorded.organization) &&
     normalizeServerUrl(recorded.serverUrl) === normalizeServerUrl(auth.serverUrl)
   ) {
     return undefined;
