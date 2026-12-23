@@ -1081,17 +1081,15 @@ describe('SonarCommand', () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it('outputs non-interactive authentication guidance', async () => {
+    it('outputs separate-terminal login guidance', async () => {
       const mocked = mockAuthResolver(null);
       resolveAuthSpy = mocked.resolveAuthSpy;
       const cmd = sonarCommand({ runtime: mocked.runtime });
       cmd.authenticatedAction(() => Promise.resolve());
       await cmd.parseAsync([], { from: 'user' });
       const hint = ui.calls.find((c) => c.method === 'print')?.args[0];
-      expect(hint).toContain('separate terminal');
-      expect(hint).toContain('SONARQUBE_CLI_TOKEN');
-      expect(hint).toContain('SONARQUBE_CLI_ORG');
-      expect(hint).toContain('SONARQUBE_CLI_SERVER for the US region');
+      expect(hint).toContain("Run 'sonar auth login' in a separate terminal");
+      expect(hint).toContain('Do not paste a token');
     });
 
     it('catches handler errors and sets process.exitCode', async () => {

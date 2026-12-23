@@ -152,7 +152,7 @@ describe('sonar hook agent-session-start', () => {
         'Vortex context was not loaded. No usable credentials.',
       );
       expect(output.systemMessage).toContain('separate terminal');
-      expect(output.systemMessage).toContain('SONARQUBE_CLI_TOKEN');
+      expect(output.systemMessage).toContain('Do not paste a token');
       expect(cagSessionStartInvocations()).toEqual([]);
     },
     TEST_TIMEOUT,

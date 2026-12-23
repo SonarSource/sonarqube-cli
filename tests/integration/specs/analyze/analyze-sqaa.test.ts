@@ -88,7 +88,7 @@ describe('analyze (no subcommand)', () => {
       const output = result.stdout + result.stderr;
       expect(output).toContain('❌ Not authenticated.');
       expect(output).toContain('separate terminal');
-      expect(output).toContain('SONARQUBE_CLI_TOKEN');
+      expect(output).toContain('Do not paste a token');
     },
     { timeout: 15000 },
   );
@@ -587,7 +587,7 @@ describe('analyze agentic', () => {
       const output = result.stdout + result.stderr;
       expect(output).toContain('❌ Not authenticated.');
       expect(output).toContain('separate terminal');
-      expect(output).toContain('SONARQUBE_CLI_TOKEN');
+      expect(output).toContain('Do not paste a token');
     },
     { timeout: 15000 },
   );

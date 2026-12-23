@@ -35,4 +35,4 @@ export function printAgentNonInteractiveAlternativeHint(
 }
 
 export const AUTH_LOGIN_HINT =
-  "Run 'sonar auth login --server <url> --org <key>' in a separate terminal (omit --org for SonarQube Server), or set SONARQUBE_CLI_TOKEN plus SONARQUBE_CLI_ORG for Cloud, plus SONARQUBE_CLI_SERVER for the US region; for SonarQube Server, set SONARQUBE_CLI_TOKEN plus SONARQUBE_CLI_SERVER. Do not paste a token into the agent conversation.";
+  "Run 'sonar auth login' in a separate terminal, then retry. Do not paste a token into the agent conversation.";

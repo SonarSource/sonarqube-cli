@@ -20,6 +20,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
+import { gitPreCommit } from '@/commands/hook/git-pre-commit.ts';
+import { gitPrePush, REMOTE_NAME_ENV } from '@/commands/hook/git-pre-push.ts';
+import {
+  HOOK_INACTIVE_UNAUTHENTICATED,
+  MissingDependenciesError,
+  SECRETS_INACTIVE_BINARY_MISSING,
+  SECRETS_INACTIVE_UNAUTHENTICATED,
+} from '@/commands/hook/hook-dependencies.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { type CliRuntime } from '@/core/commands/cli-runtime.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
@@ -30,14 +38,6 @@ import * as processLib from '@/core/process/process.ts';
 import { okAsync } from '@/core/result.ts';
 
 import * as analyzeSecrets from '../../../../src/commands/analyze/secrets.ts';
-import { gitPreCommit } from '../../../../src/commands/hook/git-pre-commit.ts';
-import { gitPrePush, REMOTE_NAME_ENV } from '../../../../src/commands/hook/git-pre-push.ts';
-import {
-  HOOK_INACTIVE_UNAUTHENTICATED,
-  MissingDependenciesError,
-  SECRETS_INACTIVE_BINARY_MISSING,
-  SECRETS_INACTIVE_UNAUTHENTICATED,
-} from '../../../../src/commands/hook/hook-dependencies.ts';
 import * as stdinModule from '../../../../src/commands/hook/stdin.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
 import { mockAuthResolver } from '../../../_common/mock-auth-resolver.ts';
@@ -1185,9 +1185,9 @@ describe('gitPrePush', () => {
   });
 });
 
-it('inactive authentication hints describe both authentication alternatives', () => {
+it('inactive authentication hints point to a separate-terminal login', () => {
   for (const hint of [SECRETS_INACTIVE_UNAUTHENTICATED, HOOK_INACTIVE_UNAUTHENTICATED]) {
-    expect(hint).toContain('SONARQUBE_CLI_TOKEN');
+    expect(hint).toContain('Do not paste a token');
     expect(hint).toContain('separate terminal');
   }
 });
