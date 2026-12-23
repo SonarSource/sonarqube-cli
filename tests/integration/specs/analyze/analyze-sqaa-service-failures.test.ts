@@ -152,7 +152,7 @@ describe('analyze — analysis service failures', () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout + result.stderr).not.toContain(notice);
       },
-      { timeout: 15000 },
+      { timeout: SECRETS_SCAN_TEST_TIMEOUT_MS },
     );
   }
 });
