@@ -59,6 +59,7 @@ import {
   assertNoCleartextTokenDowngrade,
   isSameServer,
   persistLoginCredentials,
+  warnIfReplacingConnection,
 } from './persist-login.ts';
 import {
   reportRevokeServerTokenOutcome,
@@ -101,6 +102,7 @@ export async function authLogin(
     await confirmServerTrust(server, console, resolved.configFile);
   }
   onServerChosen?.(server, resolved.prompted === true);
+  warnIfReplacingConnection(server, console);
 
   // SonarQube Server has no organizations, so --org cannot mean anything there. Dropping it here
   // keeps the recorded connection and the resolved organization consistent.
@@ -358,6 +360,7 @@ async function authLoginWithToken(options: AuthLoginOptions, console: Console): 
     console.print(`Using organization: ${org}`);
   }
 
+  warnIfReplacingConnection(server, console);
   await persistLoginCredentials(server, isCloud, org, token, { refreshIdentity: true, console });
 
   const displayServer = isCloud ? `${server} (${org})` : server;

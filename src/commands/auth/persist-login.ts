@@ -149,6 +149,16 @@ export async function persistLoginCredentials(
   }
 }
 
+export function warnIfReplacingConnection(server: string, console: Console): void {
+  const connection = getActiveConnection(loadState());
+  if (!connection || isSameServer(connection, server)) {
+    return;
+  }
+  console.warn(
+    `Logging in to ${normalizeServerUrl(server)} replaces your saved connection to ${normalizeServerUrl(connection.serverUrl)}.`,
+  );
+}
+
 export function isSameServer(connection: AuthConnection | undefined, server: string): boolean {
   return (
     connection !== undefined &&
