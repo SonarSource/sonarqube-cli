@@ -24,13 +24,19 @@
 // worse than one that delivers no context.
 
 import {
+  startSqaaSessionSnapshot,
+  type StartSqaaSessionSnapshotParams,
+} from '@/commands/analyze/sqaa-analyzer-process.ts';
+import { A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG } from '@/commands/analyze/sqaa-backend.ts';
+import {
   ENV_SKIP_CAG,
   isContextAugmentationSkipped,
   printSessionStartContext,
 } from '@/commands/integrate/_common/context-augmentation.ts';
-import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { isSonarQubeCloud, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { authMatchesRecordedServer } from '@/core/auth/recorded-connection.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
 import { resolveContextAugmentationBinaryPath } from '@/core/host/install/context-augmentation.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
@@ -70,6 +76,7 @@ export async function agentSessionStart(
   ctx: CommandInvocationContext,
   agent: string,
 ): Promise<HookCommandResult> {
+  const startedAtMs = Date.now();
   let sessionId: string | undefined;
   try {
     const adapter = resolveAdapter(agent);
@@ -87,15 +94,19 @@ export async function agentSessionStart(
     }
     sessionId = input.sessionId;
 
+    const isSubagent = input.eventName === 'SubagentStart';
+    const lookupStartProject = createStartProjectLookup(ctx, input);
+    // A subagent reports its parent's session id, whose snapshot already exists.
+    const pendingSnapshot = isSubagent
+      ? undefined
+      : resolveSessionSnapshot(ctx, input, startedAtMs, lookupStartProject);
     // Suppress failure warnings on SubagentStart by passing reportFailures=false.
-    const output = await resolveSessionStartContext(
-      ctx,
-      input,
-      input.eventName !== 'SubagentStart',
-    );
+    const output = await resolveSessionStartContext(ctx, input, !isSubagent, lookupStartProject);
     if (output !== null && (!output.userMessage || claimSessionWarning(agent, sessionId))) {
       process.stdout.write(JSON.stringify(adapter.emit(output, input)) + '\n');
     }
+    // Only once the output is written, so the snapshot can neither delay nor lose it.
+    await launchSessionSnapshot(await pendingSnapshot);
   } catch (err) {
     logSkip((err as Error).message);
   }
@@ -106,9 +117,10 @@ export async function resolveSessionStartContext(
   ctx: CommandInvocationContext,
   input: SessionStartInput,
   reportFailures = false,
+  lookupStartProject = createStartProjectLookup(ctx, input),
 ): Promise<SessionStartOutput | null> {
   try {
-    const output = await loadSessionStartContext(ctx, input);
+    const output = await loadSessionStartContext(ctx, input, lookupStartProject);
     return output?.userMessage && !reportFailures ? null : output;
   } catch (error) {
     logSkip((error as Error).message);
@@ -124,6 +136,7 @@ export async function resolveSessionStartContext(
 async function loadSessionStartContext(
   ctx: CommandInvocationContext,
   input: SessionStartInput,
+  lookupStartProject: StartProjectLookup,
 ): Promise<SessionStartOutput | null> {
   if (isContextAugmentationSkipped()) {
     logSkip(`${ENV_SKIP_CAG} is set`);
@@ -132,11 +145,7 @@ async function loadSessionStartContext(
 
   const connection = await ctx.resolveConnection();
   const startDir = input.startDir ?? process.cwd();
-  const discovered = await discoverProject(startDir, {
-    auth: connection?.auth ?? null,
-    silent: true,
-    console: ctx.console,
-  });
+  const discovered = await lookupStartProject();
   const hasSonarConfig = discovered.hasSonarConfig === true;
   if (!connection) {
     return hasSonarConfig
@@ -252,6 +261,85 @@ async function resolveSessionStartTarget(
     projects: scoped,
     repoRoot: workspace.repoRoot ?? invocationDir,
   };
+}
+
+interface SessionSnapshot {
+  binaryPath: string;
+  params: StartSqaaSessionSnapshotParams;
+}
+
+/** The snapshot of the session's starting files, from which Vortex later reports only the lines the session changed. */
+async function resolveSessionSnapshot(
+  ctx: CommandInvocationContext,
+  input: SessionStartInput,
+  startedAtMs: number,
+  lookupStartProject: StartProjectLookup,
+): Promise<SessionSnapshot | undefined> {
+  try {
+    const { sessionId } = input;
+    if (!sessionId || isContextAugmentationSkipped()) return undefined;
+    const connection = await ctx.resolveConnection();
+    if (!connection || !isSonarQubeCloud(connection.auth.serverUrl)) return undefined;
+    const discovered = await lookupStartProject();
+    // Files outside any SonarQube project are never analyzed. The daemon that records the baseline serves one
+    // project, so a workspace of several projects is not snapshotted yet.
+    if (!discovered.projectKey) return undefined;
+    const binaryPath = resolveContextAugmentationBinaryPath();
+    if (!binaryPath || !(await ctx.isFeatureFlagEnabled(A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG)))
+      return undefined;
+    const startDir = input.startDir ?? process.cwd();
+    const root = (await resolveGitRepoRoot(startDir)) ?? startDir;
+    const { auth } = connection;
+    return {
+      binaryPath,
+      params: {
+        sessionId,
+        root,
+        startedAtMs,
+        context: {
+          workspaceDir: discovered.projectRoot,
+          projectKey: discovered.projectKey,
+          serverUrl: auth.serverUrl,
+          token: auth.token,
+          organization: auth.orgKey,
+        },
+      },
+    };
+  } catch (err) {
+    logSnapshotSkip(err);
+    return undefined;
+  }
+}
+
+async function launchSessionSnapshot(snapshot: SessionSnapshot | undefined): Promise<void> {
+  if (!snapshot) return;
+  try {
+    await startSqaaSessionSnapshot(snapshot.binaryPath, snapshot.params);
+  } catch (err) {
+    logSnapshotSkip(err);
+  }
+}
+
+function logSnapshotSkip(err: unknown): void {
+  logger.debug(`Session snapshot skipped: ${(err as Error).message}`);
+}
+
+type StartProjectLookup = () => Promise<DiscoveredProject>;
+
+/** Discovers the project at the session's start directory once, for both the context and the snapshot. */
+function createStartProjectLookup(
+  ctx: CommandInvocationContext,
+  input: SessionStartInput,
+): StartProjectLookup {
+  let discovery: Promise<DiscoveredProject> | undefined;
+  return () =>
+    (discovery ??= ctx.resolveConnection().then((connection) =>
+      discoverProject(input.startDir ?? process.cwd(), {
+        auth: connection?.auth ?? null,
+        silent: true,
+        console: ctx.console,
+      }),
+    ));
 }
 
 function contextWarning(reason: string): SessionStartOutput {
