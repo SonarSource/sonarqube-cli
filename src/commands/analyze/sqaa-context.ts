@@ -59,7 +59,7 @@ const SQAA_LARGE_CHANGESET_THRESHOLD = 50;
 
 type SqaaPreparationPolicy = Pick<
   AnalyzeSqaaRunOptions,
-  'requireProject' | 'silentSkip' | 'noteFocusedProject'
+  'requireProject' | 'silentSkip' | 'noteFocusedProject' | 'onOtherConnection'
 >;
 
 interface SqaaTarget {
@@ -190,6 +190,14 @@ function editedFilesTarget(files: string[]): SqaaTarget | null {
   };
 }
 
+function reportOtherConnectionSkip(
+  resolution: SqaaResolution,
+  onOtherConnection: SqaaPreparationPolicy['onOtherConnection'],
+): void {
+  if (resolution.kind !== 'resolved' || resolution.groups.length > 0) return;
+  if (resolution.otherConnection) onOtherConnection?.(resolution.otherConnection);
+}
+
 export async function prepareSqaaRun(
   options: AnalyzeSqaaOptions,
   connection: SonarConnection,
@@ -220,6 +228,7 @@ export async function prepareSqaaRun(
       inputFiles,
       { startDir: options.cwd, noteFocusedProject: policy.noteFocusedProject },
     );
+    reportOtherConnectionSkip(resolution, policy.onOtherConnection);
     const resolved = resolveSqaaContext(
       resolution,
       { ...policy, requireProject: policy.requireProject ?? false },

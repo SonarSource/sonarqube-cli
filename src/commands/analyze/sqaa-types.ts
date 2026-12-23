@@ -31,11 +31,18 @@ import type { SqaaAnalysisDepth } from './sqaa-wire-types.ts';
 export const VALID_FORMATS = ['text', 'json'] as const;
 export type OutputFormat = (typeof VALID_FORMATS)[number];
 
+export interface RecordedConnection {
+  serverUrl: string;
+  organization?: string;
+}
+
 export interface AnalyzeSqaaRunOptions {
   requireProject?: boolean;
   /** A missing project or organization skips without a console warning, for unattended hooks that run in every repository. */
   silentSkip?: boolean;
   noteFocusedProject?: boolean;
+  /** Called when nothing is analyzed because the files' project records another connection. */
+  onOtherConnection?: (recorded: RecordedConnection) => void;
   /** Hooks record execution failures without failing the invocation. */
   onExecutionError?: 'throw' | 'record-and-skip';
   telemetryCallerCommand?: SqaaTelemetryCallerCommand;

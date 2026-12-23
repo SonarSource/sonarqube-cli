@@ -178,6 +178,34 @@ describe('agent stop hook', () => {
     );
   }
 
+  it.each([
+    [AGENTS.claude, true],
+    [AGENTS.codex, false],
+  ] as const)(
+    'reports a project recorded against another server only through a system message: %o',
+    async (agent, told) => {
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          project: { path: '.', serverUrl: 'https://sonar.other.example', projectKey: 'project' },
+        }),
+      );
+
+      const result = await invokeAgent(agent);
+
+      expect(result.exitCode).toBe(0);
+      if (told) {
+        expect(JSON.parse(result.stdout)).toEqual({
+          systemMessage: expect.stringContaining('this project uses https://sonar.other.example'),
+        });
+      } else {
+        expect(result.stdout.trim()).toBe('');
+      }
+      expect(analyses()).toHaveLength(0);
+    },
+    { timeout: 30000 },
+  );
+
   describe('shared handler', () => {
     const agent = 'claude';
     const otherAgent = 'codex';

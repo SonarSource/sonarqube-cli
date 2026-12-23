@@ -39,7 +39,7 @@ import type { Console } from '@/core/ui/console.ts';
 
 import type { IgnoredFile } from './sqaa-changeset.ts';
 import { isInsideProjectRoot } from './sqaa-paths.ts';
-import type { SqaaProjectGroup } from './sqaa-types.ts';
+import type { RecordedConnection, SqaaProjectGroup } from './sqaa-types.ts';
 
 const LARGE_CHANGESET_HINT =
   'For faster feedback, try targeting your changes:\n' +
@@ -65,6 +65,8 @@ export type SqaaResolution =
       groups: SqaaProjectGroup[];
       ignored: IgnoredFile[];
       projectRoots: string[];
+      /** Recorded by the first project skipped for belonging to another connection. */
+      otherConnection?: RecordedConnection;
     }
   | { kind: 'no-org'; explicitProject: boolean }
   | { kind: 'no-project' };
@@ -163,6 +165,7 @@ export async function resolveSqaaConnectionAndProject(
       ),
     ],
     projectRoots: focused.projects.map((mapping) => mapping.projectRoot),
+    otherConnection: otherConnectionGroups.at(0)?.mapping,
   };
 }
 

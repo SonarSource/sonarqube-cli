@@ -117,6 +117,7 @@ describe('codexPostToolUse', () => {
         telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
         telemetryCtx: ctx,
         silentSkip: true,
+        onOtherConnection: expect.any(Function),
       },
     );
     expect(stdoutSpy).toHaveBeenCalledTimes(1);
