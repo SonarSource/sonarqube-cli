@@ -33,6 +33,7 @@ import {
   type FileSuccess,
   hasServiceFailure,
   type RunTally,
+  SERVICE_FAILURE_NOTICE,
 } from './sqaa-analysis.ts';
 import type { IgnoredFile } from './sqaa-changeset.ts';
 import { formatProjectHeader } from './sqaa-display-headers.ts';
@@ -48,11 +49,7 @@ const ISSUE_LINE_INDENT = '     ';
 
 function printServiceFailureNotice(results: FileResult[], console: Console): void {
   if (!hasServiceFailure(results)) return;
-  console.text(
-    yellow(
-      'The analysis service failed, so some files may not have been fully analyzed. Do not treat this as a clean result.',
-    ),
-  );
+  console.text(yellow(SERVICE_FAILURE_NOTICE));
 }
 
 function stripSqaaFailureHeading(text: string): string | null {

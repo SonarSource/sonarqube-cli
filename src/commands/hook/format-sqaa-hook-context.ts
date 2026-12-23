@@ -22,6 +22,7 @@
 
 import type { SqaaIssue } from '@/commands/analyze/sqaa-wire-types.ts';
 
+import { hasServiceFailure, SERVICE_FAILURE_NOTICE } from '../analyze/sqaa-analysis.ts';
 import {
   formatPlainCleanCollapsedRow,
   formatPlainSkippedOrIgnoredRow,
@@ -64,7 +65,7 @@ export function formatSqaaIssuesForHook(
   const issueCount = issues.length;
   const errorCount = errors?.length ?? 0;
 
-  return [
+  const lines = [
     ...renderPlainAnalyzedFileLines(filePath, issues, errors),
     '',
     formatSqaaRunSummaryPlain({
@@ -77,7 +78,9 @@ export function formatSqaaIssuesForHook(
       analysisDepth: 'STANDARD',
       hasGlobalError: false,
     }),
-  ].join('\n');
+  ];
+  if (hasServiceFailure([{ errors }])) lines.push(SERVICE_FAILURE_NOTICE);
+  return lines.join('\n');
 }
 
 function appendIgnoredLines(lines: string[], ignored: SqaaJsonReport['ignored']): void {
@@ -168,6 +171,7 @@ export function formatSqaaJsonReportForHook(report: SqaaJsonReport): string | nu
     lines.push('');
   }
   lines.push(formatSqaaRunSummaryPlain(hookSummaryFromReport(report)));
+  if (hasServiceFailure(report.files)) lines.push(SERVICE_FAILURE_NOTICE);
 
   return lines.join('\n');
 }

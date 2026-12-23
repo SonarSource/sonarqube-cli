@@ -21,7 +21,10 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display-json.ts';
-import { formatSqaaJsonReportForHook } from '@/commands/hook/format-sqaa-hook-context.ts';
+import {
+  formatSqaaIssuesForHook,
+  formatSqaaJsonReportForHook,
+} from '@/commands/hook/format-sqaa-hook-context.ts';
 
 function emptyReport(overrides: Partial<SqaaJsonReport> = {}): SqaaJsonReport {
   return {
@@ -129,5 +132,27 @@ describe('formatSqaaJsonReportForHook', () => {
 
     expect(text).toContain('[SKIPPED]');
     expect(text).toContain('src/skipped.ts');
+  });
+
+  it.each([
+    ['SERVICE_CALL_ERROR', true],
+    ['PARSE_ERROR', false],
+  ])('warns that the result is not clean only on a service failure (%s)', (code, warns) => {
+    const errors = [{ code, message: 'boom' }];
+    const report: SqaaJsonReport = {
+      analysisDepth: 'STANDARD',
+      files: [{ path: 'a.ts', issues: [], errors }],
+      ignored: [],
+      failures: [],
+      skipped: [],
+      summary: { totalIssues: 0, totalFailures: 0, totalErrors: 1, totalSkipped: 0 },
+    };
+
+    for (const text of [
+      formatSqaaJsonReportForHook(report),
+      formatSqaaIssuesForHook([], errors, 'a.ts'),
+    ]) {
+      expect(text?.includes('Do not treat this as a clean result')).toBe(warns);
+    }
   });
 });
