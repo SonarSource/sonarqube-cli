@@ -30,6 +30,7 @@ import {
   STAGING_REGIONS,
   stagingConfig,
   uniqueProjectKey,
+  waitUntilSearchable,
 } from '../_common/staging';
 
 const HOOK_TIMEOUT_MS = 30_000;
@@ -77,7 +78,7 @@ for (const region of STAGING_REGIONS) {
      */
     const envConnection = { region: cfg.region, organization: cfg.org };
 
-    /** Keys of the organization's projects whose key is exactly `key`, to prove init created none. */
+    /** Keys of the organization's projects whose key is exactly `key`. */
     async function projectKeysMatching(key: string): Promise<string[]> {
       const result = await runWithEnv(`list projects --query ${key}`);
       expect(result.exitCode).toBe(0);
@@ -87,6 +88,14 @@ for (const region of STAGING_REGIONS) {
         .map((project) => project.key)
         .filter((projectKey) => projectKey === key)
         .sort();
+    }
+
+    /** Staging indexes projects with a delay, so a project created later must be searchable first. */
+    async function expectProjectNotCreated(key: string): Promise<void> {
+      const control = await newProject();
+      await waitUntilSearchable(cfg, [control]);
+      expect(await projectKeysMatching(control)).toEqual([control]);
+      expect(await projectKeysMatching(key)).toEqual([]);
     }
 
     function configText(): string {
@@ -158,9 +167,6 @@ for (const region of STAGING_REGIONS) {
           undefined,
           cfg.org,
         ).projectKey;
-        // The exact-key query must find a project that exists, or "found nothing" proves nothing.
-        const control = await newProject();
-        expect(await projectKeysMatching(control)).toEqual([control]);
 
         const result = await runWithEnv('init --non-interactive');
 
@@ -171,7 +177,7 @@ for (const region of STAGING_REGIONS) {
         expect(result.stderr).not.toContain('--bind');
         expect(result.stdout).not.toContain('Created project');
         expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
-        expect(await projectKeysMatching(generatedKey)).toEqual([]);
+        await expectProjectNotCreated(generatedKey);
       },
       TEST_TIMEOUT_MS,
     );
@@ -199,7 +205,7 @@ for (const region of STAGING_REGIONS) {
         expect(result.stderr).toContain("Relink with 'sonar link <project key>'");
         expect(result.stdout).not.toContain('Created project');
         expect(configText()).toBe(linked);
-        expect(await projectKeysMatching(missing)).toEqual([]);
+        await expectProjectNotCreated(missing);
       },
       TEST_TIMEOUT_MS,
     );
