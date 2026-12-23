@@ -33,7 +33,7 @@ import { HOOK_TIMEOUT_SEC, SONAR_SECRETS_MARKER } from '../_common/hooks.ts';
 
 export const SONAR_SECRETS_BLOCK_NAME = 'sonar-secrets';
 export const PRETOOL_SECRETS_BASENAME = 'pretool-secrets';
-export const VIEW_FILE_MATCHER = 'view_file';
+export const READ_FILE_MATCHER = 'read_file';
 export const ANTIGRAVITY_PRE_TOOL_HOOK_MARKER = 'antigravity-pre-tool-use';
 
 export interface AntigravityHookCommand {
@@ -70,7 +70,7 @@ export function upsertAntigravitySecretsBlock(
   const existingBlock = doc[SONAR_SECRETS_BLOCK_NAME];
 
   const preToolUseEntry: AntigravityToolHookEntry = {
-    matcher: VIEW_FILE_MATCHER,
+    matcher: READ_FILE_MATCHER,
     hooks: [
       {
         type: 'command',
@@ -169,7 +169,7 @@ export function hookScriptName(): string {
 }
 
 export function isSonarSecretsPreToolUseEntry(entry: AntigravityToolHookEntry): boolean {
-  if (entry.matcher !== VIEW_FILE_MATCHER) return false;
+  if (entry.matcher !== READ_FILE_MATCHER && entry.matcher !== 'view_file') return false;
   return entry.hooks.some((hook) => hookReferencesSonarSecrets(hook.command));
 }
 

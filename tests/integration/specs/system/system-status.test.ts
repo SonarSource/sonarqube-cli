@@ -1544,7 +1544,7 @@ command = "another-tool stop"
             enabled: true,
             PreToolUse: [
               {
-                matcher: 'view_file',
+                matcher: 'read_file',
                 hooks: [
                   {
                     command: formatAntigravityHookCommand(
@@ -1600,7 +1600,7 @@ command = "another-tool stop"
             enabled: true,
             PreToolUse: [
               {
-                matcher: 'view_file',
+                matcher: 'read_file',
                 hooks: [
                   {
                     command: formatAntigravityHookCommand(

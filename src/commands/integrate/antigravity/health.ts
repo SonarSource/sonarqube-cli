@@ -25,6 +25,7 @@ import {
   extractScriptPathFromHookCommand,
   hookReferencesSonarSecrets,
   isSonarSecretsPreToolUseEntry,
+  READ_FILE_MATCHER,
   SONAR_SECRETS_BLOCK_NAME,
   toAntigravityHooksDocument,
 } from './hooks.ts';
@@ -55,7 +56,9 @@ export function checkAntigravitySecretsHookFile(
     return 'not_configured';
   }
 
-  const matchedEntry = block.PreToolUse?.find(isSonarSecretsPreToolUseEntry);
+  const matchedEntry = block.PreToolUse?.find(
+    (entry) => entry.matcher === READ_FILE_MATCHER && isSonarSecretsPreToolUseEntry(entry),
+  );
   if (!matchedEntry) {
     return 'invalid';
   }

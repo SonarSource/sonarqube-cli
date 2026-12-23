@@ -20,13 +20,13 @@
 
 // Integration tests for `sonar hook antigravity-pre-tool-use`:
 // JSON stdin parsing, graceful skips, and end-to-end secret detection in files
-// that Antigravity is about to read via `view_file`.
+// that Antigravity is about to read via `read_file`.
 //
 // Behaviour contract:
 //   - Always exits 0 (hook must never crash Antigravity)
-//   - Stdin payload is { toolCall: { name: "view_file", args: { AbsolutePath: "<path>" } } }
+//   - Stdin payload is { toolCall: { name: "read_file", args: { Path: "<path>" } } }
 //   - Outputs {"decision":"deny","reason":"..."} on a hit (flat schema, no wrapper)
-//   - Outputs nothing when the file is clean, tool is not `view_file`, or args/file are missing
+//   - Outputs nothing when the file is clean, tool is not `read_file`, or args/file are missing
 
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
@@ -50,11 +50,11 @@ const CLEAN_CONTENT = 'const greeting = "hello world";';
 const FAKE_SERVER = 'http://localhost:19999';
 const VALID_TOKEN = 'integration-test-token';
 
-function viewFilePayload(filePath: string): string {
+function readFilePayload(filePath: string): string {
   return JSON.stringify({
     toolCall: {
-      name: 'view_file',
-      args: { AbsolutePath: filePath },
+      name: 'read_file',
+      args: { Path: filePath },
     },
   });
 }
@@ -82,7 +82,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
   );
 
   it(
-    'exits 0 and allows when toolCall.name is not "view_file"',
+    'exits 0 and allows when toolCall.name is not "read_file"',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -106,7 +106,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
   );
 
   it(
-    'exits 0 and allows when AbsolutePath is missing',
+    'exits 0 and allows when Path is missing',
     async () => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, VALID_TOKEN);
@@ -114,7 +114,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
         JSON.stringify({
-          toolCall: { name: 'view_file', args: {} },
+          toolCall: { name: 'read_file', args: {} },
         }),
       );
 
@@ -132,7 +132,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
-        viewFilePayload('/nonexistent/path/file.js'),
+        readFilePayload('/nonexistent/path/file.js'),
       );
 
       expect(result.exitCode).toBe(0);
@@ -150,7 +150,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
-        viewFilePayload(filePath),
+        readFilePayload(filePath),
       );
 
       expect(result.exitCode).toBe(0);
@@ -170,7 +170,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
-        viewFilePayload(filePath),
+        readFilePayload(filePath),
       );
 
       expect(result.exitCode).toBe(0);
@@ -191,7 +191,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
-        viewFilePayload(filePath),
+        readFilePayload(filePath),
       );
 
       expect(result.exitCode).toBe(0);
@@ -210,7 +210,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
-        viewFilePayload(filePath),
+        readFilePayload(filePath),
       );
 
       expect(result.exitCode).toBe(0);
@@ -235,7 +235,7 @@ describe('sonar hook antigravity-pre-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook antigravity-pre-tool-use',
-        viewFilePayload(filePath),
+        readFilePayload(filePath),
       );
 
       expect(result.exitCode).toBe(0);

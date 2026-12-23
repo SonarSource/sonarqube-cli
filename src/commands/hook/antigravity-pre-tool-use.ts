@@ -19,14 +19,14 @@
  */
 
 // PreToolUse callback handler for Antigravity — scans files for secrets before
-// the agent reads them via `view_file`.
+// the agent reads them via `read_file`.
 //
 // Behaviour contract:
 //   - Always exits 0 (hook must never crash Antigravity)
-//   - Stdin payload is { toolCall: { name: "view_file", args: { AbsolutePath: "<path>" } } }
+//   - Stdin payload is { toolCall: { name: "read_file", args: { Path: "<path>" } } }
 //     (camelCase; args is a nested object, not a JSON-encoded string)
 //   - Outputs {"decision":"deny","reason":"..."} on a hit (flat schema, no wrapper)
-//   - Outputs nothing when the file is clean, tool is not `view_file`, or args/file are missing
+//   - Outputs nothing for clean files, unrelated tools, or missing arguments or files
 
 import { existsSync } from 'node:fs';
 
@@ -46,7 +46,7 @@ interface AntigravityPreToolUsePayload {
   toolCall?: {
     name?: string;
     args?: {
-      AbsolutePath?: string;
+      Path?: string;
     };
   };
 }
@@ -63,9 +63,9 @@ export async function antigravityPreToolUse(ctx: CommandInvocationContext): Prom
     return;
   }
 
-  if (payload.toolCall?.name !== 'view_file') return;
+  if (payload.toolCall?.name !== 'read_file') return;
 
-  const filePath = payload.toolCall.args?.AbsolutePath;
+  const filePath = payload.toolCall.args?.Path;
   if (!filePath || !existsSync(filePath)) return;
 
   let deps: HookDependencies;

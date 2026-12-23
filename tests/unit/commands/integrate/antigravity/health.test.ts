@@ -91,8 +91,9 @@ describe('checkAntigravitySecretsHookFile', () => {
   });
 
   it.each([
-    ['configured', true, 'view_file'],
-    ['not_configured', false, 'view_file'],
+    ['configured', true, 'read_file'],
+    ['not_configured', false, 'read_file'],
+    ['invalid', true, 'view_file'],
     ['invalid', true, 'edit_file'],
   ] as const)('returns %s when enabled=%s and matcher=%s', (expected, enabled, matcher) => {
     tempDir = mkdtempSync(join(tmpdir(), 'sonar-antigravity-health-'));
@@ -133,7 +134,7 @@ describe('checkAntigravitySecretsHookFile', () => {
           enabled: true,
           PreToolUse: [
             {
-              matcher: 'view_file',
+              matcher: 'read_file',
               hooks: [
                 {
                   command: formatAntigravityHookCommand(
@@ -159,7 +160,7 @@ describe('checkAntigravitySecretsHookFile', () => {
           enabled: true,
           PreToolUse: [
             {
-              matcher: 'view_file',
+              matcher: 'read_file',
               hooks: [
                 { command: formatAntigravityHookCommand(join('/missing', hookScriptName())) },
               ],
