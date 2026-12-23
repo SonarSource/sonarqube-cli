@@ -144,7 +144,7 @@
     "jsonc-parser": "3.3.1",
     "launchdarkly-node-client-sdk": "3.4.5",
     "neverthrow": "8.2.0",
-    "node-forge": "1.4.4",
+    "node-forge": "1.4.5",
     "openpgp": "6.3.3",
     "picocolors": "1.1.1",
     "picomatch": "4.0.7",
@@ -182,7 +182,7 @@
     "follow-redirects": "1.16.3",
     "glob": "14.0.9",
     "hono": "4.13.26",
-    "node-forge": "1.4.4",
+    "node-forge": "1.4.5",
     "picomatch": "4.0.7"
   },
   "lint-staged": {
