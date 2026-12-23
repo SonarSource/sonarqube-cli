@@ -567,15 +567,23 @@ describe('sonar hook claude-post-tool-use', () => {
     { timeout: 15000 },
   );
 
-  it(
-    'gives no notice for the active server recorded without an organization',
-    async () => {
+  it.each([
+    ['without an organization', {}],
+    ['with a malformed organization', { organization: 'not a key' }],
+  ])(
+    'gives no notice for the active server recorded %s',
+    async (_case, organization) => {
       const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
       harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
       harness.cwd.writeFile(
         '.sonar-config.json',
         JSON.stringify({
-          project: { path: '.', serverUrl: server.baseUrl(), projectKey: TEST_PROJECT },
+          project: {
+            path: '.',
+            serverUrl: server.baseUrl(),
+            projectKey: TEST_PROJECT,
+            ...organization,
+          },
         }),
       );
       harness.cwd.writeFile('src/main.ts', 'const x = 1;');
