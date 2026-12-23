@@ -149,7 +149,7 @@ export function resolveAntigravityHookCommandPath(context: IntegrationContext): 
 export function formatAntigravityHookCommand(scriptPath: string): string {
   const normalized = scriptPath.replaceAll('\\', '/');
   return process.platform === 'win32'
-    ? `powershell -NoProfile -File "${normalized}"`
+    ? `powershell -NoProfile -ExecutionPolicy Bypass -File "${normalized}"`
     : `bash "${normalized}"`;
 }
 
@@ -157,7 +157,9 @@ export function formatAntigravityHookCommand(scriptPath: string): string {
 export function extractScriptPathFromHookCommand(command: string): string | undefined {
   const trimmed = command.trim();
   if (process.platform === 'win32') {
-    return /^powershell -NoProfile -File "?([^"]+)"?$/i.exec(trimmed)?.[1];
+    return /^powershell -NoProfile (?:-ExecutionPolicy Bypass )?-File "?([^"]+)"?$/i.exec(
+      trimmed,
+    )?.[1];
   }
   return /^bash "?([^"]+)"?$/.exec(trimmed)?.[1];
 }
