@@ -23,7 +23,10 @@
 // Fails open at every step: a hook that blocks or errors on agent startup is
 // worse than one that delivers no context.
 
-import { startSqaaSessionSnapshot } from '@/commands/analyze/sqaa-analyzer-process.ts';
+import {
+  startSqaaSessionSnapshot,
+  type StartSqaaSessionSnapshotParams,
+} from '@/commands/analyze/sqaa-analyzer-process.ts';
 import { A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG } from '@/commands/analyze/sqaa-backend.ts';
 import {
   ENV_SKIP_CAG,
@@ -93,15 +96,17 @@ export async function agentSessionStart(
 
     const isSubagent = input.eventName === 'SubagentStart';
     const lookupStartProject = createStartProjectLookup(ctx, input);
+    // A subagent reports its parent's session id, whose snapshot already exists.
+    const pendingSnapshot = isSubagent
+      ? undefined
+      : resolveSessionSnapshot(ctx, input, startedAtMs, lookupStartProject);
     // Suppress failure warnings on SubagentStart by passing reportFailures=false.
-    const [output] = await Promise.all([
-      resolveSessionStartContext(ctx, input, !isSubagent, lookupStartProject),
-      // A subagent reports its parent's session id, whose snapshot already exists.
-      isSubagent ? undefined : snapshotSession(ctx, input, startedAtMs, lookupStartProject),
-    ]);
+    const output = await resolveSessionStartContext(ctx, input, !isSubagent, lookupStartProject);
     if (output !== null && (!output.userMessage || claimSessionWarning(agent, sessionId))) {
       process.stdout.write(JSON.stringify(adapter.emit(output, input)) + '\n');
     }
+    // Only once the output is written, so the snapshot can neither delay nor lose it.
+    await launchSessionSnapshot(await pendingSnapshot);
   } catch (err) {
     logSkip((err as Error).message);
   }
@@ -258,46 +263,65 @@ async function resolveSessionStartTarget(
   };
 }
 
-/** Records the session's starting files so Vortex can later report only the lines the session changed. */
-async function snapshotSession(
+interface SessionSnapshot {
+  binaryPath: string;
+  params: StartSqaaSessionSnapshotParams;
+}
+
+/** The snapshot of the session's starting files, from which Vortex later reports only the lines the session changed. */
+async function resolveSessionSnapshot(
   ctx: CommandInvocationContext,
   input: SessionStartInput,
   startedAtMs: number,
   lookupStartProject: StartProjectLookup,
-): Promise<void> {
+): Promise<SessionSnapshot | undefined> {
   try {
     const { sessionId } = input;
-    if (!sessionId || isContextAugmentationSkipped()) return;
+    if (!sessionId || isContextAugmentationSkipped()) return undefined;
     const connection = await ctx.resolveConnection();
-    if (!connection || !isSonarQubeCloud(connection.auth.serverUrl)) return;
+    if (!connection || !isSonarQubeCloud(connection.auth.serverUrl)) return undefined;
     const discovered = await lookupStartProject();
     // Files outside any SonarQube project are never analyzed. The daemon that records the baseline serves one
     // project, so a workspace of several projects is not snapshotted yet.
-    if (!discovered.projectKey) return;
+    if (!discovered.projectKey) return undefined;
     const binaryPath = resolveContextAugmentationBinaryPath();
     if (!binaryPath || !(await ctx.isFeatureFlagEnabled(A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG)))
-      return;
+      return undefined;
     const startDir = input.startDir ?? process.cwd();
     const root = (await resolveGitRepoRoot(startDir)) ?? startDir;
     const { auth } = connection;
-    const result = await startSqaaSessionSnapshot(binaryPath, {
-      sessionId,
-      root,
-      startedAtMs,
-      context: {
-        workspaceDir: discovered.projectRoot,
-        projectKey: discovered.projectKey,
-        serverUrl: auth.serverUrl,
-        token: auth.token,
-        organization: auth.orgKey,
+    return {
+      binaryPath,
+      params: {
+        sessionId,
+        root,
+        startedAtMs,
+        context: {
+          workspaceDir: discovered.projectRoot,
+          projectKey: discovered.projectKey,
+          serverUrl: auth.serverUrl,
+          token: auth.token,
+          organization: auth.orgKey,
+        },
       },
-    });
-    if (!result.ok) {
-      logger.debug(`Session snapshot skipped: ${result.failureMessage ?? 'unknown error'}`);
-    }
+    };
   } catch (err) {
-    logger.debug(`Session snapshot skipped: ${(err as Error).message}`);
+    logSnapshotSkip(err);
+    return undefined;
   }
+}
+
+async function launchSessionSnapshot(snapshot: SessionSnapshot | undefined): Promise<void> {
+  if (!snapshot) return;
+  try {
+    await startSqaaSessionSnapshot(snapshot.binaryPath, snapshot.params);
+  } catch (err) {
+    logSnapshotSkip(err);
+  }
+}
+
+function logSnapshotSkip(err: unknown): void {
+  logger.debug(`Session snapshot skipped: ${(err as Error).message}`);
 }
 
 type StartProjectLookup = () => Promise<DiscoveredProject>;

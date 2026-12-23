@@ -209,6 +209,7 @@ export class EnvironmentBuilder {
   private _cagPrintSkillExitCode = 0;
   private _cagPrintSkillEmpty = false;
   private _cagSessionContextExitCode = 0;
+  private _cagSnapshotDelayMs = 0;
   private _cagSessionContextStdout?: string;
   private _cagStopAllExitCode = 0;
   private _cagSentinelPath?: string;
@@ -349,6 +350,8 @@ export class EnvironmentBuilder {
       printSkillExitCode?: number;
       printSkillEmpty?: boolean;
       sessionContextExitCode?: number;
+      /** How long `a3s session snapshot` runs before it is recorded, like a cold daemon start. */
+      snapshotDelayMs?: number;
       sessionContextStdout?: string;
       stopAllExitCode?: number;
       stdoutLine?: string;
@@ -363,6 +366,7 @@ export class EnvironmentBuilder {
     this._cagPrintSkillExitCode = options.printSkillExitCode ?? 0;
     this._cagPrintSkillEmpty = options.printSkillEmpty ?? false;
     this._cagSessionContextExitCode = options.sessionContextExitCode ?? 0;
+    this._cagSnapshotDelayMs = options.snapshotDelayMs ?? 0;
     this._cagSessionContextStdout = options.sessionContextStdout;
     this._cagStopAllExitCode = options.stopAllExitCode ?? 0;
     this._cagStdoutLine = options.stdoutLine;
@@ -421,6 +425,7 @@ export class EnvironmentBuilder {
       env.CAG_STUB_INIT_EXIT = String(this._cagInitExitCode);
       env.CAG_STUB_PRINT_SKILL_EXIT = String(this._cagPrintSkillExitCode);
       env.CAG_STUB_SESSION_CONTEXT_EXIT = String(this._cagSessionContextExitCode);
+      env.CAG_STUB_SNAPSHOT_DELAY_MS = String(this._cagSnapshotDelayMs);
       env.CAG_STUB_STOP_ALL_EXIT = String(this._cagStopAllExitCode);
       if (this._cagSessionContextStdout !== undefined) {
         env.CAG_STUB_SESSION_CONTEXT_STDOUT = this._cagSessionContextStdout;

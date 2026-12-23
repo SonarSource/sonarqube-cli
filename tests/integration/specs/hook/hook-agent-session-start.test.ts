@@ -38,6 +38,10 @@ const TEST_PROJECT = 'my-project';
 const CAG_CONTEXT = 'CONDENSED VORTEX SKILL';
 const EXPECTED_CONTEXT = `${CAG_CONTEXT}\n`;
 const TEST_TIMEOUT = { timeout: 15000 };
+const SNAPSHOT_WAIT_MS = 15_000;
+const SNAPSHOT_POLL_MS = 50;
+const NO_SNAPSHOT_SETTLE_MS = 500;
+const SLOW_SNAPSHOT_MS = 5_000;
 
 interface SetupOptions {
   isVortexEntitled?: boolean;
@@ -50,6 +54,7 @@ interface SetupOptions {
   isCagInstalled?: boolean;
   cagStdout?: string;
   cagExitCode?: number;
+  snapshotDelayMs?: number;
 }
 
 describe('sonar hook agent-session-start', () => {
@@ -68,6 +73,7 @@ describe('sonar hook agent-session-start', () => {
     isCagInstalled = true,
     cagStdout = CAG_CONTEXT,
     cagExitCode = 0,
+    snapshotDelayMs,
   }: SetupOptions = {}): Promise<void> {
     const builder = harness
       .newFakeServer()
@@ -108,6 +114,7 @@ describe('sonar hook agent-session-start', () => {
       harness.state().withContextAugmentationBinaryInstalled({
         sessionContextStdout: cagStdout,
         sessionContextExitCode: cagExitCode,
+        snapshotDelayMs,
       });
       // The snapshot evaluates its flag whenever CAG is installed: seeded decisions keep LaunchDarkly offline.
       if (isAuthenticated) harness.state().withFeatureFlags({});
@@ -116,6 +123,26 @@ describe('sonar hook agent-session-start', () => {
 
   function runHook(agent: string, stdin: object): Promise<CliResult> {
     return harness.runWithStdin(`hook agent-session-start --agent ${agent}`, JSON.stringify(stdin));
+  }
+
+  function snapshotInvocations(): CagInvocation[] {
+    return readCagInvocations(harness).filter(
+      (i) => i.argv[0] === 'a3s' && i.argv[1] === 'session' && i.argv[2] === 'snapshot',
+    );
+  }
+
+  /** The snapshot process is detached: it may still run after the hook exits. */
+  async function waitForSnapshots(): Promise<CagInvocation[]> {
+    const deadline = Date.now() + SNAPSHOT_WAIT_MS;
+    while (snapshotInvocations().length === 0 && Date.now() < deadline) {
+      await Bun.sleep(SNAPSHOT_POLL_MS);
+    }
+    return snapshotInvocations();
+  }
+
+  async function expectNoSnapshot(): Promise<void> {
+    await Bun.sleep(NO_SNAPSHOT_SETTLE_MS);
+    expect(snapshotInvocations()).toEqual([]);
   }
 
   function cagSessionStartInvocations(): CagInvocation[] {
@@ -525,9 +552,7 @@ describe('sonar hook agent-session-start', () => {
           .additionalContext;
         expect(context.startsWith(`${CAG_CONTEXT}\n\n## Multi-project workspace`)).toBe(true);
         // A daemon serves one project, so a multi-project workspace gets no baseline yet.
-        expect(
-          readCagInvocations(harness).filter((i) => i.argv[0] === 'a3s' && i.argv[1] === 'session'),
-        ).toEqual([]);
+        await expectNoSnapshot();
         expect(context).toContain('- `apps/web/` (web)\n- `services/api/` (api)');
         expect(context).not.toContain('sonar link list');
         expect(context).not.toContain('cannot be resolved to a single project');
@@ -767,12 +792,6 @@ describe('sonar hook agent-session-start', () => {
   );
 
   describe('session snapshot', () => {
-    function snapshotInvocations(): CagInvocation[] {
-      return readCagInvocations(harness).filter(
-        (i) => i.argv[0] === 'a3s' && i.argv[1] === 'session' && i.argv[2] === 'snapshot',
-      );
-    }
-
     async function startSession(
       eventName: string,
       changedLinesOnly = true,
@@ -804,7 +823,7 @@ describe('sonar hook agent-session-start', () => {
             additionalContext: EXPECTED_CONTEXT,
           },
         });
-        const [snapshot] = snapshotInvocations();
+        const [snapshot] = await waitForSnapshots();
         expect(snapshot.argv.slice(0, 7)).toEqual([
           'a3s',
           'session',
@@ -828,11 +847,28 @@ describe('sonar hook agent-session-start', () => {
     );
 
     it(
+      'answers and exits while a slow snapshot still runs',
+      async () => {
+        const result = await startSession('SessionStart', true, {
+          snapshotDelayMs: SLOW_SNAPSHOT_MS,
+        });
+
+        expect(snapshotInvocations()).toEqual([]);
+        expect(result.exitCode).toBe(0);
+        expect(JSON.parse(result.stdout.trim()).hookSpecificOutput.additionalContext).toBe(
+          EXPECTED_CONTEXT,
+        );
+        expect(await waitForSnapshots()).toHaveLength(1);
+      },
+      TEST_TIMEOUT,
+    );
+
+    it(
       'does not snapshot at subagent start, which reuses the parent session id',
       async () => {
         await startSession('SubagentStart');
 
-        expect(snapshotInvocations()).toEqual([]);
+        await expectNoSnapshot();
         expect(cagSessionStartInvocations()).toHaveLength(1);
       },
       TEST_TIMEOUT,
@@ -878,7 +914,7 @@ describe('sonar hook agent-session-start', () => {
 
         await runHook(agent, payload(`sess-${agent}`, harness.cwd.path));
 
-        expect(snapshotInvocations().map((i) => i.argv.slice(3, 5))).toEqual([
+        expect((await waitForSnapshots()).map((i) => i.argv.slice(3, 5))).toEqual([
           ['--session-id', `sess-${agent}`],
         ]);
       },
@@ -890,7 +926,7 @@ describe('sonar hook agent-session-start', () => {
       async () => {
         await startSession('SessionStart', true, { isProjectDiscoverable: false });
 
-        expect(snapshotInvocations()).toEqual([]);
+        await expectNoSnapshot();
       },
       TEST_TIMEOUT,
     );
@@ -900,7 +936,7 @@ describe('sonar hook agent-session-start', () => {
       async () => {
         await startSession('SessionStart', false);
 
-        expect(snapshotInvocations()).toEqual([]);
+        await expectNoSnapshot();
         expect(cagSessionStartInvocations()).toHaveLength(1);
       },
       TEST_TIMEOUT,
