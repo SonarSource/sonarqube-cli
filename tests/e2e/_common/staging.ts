@@ -140,3 +140,6 @@ export function uniqueProjectKey(prefix: string): string {
   const random = Math.floor(Math.random() * 0x7fffffff);
   return `${prefix}-${random}`;
 }
+
+// Persistent EU fixture. See analyzed-project.md for recreation instructions.
+export const ANALYZED_PROJECT_KEY = 'techsq-cli-e2e-tests_analyzed';
