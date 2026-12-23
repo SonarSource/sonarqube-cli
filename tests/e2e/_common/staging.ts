@@ -142,9 +142,36 @@ export async function deleteProject(cfg: StagingConfig, projectKey: string): Pro
 
 interface SearchAttempt {
   found: boolean;
-  /** Set when the request failed in a way that is worth retrying. */
-  transientFailure?: string;
+  failure?: string;
+  retryable?: boolean;
   retryAfterMs?: number;
+}
+
+function requestSearch(cfg: StagingConfig, query: string, timeoutMs: number): Promise<Response> {
+  const params = new URLSearchParams({ organization: cfg.org, q: query, ps: '500' });
+  return fetch(`${cfg.serverUrl}/api/components/search?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
+async function includesProject(response: Response, projectKey: string): Promise<boolean> {
+  const { components } = (await response.json()) as { components: Array<{ key: string }> };
+  return components.some((component) => component.key === projectKey);
+}
+
+function retryAfterMs(response: Response): number {
+  const seconds = Number(response.headers.get('Retry-After'));
+  return Number.isFinite(seconds) ? seconds * 1000 : 0;
+}
+
+async function failedAttempt(response: Response): Promise<SearchAttempt> {
+  return {
+    found: false,
+    failure: `HTTP ${response.status} ${await response.text()}`,
+    retryable: response.status === 429 || response.status >= 500,
+    retryAfterMs: retryAfterMs(response),
+  };
 }
 
 async function searchProject(
@@ -152,33 +179,44 @@ async function searchProject(
   projectKey: string,
   timeoutMs: number,
 ): Promise<SearchAttempt> {
-  const query = new URLSearchParams({ organization: cfg.org, q: projectKey, ps: '500' });
-  let response: Response;
-  let body: string;
   try {
-    response = await fetch(`${cfg.serverUrl}/api/components/search?${query.toString()}`, {
-      headers: { Authorization: `Bearer ${cfg.token}` },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    body = await response.text();
+    const response = await requestSearch(cfg, projectKey, timeoutMs);
+    return response.ok
+      ? { found: await includesProject(response, projectKey) }
+      : await failedAttempt(response);
   } catch (error) {
-    return { found: false, transientFailure: String(error) };
+    return { found: false, failure: String(error), retryable: true };
   }
+}
 
-  if (response.ok) {
-    const { components } = JSON.parse(body) as { components: Array<{ key: string }> };
-    return { found: components.some((component) => component.key === projectKey) };
+async function waitForProject(
+  cfg: StagingConfig,
+  projectKey: string,
+  deadline: number,
+): Promise<void> {
+  let backoffMs = SEARCH_INDEX_POLL_MS;
+  for (;;) {
+    const remainingMs = Math.max(deadline - Date.now(), 1);
+    const attempt = await searchProject(
+      cfg,
+      projectKey,
+      Math.min(remainingMs, SEARCH_REQUEST_TIMEOUT_MS),
+    );
+    if (attempt.found) {
+      return;
+    }
+
+    backoffMs = attempt.failure
+      ? Math.min(backoffMs * 2, SEARCH_MAX_BACKOFF_MS)
+      : SEARCH_INDEX_POLL_MS;
+    const delayMs = Math.max(backoffMs, attempt.retryAfterMs ?? 0);
+    const isPermanent = attempt.failure !== undefined && !attempt.retryable;
+    if (isPermanent || Date.now() + delayMs >= deadline) {
+      const reason = attempt.failure ?? 'not found';
+      throw new Error(`Staging project ${projectKey} did not become searchable: ${reason}`);
+    }
+    await Bun.sleep(delayMs);
   }
-  const failure = `HTTP ${response.status} ${body}`;
-  if (response.status !== 429 && response.status < 500) {
-    throw new Error(`Failed to search staging projects: ${failure}`);
-  }
-  const retryAfterSeconds = Number(response.headers.get('Retry-After'));
-  return {
-    found: false,
-    transientFailure: failure,
-    retryAfterMs: Number.isFinite(retryAfterSeconds) ? retryAfterSeconds * 1000 : 0,
-  };
 }
 
 /**
@@ -190,29 +228,8 @@ export async function waitUntilSearchable(
   projectKeys: string[],
 ): Promise<void> {
   const deadline = Date.now() + SEARCH_INDEX_TIMEOUT_MS;
-  let backoffMs = SEARCH_INDEX_POLL_MS;
   for (const projectKey of projectKeys) {
-    for (;;) {
-      const remainingMs = Math.max(deadline - Date.now(), 1);
-      const attempt = await searchProject(
-        cfg,
-        projectKey,
-        Math.min(remainingMs, SEARCH_REQUEST_TIMEOUT_MS),
-      );
-      if (attempt.found) {
-        break;
-      }
-
-      backoffMs = attempt.transientFailure
-        ? Math.min(backoffMs * 2, SEARCH_MAX_BACKOFF_MS)
-        : SEARCH_INDEX_POLL_MS;
-      const delayMs = Math.max(backoffMs, attempt.retryAfterMs ?? 0);
-      if (Date.now() + delayMs >= deadline) {
-        const reason = attempt.transientFailure ?? 'not found';
-        throw new Error(`Staging project ${projectKey} did not become searchable: ${reason}`);
-      }
-      await Bun.sleep(delayMs);
-    }
+    await waitForProject(cfg, projectKey, deadline);
   }
 }
 
