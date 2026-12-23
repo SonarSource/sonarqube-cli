@@ -24,10 +24,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG } from '@/commands/analyze/sqaa-backend.ts';
 import { VORTEX_PRODUCT_URL } from '@/core/config-constants.ts';
 
 import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers';
 import { TestHarness } from '../../harness';
+import { readSqaaAnalyzeRequests, sqaaAnalyzeResponse } from '../../harness/sqaa-analyzer-helpers';
 import { parseSqaaRequestBody, sqaaRequestFileCount } from '../analyze/sqaa-request-helpers';
 import { commitFile, git, initGitRepo } from './git-test-helpers';
 
@@ -175,6 +177,33 @@ describe('sonar hook opencode-post-tool-use', () => {
         EDITED_FILE,
         'src/other.ts',
       ]);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'delegates the files of a patch in one request with the session id',
+    async () => {
+      harness.cwd.writeFile('src/other.ts', 'const y = 1;');
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness
+        .state()
+        .withFeatureFlags({ [A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG]: true })
+        .withContextAugmentationBinaryInstalled({
+          analyzeStdout: sqaaAnalyzeResponse([{ path: EDITED_FILE }, { path: 'src/other.ts' }]),
+        });
+
+      const result = await harness.runWithStdin(
+        'hook opencode-post-tool-use',
+        patchPayload(EDITED_FILE, 'src/other.ts'),
+      );
+
+      expect(JSON.parse(result.stdout.trim()).context).toContain('2 files analyzed');
+      expect(readSqaaAnalyzeRequests(harness)).toMatchObject([
+        { session: { id: 'ses_test' }, files: [{ path: EDITED_FILE }, { path: 'src/other.ts' }] },
+      ]);
+      expect(sqaaCalls(server)).toHaveLength(0);
     },
     { timeout: 15000 },
   );

@@ -26,7 +26,7 @@ import type { TestHarness } from './index';
 /** The `analyze` requests the CLI wrote to the analyzer process's stdin. */
 export function readSqaaAnalyzeRequests(harness: TestHarness): Array<Record<string, unknown>> {
   return readCagInvocations(harness)
-    .filter((invocation) => invocation.argv[0] === 'analyze')
+    .filter((invocation) => invocation.argv[0] === 'a3s' && invocation.argv[1] === 'analyze')
     .map((invocation) => JSON.parse(invocation.stdin ?? '') as Record<string, unknown>);
 }
 
