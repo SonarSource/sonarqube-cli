@@ -18,7 +18,15 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -31,6 +39,8 @@ const update = 'update -o APT::Update::Error-Mode=any';
 const install = 'install -y libsecret-1-0 gnome-keyring dbus-x11 unzip';
 const aptFailureStatus = 100;
 const suiteFailureStatus = 7;
+const mockGuardFailureStatus = 99;
+const subprocessTimeoutMs = 2000;
 
 // BASH_ENV replaces privileged commands in both the action shell and its helper.
 const mocks = String.raw`
@@ -65,7 +75,9 @@ run_test_suite() {
 `;
 
 type Action = {
-  runs: { steps: Array<{ name?: string; if?: string; run?: string }> };
+  runs: {
+    steps: Array<{ name?: string; if?: string; run?: string; env?: Record<string, string> }>;
+  };
 };
 
 describe.skipIf(process.platform !== 'linux')('Linux CI dependency setup', () => {
@@ -82,27 +94,48 @@ describe.skipIf(process.platform !== 'linux')('Linux CI dependency setup', () =>
     failures = '0',
     failureStatus = aptFailureStatus,
     suiteStatus = 0,
+    mockState = 'loaded',
   } = {}) {
     const fixture = mkdtempSync(join(tmpdir(), 'linux-apt-retry-'));
     fixtures.push(fixture);
     const bashEnv = join(fixture, 'mocks.sh');
-    writeFileSync(bashEnv, mocks);
+    if (mockState !== 'missing') {
+      writeFileSync(bashEnv, mockState === 'invalid' ? 'invalid shell syntax (' : mocks);
+    }
+    const actionDirectory = join(fixture, 'resolved action');
+    mkdirSync(actionDirectory);
+    copyFileSync(
+      join(repositoryRoot, '.github/actions/run-integration-and-e2e/install-linux-dependencies.sh'),
+      join(actionDirectory, 'install-linux-dependencies.sh'),
+    );
+    // An isolated PATH cannot reach system sudo or apt-get if mock loading fails.
+    const mockBin = join(fixture, 'bin');
+    mkdirSync(mockBin);
+    const bash = Bun.which('bash');
+    expect(bash).not.toBeNull();
+    symlinkSync(bash!, join(mockBin, 'bash'));
     writeFileSync(join(fixture, 'commands'), '');
     const action = load(readFileSync(join(repositoryRoot, actionPath), 'utf8')) as Action;
     const step = action.runs.steps.find((entry) =>
       entry.name?.startsWith('Install keychain and archive dependencies'),
     );
     expect(step?.if).toBe("${{ inputs.os == 'linux' }}");
-    expect(step?.run).toBe(
-      'bash .github/actions/run-integration-and-e2e/install-linux-dependencies.sh',
-    );
+    expect(step?.env?.ACTION_PATH).toBe('${{ github.action_path }}');
+    expect(step?.run).toBe('bash "$ACTION_PATH/install-linux-dependencies.sh"');
+    const guard = `declare -F sudo apt-get sleep run_test_suite >/dev/null || {
+      echo 'Package setup mocks did not load' >&2
+      exit ${mockGuardFailureStatus}
+    }`;
     const result = Bun.spawnSync(
-      ['bash', '-e', '-o', 'pipefail', '-c', `${step!.run}\nrun_test_suite`],
+      [bash!, '-e', '-o', 'pipefail', '-c', `${guard}\n${step!.run}\nrun_test_suite`],
       {
-        cwd: repositoryRoot,
+        cwd: fixture,
+        timeout: subprocessTimeoutMs,
         env: {
           ...process.env,
           BASH_ENV: bashEnv,
+          PATH: mockBin,
+          ACTION_PATH: actionDirectory,
           APT_FIXTURE: fixture,
           FAIL_OPERATION: operation,
           FAIL_COUNT: failures,
@@ -116,14 +149,21 @@ describe.skipIf(process.platform !== 'linux')('Linux CI dependency setup', () =>
     return {
       status: result.exitCode,
       output: result.stdout.toString() + result.stderr.toString(),
-      commands: readFileSync(join(fixture, 'commands'), 'utf8').trim().split('\n'),
+      commands: readFileSync(join(fixture, 'commands'), 'utf8').trim().split('\n').filter(Boolean),
     };
   }
 
-  it('installs once without a delay and runs the test suite once', () => {
+  it('resolves the helper outside the checkout cwd and runs the test suite once', () => {
     const result = runSetup();
     expect(result.status).toBe(0);
     expect(result.commands).toEqual([update, install, 'suite']);
+  });
+
+  it.each(['missing', 'invalid'])('fails closed when BASH_ENV is %s', (mockState) => {
+    const result = runSetup({ mockState });
+    expect(result.status).not.toBe(0);
+    expect(result.commands).toEqual([]);
+    expect(result.output).not.toContain('Install Linux dependencies: attempt');
   });
 
   it.each(['update', 'install'])('recovers from a transient %s failure', (operation) => {
