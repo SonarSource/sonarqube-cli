@@ -316,6 +316,47 @@ describe('auth login', () => {
   );
 
   it(
+    'warns that login replaces the connection to another server',
+    async () => {
+      const previousServer = await harness.newFakeServer().start();
+      const server = await harness.newFakeServer().withAuthToken('new-token').start();
+      harness
+        .state()
+        .withActiveConnection(previousServer.baseUrl())
+        .withKeychainToken(previousServer.baseUrl(), 'previous-token');
+
+      const result = await confirmTrust(harness, `auth login --server ${server.baseUrl()}`, {
+        browserToken: 'new-token',
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(stripControlSequences(result.stdout + result.stderr)).toContain(
+        `Logging in to ${server.baseUrl()} replaces your saved connection to ${previousServer.baseUrl()}.`,
+      );
+    },
+    { timeout: 15000 },
+  );
+
+  it.each([
+    ['there is no saved connection', false],
+    ['the server is the saved one', true],
+  ] as const)(
+    'does not warn about replacing a connection when %s',
+    async (_case, hasConnection) => {
+      const server = await harness.newFakeServer().withAuthToken('new-token').start();
+      if (hasConnection) harness.state().withActiveConnection(`${server.baseUrl()}/`);
+
+      const result = await confirmTrust(harness, `auth login --server ${server.baseUrl()}`, {
+        browserToken: 'new-token',
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain('replaces your saved connection');
+    },
+    { timeout: 15000 },
+  );
+
+  it(
     'does not reuse a hostname token for a different server port',
     async () => {
       const previousServer = await harness.newFakeServer().start();
@@ -1021,6 +1062,25 @@ describe('auth login --with-token', () => {
       [`SONARQUBE_CLI_SONARCLOUD_${prefix}API_URL`]: baseUrl,
     };
   };
+
+  it(
+    'warns that --with-token replaces the connection to another server',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('piped-token').start();
+      harness.state().withActiveConnection('https://previous.example.com');
+
+      const result = await harness.runWithStdin(
+        `auth login --with-token --server ${server.baseUrl()}`,
+        'piped-token',
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(stripControlSequences(result.stdout + result.stderr)).toContain(
+        `Logging in to ${server.baseUrl()} replaces your saved connection to https://previous.example.com.`,
+      );
+    },
+    { timeout: 15000 },
+  );
 
   it('imports a SonarQube Server token without starting the browser flow', async () => {
     const server = await harness.newFakeServer().withAuthToken('imported-token').start();
