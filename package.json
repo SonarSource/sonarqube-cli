@@ -181,7 +181,7 @@
     "flatted": "3.6.1",
     "follow-redirects": "1.16.3",
     "glob": "14.0.9",
-    "hono": "4.13.26",
+    "hono": "4.13.27",
     "node-forge": "1.4.5",
     "picomatch": "4.0.7"
   },
