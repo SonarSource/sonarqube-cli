@@ -157,6 +157,8 @@ for (const region of STAGING_REGIONS) {
         expect(result.stderr).not.toContain('--bind');
         expect(result.stdout).not.toContain('Created project');
         expect(harness.cwd.exists(CONFIG_FILE)).toBe(false);
+        // The lookup must find a project that exists, or "not found" proves nothing.
+        expect(await projectExists(cfg, await newProject())).toBe(true);
         expect(await projectExists(cfg, generatedKey)).toBe(false);
       },
       TEST_TIMEOUT_MS,
