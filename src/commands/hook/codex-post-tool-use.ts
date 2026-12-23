@@ -27,6 +27,7 @@ import {
   SQAA_HOOK_TELEMETRY_EXIT_CODE,
 } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
+import type { RecordedConnection } from '@/commands/analyze/sqaa-types.ts';
 import { isSonarQubeCloud } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import logger from '@/core/observability/logger.ts';
@@ -36,6 +37,7 @@ import {
   writePostToolUseHookOutput,
 } from './format-sqaa-hook-context.ts';
 import type { HookCommandResult } from './hook-command-result.ts';
+import { relayToUser, takeOtherConnectionNotice } from './other-connection-hook-notice.ts';
 import { readStdinJson } from './stdin.ts';
 import { emitVortexUnavailableHookNotice } from './vortex-unavailable-hook-notice.ts';
 
@@ -66,6 +68,7 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
 
   const runStart = performance.now();
   let report: SqaaJsonReport | null;
+  let recorded: RecordedConnection | undefined;
   try {
     // No `project`: the change set is split across the projects that own its files, and a
     // repository with none configured skips without output.
@@ -77,6 +80,7 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
         telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
         telemetryCtx: ctx,
         silentSkip: true,
+        onOtherConnection: (other) => (recorded = other),
       },
     );
   } catch (err) {
@@ -100,7 +104,8 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
   }
 
   try {
-    const text = formatSqaaJsonReportForHook(report);
+    const notice = recorded && takeOtherConnectionNotice(recorded, auth);
+    const text = notice ? relayToUser(notice) : formatSqaaJsonReportForHook(report);
     if (text) {
       writePostToolUseHookOutput(text);
     }
