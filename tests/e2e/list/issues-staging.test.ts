@@ -42,21 +42,30 @@ describe.skipIf(!cfg.hasCredentials)('list issues against EU staging (e2e)', () 
     expect(result.exitCode, result.stderr).toBe(0);
     return JSON.parse(result.stdout) as {
       total: number;
-      issues: Array<{ rule: string; component: string; line: number; severity: string }>;
+      issues: Array<{
+        rule: string;
+        component: string;
+        line: number;
+        issueStatus: string;
+        severity: string;
+      }>;
     };
   }
 
-  it('lists the three open issues in the analyzed project', async () => {
+  it('excludes the accepted issue by default', async () => {
     const { total, issues } = await listIssues();
-    expect(total).toBe(3);
-    expect(issues.map((issue) => issue.rule).sort()).toEqual([
-      'python:S1763',
-      'python:S3516',
-      'python:S3923',
-    ]);
+    expect(total).toBe(2);
+    expect(issues.map((issue) => issue.rule).sort()).toEqual(['python:S1763', 'python:S3516']);
     expect(issues.find((issue) => issue.rule === 'python:S1763')).toMatchObject({
       component: `${ANALYZED_PROJECT_KEY}:src/sample.py`,
       line: 4,
+    });
+  }, 30000);
+
+  it('lists the accepted issue when explicitly requested', async () => {
+    expect(await listIssues(' --statuses ACCEPTED')).toMatchObject({
+      total: 1,
+      issues: [{ rule: 'python:S3923', issueStatus: 'ACCEPTED', line: 8 }],
     });
   }, 30000);
 
