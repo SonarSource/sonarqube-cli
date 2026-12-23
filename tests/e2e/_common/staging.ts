@@ -24,6 +24,9 @@
  * API.
  */
 
+const SEARCH_INDEX_TIMEOUT_MS = 30_000;
+const SEARCH_INDEX_POLL_MS = 500;
+
 export type StagingRegion = 'eu';
 
 export const STAGING_REGIONS: StagingRegion[] = ['eu'];
@@ -132,6 +135,35 @@ export async function deleteProject(cfg: StagingConfig, projectKey: string): Pro
     throw new Error(
       `Failed to delete staging project ${projectKey}: HTTP ${response.status} ${body}`,
     );
+  }
+}
+
+async function isSearchable(cfg: StagingConfig, projectKey: string): Promise<boolean> {
+  const query = new URLSearchParams({ organization: cfg.org, q: projectKey, ps: '500' });
+  const response = await fetch(`${cfg.serverUrl}/api/components/search?${query.toString()}`, {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Failed to search staging projects: HTTP ${response.status} ${body}`);
+  }
+  const { components } = (await response.json()) as { components: Array<{ key: string }> };
+  return components.some((component) => component.key === projectKey);
+}
+
+/** Waits until search finds the new projects: staging indexes them about a second after creation. */
+export async function waitUntilSearchable(
+  cfg: StagingConfig,
+  projectKeys: string[],
+): Promise<void> {
+  const deadline = Date.now() + SEARCH_INDEX_TIMEOUT_MS;
+  for (const projectKey of projectKeys) {
+    while (!(await isSearchable(cfg, projectKey))) {
+      if (Date.now() > deadline) {
+        throw new Error(`Staging project ${projectKey} did not become searchable`);
+      }
+      await Bun.sleep(SEARCH_INDEX_POLL_MS);
+    }
   }
 }
 
