@@ -26,6 +26,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 
+import { fetchLatestVersion, fetchText } from '@/core/update/check.ts';
+import { Version } from '@/core/version.ts';
+
 import { ISOLATED_CLI_SPAWN_ENV } from '../_common/isolated-cli-env.js';
 
 // PowerShell cold-start in afterEach needs more than the default 5s hook timeout
@@ -128,11 +131,44 @@ describe.if(isWindows)('install.ps1 (network)', () => {
   );
 });
 
-// Pin only the temporary installer copy. The updater must still resolve the live stable release.
-const previousRelease = '1.14.0.18819';
-const previousVersion = previousRelease.split('.').slice(0, 3).join('.');
+interface GitHubRelease {
+  tag_name: string;
+  draft: boolean;
+  prerelease: boolean;
+}
 
-function installPreviousRelease(home: string, env: Record<string, string>) {
+async function resolveUpgradeVersions() {
+  const [stable, releasesJson] = await Promise.all([
+    fetchLatestVersion(15_000),
+    fetchText(
+      'https://api.github.com/repos/SonarSource/sonarqube-cli/releases?per_page=100',
+      'CLI releases from GitHub',
+      15_000,
+    ),
+  ]);
+  const latest = new Version(stable).noBuild;
+  const releases = JSON.parse(releasesJson) as GitHubRelease[];
+  let previous: Version | undefined;
+  for (const { tag_name: tag, draft, prerelease } of releases) {
+    // Only numeric release tags can be embedded in the temporary shell script.
+    if (draft || prerelease || typeof tag !== 'string' || !/^\d+\.\d+\.\d+\.\d+$/.test(tag))
+      continue;
+    const candidate = new Version(tag);
+    // The CLI ignores build numbers when deciding whether to update.
+    if (latest.isNewerThan(candidate.noBuild) && (!previous || candidate.isNewerThan(previous))) {
+      previous = candidate;
+    }
+  }
+  if (!previous) throw new Error(`No stable GitHub release found before ${stable}`);
+  return { previous, latest };
+}
+
+// Pin only the temporary installer copy. The updater must still resolve the live stable release.
+function installPreviousRelease(
+  home: string,
+  env: Record<string, string>,
+  previousRelease: string,
+) {
   const name = isWindows ? 'install.ps1' : 'install.sh';
   const script = join(home, name);
   const source = readFileSync(join(scriptDir, name), 'utf8');
@@ -152,7 +188,7 @@ function installPreviousRelease(home: string, env: Record<string, string>) {
 }
 
 function closeUpdateWindow(home: string) {
-  // The pinned CLI leaves a -NoExit PowerShell window open after installation.
+  // The Windows updater leaves a -NoExit PowerShell window open after installation.
   const result = Bun.spawnSync(
     [
       'powershell',
@@ -182,8 +218,9 @@ async function waitForWindowsInstaller(home: string) {
 }
 
 it(
-  'updates an older standalone release to the latest stable CLI (network)',
+  'updates the previous standalone release to the latest stable CLI (network)',
   async () => {
+    const { previous, latest } = await resolveUpgradeVersions();
     const home = mkdtempSync(join(tmpdir(), 'sonar-upgrade-'));
     const bin = join(home, isWindows ? 'sonarqube-cli/bin' : '.local/share/sonarqube-cli/bin');
     const binary = join(bin, isWindows ? 'sonar.exe' : 'sonar');
@@ -202,8 +239,8 @@ it(
       return result.stdout.toString().trim();
     }
     try {
-      installPreviousRelease(home, env);
-      expect(run('--version')).toBe(previousVersion);
+      installPreviousRelease(home, env, previous.text);
+      expect(run('--version')).toBe(previous.noBuild.text);
       try {
         run('update');
         if (isWindows) await waitForWindowsInstaller(home);
@@ -211,7 +248,7 @@ it(
         if (isWindows) closeUpdateWindow(home);
       }
       const version = run('--version');
-      expect(version).not.toBe(previousVersion);
+      expect(version).toBe(latest.text);
       expect(JSON.parse(run('update', 'status', '--format', 'json'))).toMatchObject({
         currentVersion: version,
         latestVersion: version,
