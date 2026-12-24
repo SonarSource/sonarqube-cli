@@ -35,6 +35,8 @@ import {
 
 const MIN_AGE_MS = 3 * 60 * 60 * 1000;
 const MAX_DELETIONS = 50;
+/** Temporary keys did not exist before this date, so an earlier one means the API changed its format. */
+const EARLIEST_CREATION_MS = Date.UTC(2026, 11, 1);
 const PROTECTED_PROJECT_KEYS = [ANALYZED_PROJECT_KEY];
 
 export interface StagingProject {
@@ -54,15 +56,20 @@ export function selectLeftovers(
   if (protectedMatch) {
     throw new Error(`Protected project ${protectedMatch.key} matches the temporary pattern`);
   }
-  const leftovers = temporary.filter(
-    ({ createdAt }) => typeof createdAt === 'number' && now - createdAt > MIN_AGE_MS,
-  );
+  const leftovers = temporary.filter((project) => now - creationTime(project) > MIN_AGE_MS);
   if (leftovers.length > MAX_DELETIONS) {
     throw new Error(
       `Refusing to delete ${leftovers.length} projects, the limit is ${MAX_DELETIONS}`,
     );
   }
   return leftovers.map((project) => project.key);
+}
+
+function creationTime({ key, createdAt }: StagingProject): number {
+  if (typeof createdAt !== 'number' || !(createdAt >= EARLIEST_CREATION_MS)) {
+    throw new Error(`Unexpected creation date of ${key}: ${JSON.stringify(createdAt)}`);
+  }
+  return createdAt;
 }
 
 async function listTemporaryProjects(cfg: StagingConfig): Promise<StagingProject[]> {

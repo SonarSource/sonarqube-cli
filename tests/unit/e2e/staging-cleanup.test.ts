@@ -83,13 +83,19 @@ describe('selectLeftovers', () => {
     expect(selectLeftovers(projects, NOW)).toEqual([old]);
   });
 
-  it('keeps a project whose creation date is missing or unreadable', () => {
-    const undated = { key: temporaryProjectKey('auth') };
-    const unreadable = {
-      key: temporaryProjectKey('auth'),
-      createdAt: '2020-01-01',
-    } as unknown as StagingProject;
-    expect(selectLeftovers([undated, unreadable], NOW)).toEqual([]);
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['text', '2026-12-24T10:00:00+0000'],
+    ['in seconds', Math.floor(NOW / 1000)],
+  ])('deletes nothing when a creation date is %s', (_, createdAt) => {
+    const unclear = { key: temporaryProjectKey('auth'), createdAt } as unknown as StagingProject;
+    const projects = [project(temporaryProjectKey('init')), unclear];
+    expect(() => selectLeftovers(projects, NOW)).toThrow('Unexpected creation date');
+  });
+
+  it('ignores the creation date of a project that is not temporary', () => {
+    expect(selectLeftovers([{ key: ANALYZED_PROJECT_KEY }], NOW)).toEqual([]);
   });
 
   it('deletes nothing when a protected project matches', () => {
