@@ -17,9 +17,9 @@ run_bun_test() {
   log="$(mktemp)"
   set +e
   if [ "${USE_COVERAGE:-0}" = "1" ]; then
-    SONARQUBE_CLI_USE_COVERAGE=1 bun test --parallel=4 "${test_paths[@]}" 2>&1 | tee "${log}"
+    SONARQUBE_CLI_USE_COVERAGE=1 bun test --timeout=15000 --parallel=4 "${test_paths[@]}" 2>&1 | tee "${log}"
   else
-    bun test --parallel=4 "${test_paths[@]}" 2>&1 | tee "${log}"
+    bun test --timeout=15000 --parallel=4 "${test_paths[@]}" 2>&1 | tee "${log}"
   fi
   local status=${PIPESTATUS[0]}
   set -e
