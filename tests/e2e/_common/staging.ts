@@ -36,6 +36,7 @@ export const STAGING_REGIONS: StagingRegion[] = ['eu'];
 interface RegionDescriptor {
   tokenEnv: string;
   org: string;
+  secondOrg: string;
   serverUrl: string;
   apiUrl: string;
   cloudUrlEnv: string;
@@ -46,6 +47,7 @@ const REGIONS: Record<StagingRegion, RegionDescriptor> = {
   eu: {
     tokenEnv: 'SONARQUBE_CLI_E2E_TOKEN',
     org: 'techsq-cli-e2e-tests',
+    secondOrg: 'techsq-cli-e2e-tests-second',
     serverUrl: 'https://sc-staging.io',
     apiUrl: 'https://api.sc-staging.io',
     cloudUrlEnv: 'SONARQUBE_CLI_SONARCLOUD_URL',
@@ -57,6 +59,8 @@ export interface StagingConfig {
   region: StagingRegion;
   token: string;
   org: string;
+  /** Another organization of the staging account, for tests that switch between the two. */
+  secondOrg: string;
   serverUrl: string;
   hasCredentials: boolean;
   /**
@@ -78,6 +82,7 @@ export function stagingConfig(region: StagingRegion): StagingConfig {
     region,
     token,
     org: descriptor.org,
+    secondOrg: descriptor.secondOrg,
     serverUrl: descriptor.serverUrl,
     hasCredentials: token.length > 0,
     cliEnv: {
