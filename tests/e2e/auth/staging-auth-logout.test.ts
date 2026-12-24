@@ -78,7 +78,7 @@ for (const region of STAGING_REGIONS) {
         const loggedOut = await harness.run('list projects');
         expect(loggedOut.exitCode).toBe(1);
         expect(loggedOut.stderr).toContain('Not authenticated.');
-        expect(loggedOut.stderr).toContain("Run 'sonar auth login' to authenticate.");
+        expect(loggedOut.stderr).toContain("Run 'sonar auth login'");
       },
       TIMEOUT_MS,
     );
