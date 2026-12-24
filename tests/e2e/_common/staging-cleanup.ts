@@ -30,19 +30,18 @@ import {
   STAGING_REGIONS,
   type StagingConfig,
   stagingConfig,
-  TEMPORARY_PROJECT_PREFIX,
 } from './staging';
 
 const MIN_AGE_MS = 3 * 60 * 60 * 1000;
 const MAX_DELETIONS = 50;
+const MAX_PAGE_SIZE = 5000;
 /** Temporary keys did not exist before this date, so an earlier one means the API changed its format. */
 const EARLIEST_CREATION_MS = Date.UTC(2026, 11, 1);
 const PROTECTED_PROJECT_KEYS = [ANALYZED_PROJECT_KEY];
 
 export interface StagingProject {
   key: string;
-  /** Creation time in milliseconds. */
-  createdAt?: number;
+  createdAt: string;
 }
 
 /** Picks the projects that are safe to delete. Throws when the result looks wrong. */
@@ -66,33 +65,64 @@ export function selectLeftovers(
 }
 
 function creationTime({ key, createdAt }: StagingProject): number {
-  if (typeof createdAt !== 'number' || !(createdAt >= EARLIEST_CREATION_MS)) {
+  const time = typeof createdAt === 'string' ? Date.parse(createdAt) : NaN;
+  if (!(time >= EARLIEST_CREATION_MS)) {
     throw new Error(`Unexpected creation date of ${key}: ${JSON.stringify(createdAt)}`);
   }
-  return createdAt;
+  return time;
 }
 
-async function listTemporaryProjects(cfg: StagingConfig): Promise<StagingProject[]> {
-  const params = new URLSearchParams({
-    organization: cfg.org,
-    q: TEMPORARY_PROJECT_PREFIX,
-    additionalFields: 'scanContext',
-    ps: '500',
-  });
-  const response = await fetch(`${cfg.serverUrl}/api/projects/search?${params.toString()}`, {
+async function getFromApi<T>(
+  cfg: StagingConfig,
+  path: string,
+  params: Record<string, string>,
+): Promise<T> {
+  const query = new URLSearchParams(params).toString();
+  const response = await fetch(`${cfg.apiUrl}/${path}?${query}`, {
     headers: { Authorization: `Bearer ${cfg.token}` },
   });
   if (!response.ok) {
-    throw new Error(`Failed to list projects of ${cfg.org}: HTTP ${response.status}`);
+    throw new Error(`GET ${path} for ${cfg.org} failed: HTTP ${response.status}`);
   }
-  const { components } = (await response.json()) as { components: StagingProject[] };
-  return components;
+  return (await response.json()) as T;
+}
+
+async function findOrganizationId(cfg: StagingConfig): Promise<string> {
+  const organizations = await getFromApi<{ key: string; uuidV4: string }[]>(
+    cfg,
+    'organizations/organizations',
+    { organizationKey: cfg.org, excludeEligibility: 'true' },
+  );
+  const organization = organizations.find(({ key }) => key === cfg.org);
+  if (!organization?.uuidV4) {
+    throw new Error(`Organization ${cfg.org} not found`);
+  }
+  return organization.uuidV4;
+}
+
+async function listProjects(cfg: StagingConfig): Promise<StagingProject[]> {
+  const organizationId = await findOrganizationId(cfg);
+  const { projects, page } = await getFromApi<{
+    projects: (StagingProject & { organizationId: string })[];
+    page: { total: number };
+  }>(cfg, 'projects/projects', {
+    organizationIds: organizationId,
+    pageSize: String(MAX_PAGE_SIZE),
+  });
+  if (projects.length !== page.total) {
+    throw new Error(`Listed only ${projects.length} of ${page.total} projects of ${cfg.org}`);
+  }
+  const foreign = projects.find((project) => project.organizationId !== organizationId);
+  if (foreign) {
+    throw new Error(`Project ${foreign.key} does not belong to ${cfg.org}`);
+  }
+  return projects;
 }
 
 export async function cleanUpStaging(cfg: StagingConfig): Promise<void> {
   for (const org of [cfg.org, cfg.secondOrg]) {
     const orgCfg = { ...cfg, org };
-    const leftovers = selectLeftovers(await listTemporaryProjects(orgCfg), Date.now());
+    const leftovers = selectLeftovers(await listProjects(orgCfg), Date.now());
     console.log(`${org}: ${leftovers.length} leftover project(s)`);
     for (const projectKey of leftovers) {
       await deleteProject(orgCfg, projectKey);

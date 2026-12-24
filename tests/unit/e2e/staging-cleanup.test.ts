@@ -37,7 +37,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const NOW = Date.now();
 
 function project(key: string, ageHours = 24): StagingProject {
-  return { key, createdAt: NOW - ageHours * HOUR_MS };
+  return { key, createdAt: new Date(NOW - ageHours * HOUR_MS).toISOString() };
 }
 
 describe('temporary project keys', () => {
@@ -86,8 +86,9 @@ describe('selectLeftovers', () => {
   it.each([
     ['missing', undefined],
     ['null', null],
-    ['text', '2026-12-24T10:00:00+0000'],
-    ['in seconds', Math.floor(NOW / 1000)],
+    ['a number', NOW - 24 * HOUR_MS],
+    ['unreadable', 'yesterday'],
+    ['implausibly old', '1970-01-21T19:27:11Z'],
   ])('deletes nothing when a creation date is %s', (_, createdAt) => {
     const unclear = { key: temporaryProjectKey('auth'), createdAt } as unknown as StagingProject;
     const projects = [project(temporaryProjectKey('init')), unclear];
@@ -95,7 +96,7 @@ describe('selectLeftovers', () => {
   });
 
   it('ignores the creation date of a project that is not temporary', () => {
-    expect(selectLeftovers([{ key: ANALYZED_PROJECT_KEY }], NOW)).toEqual([]);
+    expect(selectLeftovers([{ key: ANALYZED_PROJECT_KEY, createdAt: '' }], NOW)).toEqual([]);
   });
 
   it('deletes nothing when a protected project matches', () => {
@@ -114,22 +115,39 @@ describe('selectLeftovers', () => {
 describe('cleanUpStaging', () => {
   const requests: string[] = [];
   const leftover = temporaryProjectKey('auth');
+  let organizationKeys: Record<string, string>;
+  let projects: Record<string, (StagingProject & { organizationId: string })[]>;
+  let missingFromPage: number;
   let server: ReturnType<typeof Bun.serve>;
   let log: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
     requests.length = 0;
+    missingFromPage = 0;
+    organizationKeys = { 'first-org': 'first-org', 'second-org': 'second-org' };
+    projects = {
+      'first-org-id': [
+        { ...project(leftover), organizationId: 'first-org-id' },
+        { ...project(ANALYZED_PROJECT_KEY), organizationId: 'first-org-id' },
+      ],
+      'second-org-id': [],
+    };
     log = spyOn(console, 'log').mockImplementation(() => undefined);
     server = Bun.serve({
       port: 0,
       async fetch(request) {
         const { pathname, searchParams } = new URL(request.url);
-        if (pathname === '/api/projects/search') {
-          const org = searchParams.get('organization');
-          requests.push(`search ${org}`);
-          const components =
-            org === 'first-org' ? [project(leftover), project(ANALYZED_PROJECT_KEY)] : [];
-          return Response.json({ components });
+        if (pathname === '/organizations/organizations') {
+          const requested = searchParams.get('organizationKey') ?? '';
+          return Response.json([
+            { key: organizationKeys[requested], uuidV4: `${organizationKeys[requested]}-id` },
+          ]);
+        }
+        if (pathname === '/projects/projects') {
+          const id = searchParams.get('organizationIds') ?? '';
+          requests.push(`list ${id}`);
+          const total = projects[id].length + missingFromPage;
+          return Response.json({ projects: projects[id], page: { total } });
         }
         requests.push(`${pathname} ${await request.text()}`);
         return new Response(null, { status: 204 });
@@ -142,19 +160,50 @@ describe('cleanUpStaging', () => {
     await server.stop(true);
   });
 
-  it('deletes leftovers by their exact key and only looks at the two e2e organizations', async () => {
-    await cleanUpStaging({
+  function cleanUp(): Promise<void> {
+    const url = `http://localhost:${server.port}`;
+    return cleanUpStaging({
       ...stagingConfig('eu'),
       token: 'token',
       org: 'first-org',
       secondOrg: 'second-org',
-      serverUrl: `http://localhost:${server.port}`,
+      serverUrl: url,
+      apiUrl: url,
     });
+  }
+
+  async function failureOf(cleanup: Promise<void>): Promise<string> {
+    return cleanup.then(
+      () => 'no failure',
+      (error: unknown) => String(error),
+    );
+  }
+
+  it('deletes leftovers by their exact key and only looks at the two e2e organizations', async () => {
+    await cleanUp();
 
     expect(requests).toEqual([
-      'search first-org',
+      'list first-org-id',
       `/api/projects/bulk_delete organization=first-org&projects=${leftover}`,
-      'search second-org',
+      'list second-org-id',
     ]);
+  });
+
+  it('deletes nothing when the server answers with another organization', async () => {
+    organizationKeys['first-org'] = 'other-org';
+    expect(await failureOf(cleanUp())).toContain('Organization first-org not found');
+    expect(requests).toEqual([]);
+  });
+
+  it('deletes nothing when the project list is incomplete', async () => {
+    missingFromPage = 1;
+    expect(await failureOf(cleanUp())).toContain('Listed only 2 of 3 projects');
+    expect(requests).toEqual(['list first-org-id']);
+  });
+
+  it('deletes nothing when a listed project belongs to another organization', async () => {
+    projects['first-org-id'][1].organizationId = 'other-org-id';
+    expect(await failureOf(cleanUp())).toContain('does not belong to first-org');
+    expect(requests).toEqual(['list first-org-id']);
   });
 });

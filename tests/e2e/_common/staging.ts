@@ -62,6 +62,7 @@ export interface StagingConfig {
   /** Another organization of the staging account, for tests that switch between the two. */
   secondOrg: string;
   serverUrl: string;
+  apiUrl: string;
   hasCredentials: boolean;
   /**
    * Environment overrides that point the spawned CLI binary at staging. Pass as
@@ -84,6 +85,7 @@ export function stagingConfig(region: StagingRegion): StagingConfig {
     org: descriptor.org,
     secondOrg: descriptor.secondOrg,
     serverUrl: descriptor.serverUrl,
+    apiUrl: descriptor.apiUrl,
     hasCredentials: token.length > 0,
     cliEnv: {
       SONARQUBE_CLI_TOKEN: token,
@@ -310,7 +312,7 @@ export async function waitUntilTokenInvalid(cfg: StagingConfig, token: string): 
   }
 }
 
-export const TEMPORARY_PROJECT_PREFIX = 'sonarqube-cli-its-tmp-';
+const TEMPORARY_PROJECT_PREFIX = 'sonarqube-cli-its-tmp-';
 
 const TEMPORARY_PROJECT_KEY = new RegExp(
   `^${TEMPORARY_PROJECT_PREFIX}[a-z]+(-[a-z]+)*-[0-9a-f]{32}$`,
