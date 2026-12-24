@@ -20,7 +20,7 @@
 
 // Real-network tests for install scripts — validates URL path structure on binaries.sonarsource.com
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -127,3 +127,100 @@ describe.if(isWindows)('install.ps1 (network)', () => {
     { timeout: 240_000 },
   );
 });
+
+// Pin only the temporary installer copy. The updater must still resolve the live stable release.
+const previousRelease = '1.14.0.18819';
+const previousVersion = previousRelease.split('.').slice(0, 3).join('.');
+
+function installPreviousRelease(home: string, env: Record<string, string>) {
+  const name = isWindows ? 'install.ps1' : 'install.sh';
+  const script = join(home, name);
+  const source = readFileSync(join(scriptDir, name), 'utf8');
+  const pinned = isWindows
+    ? source.replace(
+        '$SonarVersion = Resolve-LatestVersion',
+        `$SonarVersion = "${previousRelease}"`,
+      )
+    : source.replace('version="$(resolve_latest_version)"', `version="${previousRelease}"`);
+  expect(pinned).not.toBe(source);
+  writeFileSync(script, pinned);
+  const command = isWindows
+    ? ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script]
+    : ['bash', script];
+  const result = Bun.spawnSync(command, { env });
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+}
+
+function closeUpdateWindow(home: string) {
+  // The pinned CLI leaves a -NoExit PowerShell window open after installation.
+  const result = Bun.spawnSync(
+    [
+      'powershell',
+      '-NoProfile',
+      '-Command',
+      `
+    $ErrorActionPreference = 'Stop'
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+      Where-Object { $_.CommandLine -like '*-NoExit*' -and $_.CommandLine.Contains($env:UPDATE_DIR) } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  `,
+    ],
+    { env: { ...process.env, UPDATE_DIR: home } },
+  );
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+}
+
+async function waitForWindowsInstaller(home: string) {
+  // The detached PowerShell launcher deletes its script after the installer exits.
+  const deadline = Date.now() + 180_000;
+  while (
+    readdirSync(home).some((file) => file.startsWith('sonar-update-') && file.endsWith('.ps1'))
+  ) {
+    if (Date.now() > deadline) throw new Error('Timed out waiting for the Windows update script');
+    await Bun.sleep(500);
+  }
+}
+
+it(
+  'updates an older standalone release to the latest stable CLI (network)',
+  async () => {
+    const home = mkdtempSync(join(tmpdir(), 'sonar-upgrade-'));
+    const bin = join(home, isWindows ? 'sonarqube-cli/bin' : '.local/share/sonarqube-cli/bin');
+    const binary = join(bin, isWindows ? 'sonar.exe' : 'sonar');
+    const env = {
+      ...(isWindows
+        ? { ...process.env, LOCALAPPDATA: home, USERPROFILE: home, TEMP: home, TMP: home }
+        : {}),
+      HOME: home,
+      PATH: process.env.PATH!,
+      SONAR_USER_HOME: join(home, '.sonar'),
+      ...ISOLATED_CLI_SPAWN_ENV,
+    };
+    function run(...args: string[]) {
+      const result = Bun.spawnSync([binary, ...args], { env, cwd: home });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      return result.stdout.toString().trim();
+    }
+    try {
+      installPreviousRelease(home, env);
+      expect(run('--version')).toBe(previousVersion);
+      run('update');
+      if (isWindows) {
+        await waitForWindowsInstaller(home);
+        closeUpdateWindow(home);
+      }
+      const version = run('--version');
+      expect(version).not.toBe(previousVersion);
+      expect(JSON.parse(run('update', 'status', '--format', 'json'))).toMatchObject({
+        currentVersion: version,
+        latestVersion: version,
+        upToDate: true,
+      });
+      expect(run('--help')).toContain('sonar');
+    } finally {
+      if (isWindows) removeFromUserPath(bin);
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+  { timeout: 420_000 },
+);
