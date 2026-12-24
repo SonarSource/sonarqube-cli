@@ -146,7 +146,9 @@ runs:
         HB_CODEX_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).HB_CODEX_API_KEY }}
         CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
         SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
-      run: bun run test:e2e
+      run: |
+        : "${HB_CODEX_API_KEY:?Missing Harbor Codex key}"
+        bun run test:e2e
 
     - name: Install latest Codex for hook compatibility tests (Linux)
       if: ${{ inputs.os == 'linux' && inputs.skip-e2e != 'true' }}
@@ -169,7 +171,9 @@ runs:
         HB_CODEX_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).HB_CODEX_API_KEY }}
         CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
         SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
-      run: SONARQUBE_CLI_USE_COVERAGE=1 bun run test:e2e
+      run: |
+        : "${HB_CODEX_API_KEY:?Missing Harbor Codex key}"
+        SONARQUBE_CLI_USE_COVERAGE=1 bun run test:e2e
 
     - name: Merge integration coverage (Linux)
       if: ${{ inputs.os == 'linux' }}

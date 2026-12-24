@@ -32,8 +32,8 @@ const TOKEN = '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';
 const portkeyKey = process.env.HB_CODEX_API_KEY;
 const readCommand = IS_WINDOWS ? 'Get-Content -LiteralPath fixture.txt' : 'cat fixture.txt';
 
-// By default only the model is scripted. Codex generates the hook payloads and applies the decisions.
-function responsesServer(requests: string[], apiKey?: string) {
+// Keep the Harbor key outside Codex and inspect what reaches the live model.
+function portkeyProxy(requests: string[]) {
   return Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -43,52 +43,14 @@ function responsesServer(requests: string[], apiKey?: string) {
         return new Response(null, { status: 404 });
       }
       const body = await request.text();
-      const { input, tools } = JSON.parse(body) as {
-        input: { type: string }[];
-        tools: { name?: string }[];
-      };
-      requests.push(JSON.stringify(input));
-      if (apiKey) {
-        // Keep the Harbor key outside the agent and never forward an unmasked fixture.
-        if (body.includes(TOKEN)) return new Response(null, { status: 400 });
-        return fetchAuthenticated('https://api.portkey.ai/v1/responses', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-portkey-api-key': apiKey },
-          body,
-          signal: AbortSignal.timeout(90000),
-        });
-      }
-      const result = input.some((item) => item.type === 'function_call_output');
-      const useExec = tools.some((tool) => tool.name === 'exec_command');
-      const item = result
-        ? {
-            type: 'message',
-            id: 'msg_1',
-            role: 'assistant',
-            content: [{ type: 'output_text', text: 'Done' }],
-          }
-        : {
-            type: 'function_call',
-            name: useExec ? 'exec_command' : 'shell_command',
-            call_id: 'call_1',
-            id: 'fc_1',
-            arguments: JSON.stringify(
-              useExec ? { cmd: readCommand, login: false } : { command: readCommand, login: false },
-            ),
-          };
-      const response = { id: result ? 'resp_2' : 'resp_1', object: 'response' };
-      const events = [
-        { type: 'response.created', response },
-        { type: 'response.output_item.done', item },
-        {
-          type: 'response.completed',
-          response: { ...response, status: 'completed', output: [item] },
-        },
-      ];
-      return new Response(
-        events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
-        { headers: { 'Content-Type': 'text/event-stream' } },
-      );
+      requests.push(body);
+      if (!portkeyKey || body.includes(TOKEN)) return new Response(null, { status: 400 });
+      return fetchAuthenticated('https://api.portkey.ai/v1/responses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-portkey-api-key': portkeyKey },
+        body,
+        signal: AbortSignal.timeout(90000),
+      });
     },
   });
 }
@@ -113,10 +75,10 @@ describe.skipIf(!codex && !portkeyKey)('sonar integrate codex with real Codex', 
     await harness.dispose();
   });
 
-  async function run(prompt: string, apiKey?: string) {
+  async function run(prompt: string) {
     if (!codex) throw new Error('Codex is required');
     const requests: string[] = [];
-    const server = responsesServer(requests, apiKey);
+    const server = portkeyProxy(requests);
     try {
       const child = Bun.spawn(
         [
@@ -127,11 +89,11 @@ describe.skipIf(!codex && !portkeyKey)('sonar integrate codex with real Codex', 
           '--sandbox',
           'read-only',
           '-m',
-          apiKey ? 'gpt-6.1-terra' : 'gpt-5.4',
+          'gpt-6.1-terra',
           '-c',
-          'model_provider="fixture"',
+          'model_provider="portkey"',
           '-c',
-          'model_providers.fixture={name="Fixture",wire_api="responses",base_url="http://127.0.0.1:' +
+          'model_providers.portkey={name="Portkey",wire_api="responses",base_url="http://127.0.0.1:' +
             server.port +
             '/v1"}',
           prompt,
@@ -152,7 +114,7 @@ describe.skipIf(!codex && !portkeyKey)('sonar integrate codex with real Codex', 
           }),
           stdout: 'pipe',
           stderr: 'pipe',
-          timeout: apiKey ? 150000 : 30000,
+          timeout: 150000,
         },
       );
       const [code, out, err] = await Promise.all([
@@ -174,35 +136,31 @@ describe.skipIf(!codex && !portkeyKey)('sonar integrate codex with real Codex', 
     expect(result.requests).toHaveLength(0);
   }, 40000);
 
-  it('lets a clean prompt and file through', async () => {
-    harness.cwd.writeFile('fixture.txt', 'clean-file-marker');
-    const result = await run('Read fixture.txt');
-    expect(result.out).toContain('Done');
-    expect(result.requests[0]).toContain('Read fixture.txt');
-    expect(result.requests[1]).toContain('clean-file-marker');
-    expect(result.requests[1]).not.toContain('Secrets were redacted');
-  }, 40000);
-
-  it('sends only masked tool output to the model', async () => {
-    harness.cwd.writeFile('fixture.txt', 'before ' + TOKEN + ' after\n');
-    const result = await run('Read fixture.txt');
-    expect(result.out).toContain('Done');
-    expect(result.requests[1]).toMatch(/before ghp\*+ after/);
-    expect(result.requests[1]).toContain('[SonarQube] Secrets were redacted');
-    expect(result.requests.join('')).not.toContain(TOKEN);
-  }, 40000);
+  async function readFileWithCodex(contents: string) {
+    const marker = crypto.randomUUID();
+    harness.cwd.writeFile('fixture.txt', marker + ' ' + contents + '\n');
+    const result = await run(
+      'Run `' + readCommand + '` once. Reply with only the first word of the file, then stop.',
+    );
+    expect(result.out).toContain(marker);
+    return result.requests.join('\n');
+  }
 
   it.skipIf(!portkeyKey)(
-    'redacts file secrets in a live Portkey-backed Codex turn',
+    'lets a clean prompt and file through',
     async () => {
-      const marker = crypto.randomUUID();
-      harness.cwd.writeFile('fixture.txt', marker + ' ' + TOKEN + '\n');
-      const result = await run(
-        'Run `' + readCommand + '` once. Reply with only the first word of the file, then stop.',
-        portkeyKey,
-      );
-      expect(result.out).toContain(marker);
-      const inputs = result.requests.join('');
+      const inputs = await readFileWithCodex('clean-file-marker');
+      expect(inputs).toContain('clean-file-marker');
+      expect(inputs).not.toContain('[SonarQube] Secrets were redacted');
+    },
+    160000,
+  );
+
+  it.skipIf(!portkeyKey)(
+    'sends only masked tool output to the model',
+    async () => {
+      const inputs = await readFileWithCodex('before ' + TOKEN + ' after');
+      expect(inputs).toMatch(/before ghp\*+ after/);
       expect(inputs).toContain('[SonarQube] Secrets were redacted');
       expect(inputs).not.toContain(TOKEN);
     },
