@@ -102,6 +102,16 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
           await harness.dispose();
         });
 
+        it('reports the installed secrets binary and Claude integration in system status', async () => {
+          const result = await harness.run('system status --format json', { extraEnv });
+          expect(result.exitCode, result.stderr).toBe(0);
+          const status = JSON.parse(result.stdout);
+          expect(status.binaries).toContainEqual(expect.objectContaining({ id: 'sonar-secrets' }));
+          expect(status.integrations).toContainEqual(
+            expect.objectContaining({ id: 'claude-code' }),
+          );
+        }, 30_000);
+
         it(
           'Claude blocks a prompt containing a secret',
           async () => {
