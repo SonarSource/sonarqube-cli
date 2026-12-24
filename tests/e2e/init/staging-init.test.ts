@@ -30,7 +30,7 @@ import {
   projectExists,
   STAGING_REGIONS,
   stagingConfig,
-  uniqueProjectKey,
+  temporaryProjectKey,
 } from '../_common/staging';
 
 const HOOK_TIMEOUT_MS = 30_000;
@@ -60,7 +60,7 @@ for (const region of STAGING_REGIONS) {
     }, HOOK_TIMEOUT_MS);
 
     async function newProject(): Promise<string> {
-      const projectKey = uniqueProjectKey('sonarqube-cli-its-init');
+      const projectKey = temporaryProjectKey('init');
       // Track before creating so a half-created project is still cleaned up.
       projectKeys.push(projectKey);
       await createProject(cfg, projectKey);
@@ -167,7 +167,7 @@ for (const region of STAGING_REGIONS) {
     it(
       'warns when the linked project no longer exists and leaves the config as it is',
       async () => {
-        const missing = uniqueProjectKey('sonarqube-cli-its-never-created');
+        const missing = temporaryProjectKey('never-created');
         harness.cwd.writeFile(
           CONFIG_FILE,
           JSON.stringify(
