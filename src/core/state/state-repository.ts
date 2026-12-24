@@ -276,8 +276,11 @@ export function loadState(cliVersion?: string): CliState {
     return getDefaultState(cliVersion ?? VERSION);
   }
 
-  if (cachedReadFailure !== null && cachedReadFailure.fingerprint === stateFileFingerprint()) {
-    throw cachedReadFailure.error;
+  if (cachedReadFailure !== null) {
+    const currentFingerprint = stateFileFingerprint();
+    if (cachedReadFailure.fingerprint === currentFingerprint) {
+      throw cachedReadFailure.error;
+    }
   }
 
   let lastError: unknown;
