@@ -81,6 +81,7 @@ export function stagingConfig(region: StagingRegion): StagingConfig {
       SONARQUBE_CLI_SERVER: descriptor.serverUrl,
       [descriptor.cloudUrlEnv]: descriptor.serverUrl,
       [descriptor.cloudApiUrlEnv]: descriptor.apiUrl,
+      SONAR_SECRETS_SONARCLOUD_URL: descriptor.serverUrl,
     },
   };
 }
