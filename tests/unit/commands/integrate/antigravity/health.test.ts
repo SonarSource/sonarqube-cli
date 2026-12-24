@@ -22,10 +22,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { checkAntigravitySecretsHookFile } from '@/commands/integrate/antigravity/health.ts';
 import {
+  extractScriptPathFromHookCommand,
   formatAntigravityHookCommand,
   hookScriptName,
   resolveAntigravityHooksJsonPathForScope,
@@ -47,6 +48,31 @@ describe('resolveAntigravityHooksJsonPathForScope', () => {
     expect(resolveAntigravityHooksJsonPathForScope('global', '/ignored')).toBe(
       ANTIGRAVITY_GLOBAL_HOOKS_JSON,
     );
+  });
+});
+
+describe('Antigravity hook commands on Windows', () => {
+  const originalPlatform = process.platform;
+
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform });
+  });
+
+  it('formats and parses the hook command with -ExecutionPolicy Bypass', () => {
+    const command = formatAntigravityHookCommand('C:\\x\\pretool-secrets.ps1');
+    expect(command).toBe(
+      'powershell -NoProfile -ExecutionPolicy Bypass -File "C:/x/pretool-secrets.ps1"',
+    );
+    expect(extractScriptPathFromHookCommand(command)).toBe('C:/x/pretool-secrets.ps1');
+  });
+
+  it('still parses legacy commands without -ExecutionPolicy Bypass', () => {
+    const command = 'powershell -NoProfile -File "C:/x/pretool-secrets.ps1"';
+    expect(extractScriptPathFromHookCommand(command)).toBe('C:/x/pretool-secrets.ps1');
   });
 });
 
