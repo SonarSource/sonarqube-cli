@@ -39,6 +39,7 @@ import { errAsync, okAsync } from '@/core/result.ts';
 
 import * as cagSubscriber from '../../../../src/commands/hook/context-augmentation-hook-subscriber.ts';
 import * as hookOutput from '../../../../src/commands/hook/format-sqaa-hook-context.ts';
+import * as noticeModule from '../../../../src/commands/hook/other-connection-hook-notice.ts';
 import * as stdinModule from '../../../../src/commands/hook/stdin.ts';
 import { discoveredProjects, projectMapping } from '../../../_common/discovered-projects.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
@@ -303,7 +304,7 @@ describe('agentPostToolUse', () => {
     });
   });
 
-  it('returns without output when the owning project is recorded against another organization', async () => {
+  it('hands the other-connection notice the recorded project when the owning project is recorded against another organization', async () => {
     discoverProjectsSpy.mockResolvedValue(
       discoveredProjects(projectMapping('root-project'), {
         ...projectMapping('nested-project', join(process.cwd(), 'src')),
@@ -311,10 +312,21 @@ describe('agentPostToolUse', () => {
       }),
     );
 
-    await agentPostToolUse(ctx);
+    // The real notice writes state, which this file does not isolate.
+    const noticeSpy = spyOn(noticeModule, 'takeOtherConnectionNotice').mockReturnValue(undefined);
 
-    expect(createAnalysisSpy).not.toHaveBeenCalled();
-    expect(stdoutSpy).not.toHaveBeenCalled();
+    try {
+      await agentPostToolUse(ctx);
+
+      expect(createAnalysisSpy).not.toHaveBeenCalled();
+      expect(stdoutSpy).not.toHaveBeenCalled();
+      expect(noticeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ organization: 'other-org' }),
+        FAKE_AUTH,
+      );
+    } finally {
+      noticeSpy.mockRestore();
+    }
   });
 
   it('returns without output when the edited file is outside every project root', async () => {

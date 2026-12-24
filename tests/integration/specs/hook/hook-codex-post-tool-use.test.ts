@@ -44,6 +44,18 @@ function oneHourAgoIso(): string {
   return new Date(Date.now() - 60 * 60 * 1000).toISOString();
 }
 
+function readRecordedNotices(harness: TestHarness): Record<string, string> {
+  const state = harness.stateJsonFile.asJson() as {
+    config: { otherConnectionNotices: Record<string, string> };
+  };
+  return state.config.otherConnectionNotices;
+}
+
+interface CodexOutput {
+  systemMessage?: string;
+  hookSpecificOutput: { additionalContext: string };
+}
+
 describe('sonar hook codex-post-tool-use', () => {
   let harness: TestHarness;
 
@@ -319,5 +331,43 @@ describe('sonar hook codex-post-tool-use', () => {
       expect(commandEvent.event_payload.project_uuid).toBe(`AY${TEST_PROJECT}legacy`);
     },
     { timeout: 15000 },
+  );
+
+  it(
+    'says that the project records another server than the active connection',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      commitFile(
+        harness.cwd.path,
+        '.sonar-config.json',
+        JSON.stringify({
+          project: {
+            path: '.',
+            serverUrl: 'https://sonar.other.example',
+            projectKey: TEST_PROJECT,
+          },
+        }),
+      );
+      harness.cwd.writeFile('src/main.ts', 'const x = 1;');
+
+      const first = await harness.run('hook codex-post-tool-use');
+      harness.state().withOtherConnectionNotices(readRecordedNotices(harness));
+      const second = await harness.run('hook codex-post-tool-use');
+
+      const firstOutput = JSON.parse(first.stdout) as CodexOutput;
+      const secondOutput = JSON.parse(second.stdout) as CodexOutput;
+      expect(firstOutput.systemMessage).toContain(
+        'this project uses https://sonar.other.example, but you are connected to',
+      );
+      expect(firstOutput.hookSpecificOutput.additionalContext).toContain(
+        'src/main.ts (other-connection)',
+      );
+      expect(secondOutput.systemMessage).toBeUndefined();
+      expect(secondOutput.hookSpecificOutput.additionalContext).toContain(
+        'src/main.ts (other-connection)',
+      );
+    },
+    { timeout: 30000 },
   );
 });

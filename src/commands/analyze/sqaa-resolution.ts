@@ -21,7 +21,10 @@
 // Connection and project-key resolution for SQAA commands.
 
 import { isSonarQubeCloud, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { authMatchesRecordedConnection } from '@/core/auth/recorded-connection.ts';
+import {
+  authMatchesRecordedConnection,
+  type RecordedConnection,
+} from '@/core/auth/recorded-connection.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
 import type {
@@ -65,6 +68,8 @@ export type SqaaResolution =
       groups: SqaaProjectGroup[];
       ignored: IgnoredFile[];
       projectRoots: string[];
+      /** Recorded by the first project skipped for belonging to another connection. */
+      otherConnection?: RecordedConnection;
     }
   | { kind: 'no-org'; explicitProject: boolean }
   | { kind: 'no-project' };
@@ -138,6 +143,7 @@ export async function resolveSqaaConnectionAndProject(
     return { kind: 'no-project' };
   }
 
+  const skipped = otherConnectionGroups.at(0)?.mapping;
   for (const { mapping } of groups) noteProject(auth, mapping.projectKey);
   if (groups.length === 0 && noteFocusedProject) {
     // From a monorepo root, the focus would otherwise be every linked project.
@@ -163,6 +169,10 @@ export async function resolveSqaaConnectionAndProject(
       ),
     ],
     projectRoots: focused.projects.map((mapping) => mapping.projectRoot),
+    otherConnection: skipped && {
+      serverUrl: skipped.serverUrl,
+      organization: skipped.organization,
+    },
   };
 }
 

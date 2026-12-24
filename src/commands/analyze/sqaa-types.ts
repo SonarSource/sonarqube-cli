@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import type { Console } from '@/core/ui/console.ts';
@@ -101,6 +102,8 @@ export interface SqaaResolvedRun {
   ignored: IgnoredFile[];
   /** Every root the files were matched against, so an error about `outside-project` files can name them. */
   projectRoots: string[];
+  /** Recorded by the first project skipped for belonging to another connection. */
+  otherConnection?: RecordedConnection;
 }
 
 export interface PreparedSqaaRun {
@@ -113,6 +116,8 @@ export interface PreparedSqaaRun {
   branch?: string;
   wireDepth?: SqaaDeepWireDepth;
   displayDepth: SqaaAnalysisDepth;
+  /** Set only when nothing is analyzed because a project records another connection. */
+  otherConnection?: RecordedConnection;
 }
 
 export type SqaaPreparedRunOptions = AnalyzeSqaaRunOptions & {

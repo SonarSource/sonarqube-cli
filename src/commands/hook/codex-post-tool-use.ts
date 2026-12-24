@@ -20,13 +20,12 @@
 
 // PostToolUse callback handler for Codex — runs git change-set SQAA after apply_patch.
 
-import { buildSqaaJsonReport } from '@/commands/analyze/sqaa.ts';
 import {
   recordSqaaAnalysisTelemetry,
   SQAA_CODEX_POST_TOOL_USE_CALLER_COMMAND,
   SQAA_HOOK_TELEMETRY_EXIT_CODE,
 } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
-import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
+import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
 import { isSonarQubeCloud } from '@/core/auth/auth-resolver.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import logger from '@/core/observability/logger.ts';
@@ -34,8 +33,10 @@ import logger from '@/core/observability/logger.ts';
 import {
   formatSqaaJsonReportForHook,
   writePostToolUseHookOutput,
+  writePostToolUseUserMessage,
 } from './format-sqaa-hook-context.ts';
 import type { HookCommandResult } from './hook-command-result.ts';
+import { takeOtherConnectionNotice } from './other-connection-hook-notice.ts';
 import { readStdinJson } from './stdin.ts';
 import { emitVortexUnavailableHookNotice } from './vortex-unavailable-hook-notice.ts';
 
@@ -65,18 +66,21 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
   const { auth } = connection;
 
   const runStart = performance.now();
-  let report: SqaaJsonReport | null;
+  let run: Awaited<ReturnType<typeof runSqaaAnalysis>>;
   try {
     // No `project`: the change set is split across the projects that own its files, and a
     // repository with none configured skips without output.
-    report = await buildSqaaJsonReport(
+    run = await runSqaaAnalysis(
       { force: true, format: 'json', forcedDepth: 'STANDARD' },
       connection,
       {
+        console: ctx.console,
+        format: 'json',
+        requireProject: false,
+        silentSkip: true,
         telemetryCallerCommand: SQAA_CODEX_POST_TOOL_USE_CALLER_COMMAND,
         telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
         telemetryCtx: ctx,
-        silentSkip: true,
       },
     );
   } catch (err) {
@@ -92,7 +96,8 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
     return { agentSessionId: fromHook };
   }
 
-  if (!report) return { agentSessionId: fromHook };
+  if (!run) return { agentSessionId: fromHook };
+  const report = buildSqaaRunReport(run.prepared, run.tally);
 
   if (report.globalError?.kind === 'forbidden') {
     await emitVortexUnavailableHookNotice(connection);
@@ -100,8 +105,12 @@ export async function codexPostToolUse(ctx: CommandInvocationContext): Promise<H
   }
 
   try {
+    const recorded = run.prepared.otherConnection;
+    const notice = recorded && takeOtherConnectionNotice(recorded, auth);
     const text = formatSqaaJsonReportForHook(report);
-    if (text) {
+    if (notice) {
+      writePostToolUseUserMessage(notice, text);
+    } else if (text) {
       writePostToolUseHookOutput(text);
     }
   } catch (err) {

@@ -77,10 +77,13 @@ export function createPostToolUseHook(
           ? analyzeEditedSqaaFile(filePaths[0], ctx, options.callerCommand)
           : analyzeEditedSqaaFiles(filePaths, ctx, options.callerCommand);
       const result = await analyze;
-      const context =
-        result?.kind === 'forbidden'
-          ? await resolveVortexUnavailableHookNotice(result.connection)
-          : result?.context;
+      let context: string | undefined;
+      if (result?.kind === 'forbidden') {
+        context = await resolveVortexUnavailableHookNotice(result.connection);
+      } else {
+        // The OpenCode and Pi plugins already tell the agent to report the context to the user.
+        context = result?.kind === 'notice' ? result.message : result?.context;
+      }
       writeResult(context === undefined ? {} : { context });
     } catch (err) {
       logger.debug(`${options.logPrefix} failed: ${(err as Error).message}`);

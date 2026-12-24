@@ -34,6 +34,7 @@ import { closeTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts'
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
 import type { HookCommandResult } from '../hook-command-result.ts';
+import { takeOtherConnectionNotice } from '../other-connection-hook-notice.ts';
 import { readStdinJson } from '../stdin.ts';
 import { claudeAdapter, claudeCodexAdapter } from './agent-adapters/claude-codex-adapter.ts';
 import { copilotAdapter } from './agent-adapters/copilot-adapter.ts';
@@ -124,7 +125,12 @@ async function resolveStopAnalysis(
   if (!adapter.supportsSystemMessage) turn.notice = undefined;
   let output: StopOutput | null = null;
   try {
-    output = await analyzeTurn(ctx, session, { cwd: input.cwd, turn, connection });
+    output = await analyzeTurn(ctx, session, {
+      cwd: input.cwd,
+      turn,
+      connection,
+      supportsSystemMessage: adapter.supportsSystemMessage === true,
+    });
     return output;
   } catch (error) {
     resetAnalysisCounterIfIdle(session);
@@ -141,10 +147,12 @@ async function analyzeTurn(
     cwd,
     turn,
     connection,
+    supportsSystemMessage,
   }: {
     cwd: string;
     turn: TurnChanges;
     connection: NonNullable<Awaited<ReturnType<CommandInvocationContext['resolveConnection']>>>;
+    supportsSystemMessage: boolean;
   },
 ): Promise<StopOutput | null> {
   if (turn.emptyReason) {
@@ -195,7 +203,12 @@ async function analyzeTurn(
         },
         run?.tally.globalError,
       );
-      return skipStopAnalysis(session, 'no complete analysis result is available');
+      skipStopAnalysis(session, 'no complete analysis result is available');
+      // Only agents with a system message can be told without forcing another turn.
+      const recorded = run?.prepared.otherConnection;
+      const notice =
+        supportsSystemMessage && recorded && takeOtherConnectionNotice(recorded, connection.auth);
+      return notice ? { findings: '', systemMessage: notice } : null;
     }
     // Another agent or the user edited files during analysis, so these results are outdated.
     if ((await fingerprintGitChangeSet(cwd, options)) !== fingerprint) {

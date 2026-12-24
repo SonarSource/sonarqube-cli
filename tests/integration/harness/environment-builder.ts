@@ -511,6 +511,14 @@ export class EnvironmentBuilder {
     return this;
   }
 
+  /** Carries the other-connection warning throttle into the next run, which rewrites state. */
+  withOtherConnectionNotices(notices: CliState['config']['otherConnectionNotices']): this {
+    this.installedFeatureSeeds.push((state) => {
+      state.config.otherConnectionNotices = notices;
+    });
+    return this;
+  }
+
   /**
    * Registers a declaratively tracked Context Augmentation feature for a
    * project. This mirrors the state consumed by `sonar context`.

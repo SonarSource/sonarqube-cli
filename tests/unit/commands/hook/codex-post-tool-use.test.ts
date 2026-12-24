@@ -30,7 +30,7 @@ import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { okAsync } from '@/core/result.ts';
 
-import * as sqaaModule from '../../../../src/commands/analyze/sqaa.ts';
+import * as sqaaModule from '../../../../src/commands/analyze/sqaa-run.ts';
 import * as hookOutput from '../../../../src/commands/hook/format-sqaa-hook-context.ts';
 import * as stdinModule from '../../../../src/commands/hook/stdin.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
@@ -47,7 +47,8 @@ const FAKE_AUTH = new ResolvedAuth({
 describe('codexPostToolUse', () => {
   let stdoutSpy: ReturnType<typeof spyOn>;
   let resolveAuthSpy: ReturnType<typeof spyOn>;
-  let buildSqaaJsonReportSpy: ReturnType<typeof spyOn>;
+  let runSqaaAnalysisSpy: ReturnType<typeof spyOn>;
+  let buildSqaaRunReportSpy: ReturnType<typeof spyOn>;
   let emitSqaaAnalysisTelemetrySpy: ReturnType<typeof spyOn>;
   let readStdinJsonSpy: ReturnType<typeof spyOn>;
   let ctx: CommandInvocationContext;
@@ -62,7 +63,11 @@ describe('codexPostToolUse', () => {
     readStdinJsonSpy = spyOn(stdinModule, 'readStdinJson').mockRejectedValue(
       new Error('no stdin in unit test'),
     );
-    buildSqaaJsonReportSpy = spyOn(sqaaModule, 'buildSqaaJsonReport').mockResolvedValue({
+    runSqaaAnalysisSpy = spyOn(sqaaModule, 'runSqaaAnalysis').mockResolvedValue({
+      prepared: {},
+      tally: {},
+    } as Awaited<ReturnType<typeof sqaaModule.runSqaaAnalysis>>);
+    buildSqaaRunReportSpy = spyOn(sqaaModule, 'buildSqaaRunReport').mockReturnValue({
       files: [{ path: 'src/foo.ts', issues: [], errors: null }],
       ignored: [],
       failures: [],
@@ -79,7 +84,8 @@ describe('codexPostToolUse', () => {
   afterEach(() => {
     stdoutSpy.mockRestore();
     resolveAuthSpy.mockRestore();
-    buildSqaaJsonReportSpy.mockRestore();
+    runSqaaAnalysisSpy.mockRestore();
+    buildSqaaRunReportSpy.mockRestore();
     emitSqaaAnalysisTelemetrySpy.mockRestore();
     readStdinJsonSpy.mockRestore();
     Object.defineProperty(process.stdin, 'isTTY', {
@@ -109,14 +115,17 @@ describe('codexPostToolUse', () => {
   it('writes additionalContext when change-set analysis finds no issues', async () => {
     await codexPostToolUse(ctx);
 
-    expect(buildSqaaJsonReportSpy).toHaveBeenCalledWith(
+    expect(runSqaaAnalysisSpy).toHaveBeenCalledWith(
       { force: true, format: 'json', forcedDepth: 'STANDARD' },
       expect.objectContaining({ auth: expect.objectContaining({ connectionType: 'cloud' }) }),
       {
+        console: ctx.console,
+        format: 'json',
+        requireProject: false,
+        silentSkip: true,
         telemetryCallerCommand: SQAA_CODEX_POST_TOOL_USE_CALLER_COMMAND,
         telemetryProcessExitCode: SQAA_HOOK_TELEMETRY_EXIT_CODE,
         telemetryCtx: ctx,
-        silentSkip: true,
       },
     );
     expect(stdoutSpy).toHaveBeenCalledTimes(1);
@@ -126,7 +135,7 @@ describe('codexPostToolUse', () => {
   });
 
   it('surfaces per-file analysis errors when totalIssues is zero', async () => {
-    buildSqaaJsonReportSpy.mockResolvedValue({
+    buildSqaaRunReportSpy.mockReturnValue({
       files: [
         {
           path: 'src/foo.ts',
@@ -149,7 +158,7 @@ describe('codexPostToolUse', () => {
   });
 
   it('includes multi-file issue details in additionalContext', async () => {
-    buildSqaaJsonReportSpy.mockResolvedValue({
+    buildSqaaRunReportSpy.mockReturnValue({
       files: [
         {
           path: 'src/a.ts',
@@ -179,7 +188,7 @@ describe('codexPostToolUse', () => {
   });
 
   it('skips output when no project is configured', async () => {
-    buildSqaaJsonReportSpy.mockResolvedValue(null);
+    runSqaaAnalysisSpy.mockResolvedValue(null);
 
     await codexPostToolUse(ctx);
 
@@ -189,7 +198,7 @@ describe('codexPostToolUse', () => {
   it('leaves project resolution to the analysis, so each file goes to the project that owns it', async () => {
     await codexPostToolUse(ctx);
 
-    const [options] = buildSqaaJsonReportSpy.mock.calls[0];
+    const [options] = runSqaaAnalysisSpy.mock.calls[0];
     expect(options).not.toHaveProperty('project');
   });
 
@@ -207,7 +216,7 @@ describe('codexPostToolUse', () => {
 
     await codexPostToolUse(ctx);
 
-    expect(buildSqaaJsonReportSpy).toHaveBeenCalledWith(
+    expect(runSqaaAnalysisSpy).toHaveBeenCalledWith(
       { force: true, format: 'json', forcedDepth: 'STANDARD' },
       expect.objectContaining({ auth: expect.objectContaining({ connectionType: 'on-premise' }) }),
       expect.objectContaining({
@@ -232,12 +241,12 @@ describe('codexPostToolUse', () => {
 
     await codexPostToolUse(ctx);
 
-    expect(buildSqaaJsonReportSpy).not.toHaveBeenCalled();
+    expect(runSqaaAnalysisSpy).not.toHaveBeenCalled();
     expect(stdoutSpy).not.toHaveBeenCalled();
   });
 
   it('skips output on empty change set', async () => {
-    buildSqaaJsonReportSpy.mockResolvedValue({
+    buildSqaaRunReportSpy.mockReturnValue({
       files: [],
       ignored: [],
       failures: [],
@@ -252,7 +261,7 @@ describe('codexPostToolUse', () => {
   });
 
   it('does not throw when buildSqaaJsonReport fails', async () => {
-    buildSqaaJsonReportSpy.mockRejectedValue(new Error('git failed'));
+    runSqaaAnalysisSpy.mockRejectedValue(new Error('git failed'));
 
     await codexPostToolUse(ctx);
 
@@ -283,7 +292,7 @@ describe('codexPostToolUse', () => {
   });
 
   it('skips output when buildSqaaJsonReport returns null', async () => {
-    buildSqaaJsonReportSpy.mockResolvedValue(null);
+    runSqaaAnalysisSpy.mockResolvedValue(null);
 
     await codexPostToolUse(ctx);
 

@@ -52,6 +52,8 @@ export async function devinPostToolUse(ctx: CommandInvocationContext): Promise<H
     );
     if (result.decision === 'context') {
       writePostToolUseHookOutput(result.additionalContext);
+    } else if (result.decision === 'notice') {
+      writePostToolUseHookOutput(`Tell the user: ${result.message}`);
     }
   } catch (err) {
     logger.debug(`devin-post-tool-use failed: ${(err as Error).message}`);
