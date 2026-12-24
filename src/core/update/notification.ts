@@ -20,6 +20,7 @@
 
 import type { Command } from 'commander';
 
+import { getBooleanConfigValue } from '@/core/config/config-repository.ts';
 import type { CliUpdateCheckState } from '@/core/state/state.ts';
 import { loadState, updateState } from '@/core/state/state-manager.ts';
 import { TELEMETRY_FLUSH_MODE_ENV } from '@/core/telemetry';
@@ -118,7 +119,10 @@ export class UpdateNotifier {
       const latestVersion = new Version(resolved.latestVersion);
       const latestNoBuild = latestVersion.noBuild.text;
 
-      if (!latestVersion.noBuild.isNewerThan(currentVersion)) {
+      if (
+        !latestVersion.noBuild.isNewerThan(currentVersion) ||
+        !getBooleanConfigValue('update.notice.enabled', true)
+      ) {
         return;
       }
 

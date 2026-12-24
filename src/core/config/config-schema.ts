@@ -156,6 +156,13 @@ export const CONFIG_KEY_DEFINITIONS = [
     allowedValues: BOOLEAN_ALLOWED_VALUES,
   },
   {
+    key: 'update.notice.enabled',
+    sensitive: false,
+    description:
+      'Whether commands show the notice that a new version of SonarQube CLI is available. Does not affect update checks or sonar update. Default: true.',
+    allowedValues: BOOLEAN_ALLOWED_VALUES,
+  },
+  {
     key: 'telemetry.enabled',
     sensitive: false,
     description: 'Whether anonymous usage telemetry is collected.',
