@@ -25,7 +25,7 @@
  */
 
 const SEARCH_INDEX_TIMEOUT_MS = 30_000;
-const SEARCH_REQUEST_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_INDEX_POLL_MS = 500;
 const SEARCH_MAX_BACKOFF_MS = 5_000;
 
@@ -128,6 +128,7 @@ export async function projectExists(cfg: StagingConfig, projectKey: string): Pro
   const params = new URLSearchParams({ component: projectKey });
   const response = await fetch(`${cfg.serverUrl}/api/components/show?${params.toString()}`, {
     headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok && response.status !== 404) {
     const body = await response.text().catch(() => '');
@@ -212,11 +213,7 @@ async function waitForProject(
   let backoffMs = SEARCH_INDEX_POLL_MS;
   for (;;) {
     const remainingMs = Math.max(deadline - Date.now(), 1);
-    const attempt = await searchProject(
-      cfg,
-      projectKey,
-      Math.min(remainingMs, SEARCH_REQUEST_TIMEOUT_MS),
-    );
+    const attempt = await searchProject(cfg, projectKey, Math.min(remainingMs, REQUEST_TIMEOUT_MS));
     if (attempt.found) {
       return;
     }
