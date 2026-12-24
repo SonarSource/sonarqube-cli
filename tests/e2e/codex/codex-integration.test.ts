@@ -30,8 +30,6 @@ import { IS_WINDOWS, TestHarness } from '../../integration/harness';
 const TOKEN = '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';
 
 const portkeyKey = process.env.HB_CODEX_API_KEY;
-const readCommand = IS_WINDOWS ? 'Get-Content -LiteralPath fixture.txt' : 'cat fixture.txt';
-
 // Keep the Harbor key outside Codex and inspect what reaches the live model.
 function portkeyProxy(requests: string[]) {
   return Bun.serve({
@@ -82,6 +80,10 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
 
   async function run(prompt: string) {
     if (!codex) throw new Error('Codex is required');
+    const fixtureArgs = [
+      join(import.meta.dir, 'read-fixture.ts'),
+      join(harness.cwd.path, 'fixture.txt'),
+    ];
     const requests: string[] = [];
     const server = portkeyProxy(requests);
     try {
@@ -93,6 +95,8 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
           '--dangerously-bypass-hook-trust',
           '--sandbox',
           'read-only',
+          '-c',
+          `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(fixtureArgs)},required=true}`,
           '-m',
           'gpt-6.1-terra',
           '-c',
@@ -145,7 +149,7 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
     const marker = crypto.randomUUID();
     harness.cwd.writeFile('fixture.txt', marker + ' ' + contents + '\n');
     const result = await run(
-      'Run `' + readCommand + '` once. Reply with only the first word of the file, then stop.',
+      'Call the read_fixture MCP tool once. Do not use the shell. Reply with the first word of the file, then stop.',
     );
     expect(result.out, result.err).toContain(marker);
     return result.requests.join('\n');
