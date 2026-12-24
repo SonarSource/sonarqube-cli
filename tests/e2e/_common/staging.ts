@@ -168,6 +168,20 @@ export async function isTokenValid(cfg: StagingConfig, token: string): Promise<b
   return valid;
 }
 
+const TOKEN_REVOCATION_TIMEOUT_MS = 10_000;
+const TOKEN_REVOCATION_POLL_MS = 500;
+
+/** Waits until staging rejects the token, which can take a moment after it was revoked. */
+export async function waitUntilTokenInvalid(cfg: StagingConfig, token: string): Promise<void> {
+  const deadline = Date.now() + TOKEN_REVOCATION_TIMEOUT_MS;
+  while (await isTokenValid(cfg, token)) {
+    if (Date.now() > deadline) {
+      throw new Error('Staging still accepts the token');
+    }
+    await Bun.sleep(TOKEN_REVOCATION_POLL_MS);
+  }
+}
+
 /** Builds a unique project key for a test run. */
 export function uniqueProjectKey(prefix: string): string {
   const random = Math.floor(Math.random() * 0x7fffffff);
