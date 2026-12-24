@@ -34,6 +34,7 @@ import {
   expectAgentPromptHint,
   expectNoAgentPromptHint,
 } from '../../../_common/agent-hint-assertions.js';
+import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.js';
 import { type CliResult, IS_WINDOWS, normalizePath, TestHarness } from '../../harness';
 import {
   type AntigravityHooksJson,
@@ -92,7 +93,7 @@ describe('integrate antigravity', () => {
         expect(command.includes(homePathNorm)).toBe(true);
         expect(command).toContain('.gemini/config/sonar/hooks');
         expect(json['sonar-secrets']?.enabled).toBe(true);
-        expect(json['sonar-secrets']?.PreToolUse?.[0]?.matcher).toBe('view_file');
+        expect(json['sonar-secrets']?.PreToolUse?.[0]?.matcher).toBe('read_file');
 
         const scriptBody = harness.userHome.file(...GLOBAL_HOOK_SCRIPT_PATH).asText();
         expect(scriptBody).toContain('sonar hook antigravity-pre-tool-use');
@@ -139,6 +140,30 @@ describe('integrate antigravity', () => {
         expect(headingCount).toBe(1);
       },
       { timeout: 60000 },
+    );
+
+    it(
+      'replaces the legacy view_file hook with a single read_file hook on upgrade',
+      async () => {
+        const install = await harness.run('integrate antigravity --non-interactive');
+        expect(install.exitCode).toBe(0);
+        const file = harness.userHome.file(...GLOBAL_HOOKS_JSON_PATH);
+        const config = file.asJson() as AntigravityHooksJson;
+        config['sonar-secrets']!.PreToolUse![0].matcher = 'view_file';
+        harness.userHome.writeFile(join(...GLOBAL_HOOKS_JSON_PATH), JSON.stringify(config));
+        const state = harness.stateJsonFile.asJson() as CliState;
+        state.config.cliVersion = '1.15.0';
+        harness.state().withRawState(JSON.stringify(state));
+
+        const result = await harness.run(POST_UPDATE_TRIGGER_COMMAND);
+
+        expect(result.exitCode).toBe(0);
+        const updated = file.asJson() as AntigravityHooksJson;
+        expect(updated['sonar-secrets']?.PreToolUse?.map((entry) => entry.matcher)).toEqual([
+          'read_file',
+        ]);
+      },
+      { timeout: 30000 },
     );
 
     it(
