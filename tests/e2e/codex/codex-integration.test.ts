@@ -97,8 +97,6 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
           'read-only',
           '-c',
           `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(fixtureArgs)},required=true}`,
-          '-m',
-          'gpt-6.1-terra',
           '-c',
           'model_provider="portkey"',
           '-c',
@@ -149,7 +147,7 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
     const marker = crypto.randomUUID();
     harness.cwd.writeFile('fixture.txt', marker + ' ' + contents + '\n');
     const result = await run(
-      'Call the read_fixture MCP tool once. Do not use the shell. Reply with the first word of the file, then stop.',
+      'Call the read_fixture MCP tool once. Do not use the shell. Return the complete tool output verbatim, including any notices, then stop.',
     );
     expect(result.out, result.err).toContain(marker);
     return result.requests.join('\n');
