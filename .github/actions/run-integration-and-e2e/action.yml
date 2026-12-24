@@ -132,7 +132,7 @@ runs:
         $bin = Join-Path $env:RUNNER_TEMP 'codex-e2e'
         New-Item -ItemType Directory -Force -Path $bin | Out-Null
         $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
-        foreach ($name in 'codex', 'codex-command-runner', 'codex-windows-sandbox-setup', 'codex-windows-sandbox-service') {
+        foreach ($name in 'codex', 'codex-code-mode-host', 'codex-command-runner', 'codex-windows-sandbox-setup', 'codex-windows-sandbox-service') {
           $asset = "$name-$arch-pc-windows-msvc.exe"
           Invoke-WebRequest "https://github.com/openai/codex/releases/latest/download/$asset" -OutFile "$bin/$name.exe"
         }
@@ -157,10 +157,12 @@ runs:
         set -eo pipefail
         bin="$RUNNER_TEMP/codex-e2e"
         mkdir -p "$bin"
-        asset="codex-$(uname -m)-unknown-linux-musl"
-        curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/openai/codex/releases/latest/download/$asset.tar.gz" |
-          tar -xz -C "$bin" "$asset"
-        mv "$bin/$asset" "$bin/codex"
+        for name in codex codex-code-mode-host; do
+          asset="$name-$(uname -m)-unknown-linux-musl"
+          curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/openai/codex/releases/latest/download/$asset.tar.gz" |
+            tar -xz -C "$bin" "$asset"
+          mv "$bin/$asset" "$bin/$name"
+        done
         "$bin/codex" --version
         echo "$bin" >> "$GITHUB_PATH"
 

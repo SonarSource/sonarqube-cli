@@ -45,19 +45,24 @@ function portkeyProxy(requests: string[]) {
       const body = await request.text();
       requests.push(body);
       if (!portkeyKey || body.includes(TOKEN)) return new Response(null, { status: 400 });
-      return fetchAuthenticated('https://api.portkey.ai/v1/responses', {
+      const upstream = await fetchAuthenticated('https://api.portkey.ai/v1/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-portkey-api-key': portkeyKey },
         body,
         signal: AbortSignal.timeout(90000),
       });
+      // Bun decodes the body. Let the server set the downstream framing.
+      const headers = new Headers();
+      const contentType = upstream.headers.get('content-type');
+      if (contentType) headers.set('content-type', contentType);
+      return new Response(upstream.body, { status: upstream.status, headers });
     },
   });
 }
 
 // Resolve before the harness adds its agent stubs to PATH.
 const codex = Bun.which('codex');
-describe.skipIf(!codex && !portkeyKey)('sonar integrate codex with real Codex', () => {
+describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
   let harness: TestHarness;
   beforeEach(async () => {
     harness = await TestHarness.create();
@@ -142,7 +147,7 @@ describe.skipIf(!codex && !portkeyKey)('sonar integrate codex with real Codex', 
     const result = await run(
       'Run `' + readCommand + '` once. Reply with only the first word of the file, then stop.',
     );
-    expect(result.out).toContain(marker);
+    expect(result.out, result.err).toContain(marker);
     return result.requests.join('\n');
   }
 
