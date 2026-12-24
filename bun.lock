@@ -7,7 +7,7 @@
       "dependencies": {
         "@clack/core": "1.5.1",
         "@modelcontextprotocol/sdk": "1.32.3",
-        "@sentry/bun": "11.25.0",
+        "@sentry/bun": "11.28.0",
         "@toon-format/toon": "2.3.1",
         "commander": "15.1.0",
         "js-yaml": "5.6.0",
@@ -188,9 +188,9 @@
 
     "@rollup/rollup-linux-x64-gnu": ["@rollup/rollup-linux-x64-gnu@4.63.1", "https://repox.jfrog.io/artifactory/api/npm/npm/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.63.1.tgz", { "os": "linux", "cpu": "x64" }, "sha512-gfI5T24WLLuFfSKw7Go/zDXjAAV0fny0swTaDv+WjK7vqcw4cRhFfdsyKL1n+ukI+ooBxn3bVQnyrn06WpI50w=="],
 
-    "@sentry/bun": ["@sentry/bun@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/bun/-/bun-11.25.0.tgz", { "dependencies": { "@sentry/bundler-plugins": "11.25.0", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.25.0", "@sentry/node": "11.25.0", "@sentry/server-runtime-injection": "11.25.0", "@sentry/server-utils": "11.25.0" } }, "sha512-uLvSF6IJiWHksfDc5yyJXQ4doGQwJVQ3Eh87ZFmgxNN6umUySnwINuvkyKeWlfPJanmSTuTPgP5NvIcAZkDL2g=="],
+    "@sentry/bun": ["@sentry/bun@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/bun/-/bun-11.28.0.tgz", { "dependencies": { "@sentry/bundler-plugins": "11.28.0", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.28.0", "@sentry/node": "11.28.0", "@sentry/server-runtime-injection": "11.28.0", "@sentry/server-utils": "11.28.0" } }, "sha512-GBnELrGi1OtWMHTe0i+pKigL14FO5rs63uXNufQ4q/P4dGwp5+7umWPKm3QnkFTgyB3FzyXeYsfCG7aD1jiB2w=="],
 
-    "@sentry/bundler-plugins": ["@sentry/bundler-plugins@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/bundler-plugins/-/bundler-plugins-11.25.0.tgz", { "dependencies": { "@sentry/core": "11.25.0", "glob": "^14.0.6", "magic-string": "~0.30.8 || ^1.0.0", "oxc-parser": "^0.152.0", "sentry": "^0.50.0" }, "peerDependencies": { "rollup": ">=3.2.0", "webpack": ">=5.1.0" }, "optionalPeers": ["rollup", "webpack"] }, "sha512-M+X7D09S1SDJ66iV52mCGHjFaF7YQ0xmZHgM3C507mhFur2ODS81xLyQ/cZVxNdD35gNLbXi7KcZNrifGREi9Q=="],
+    "@sentry/bundler-plugins": ["@sentry/bundler-plugins@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/bundler-plugins/-/bundler-plugins-11.28.0.tgz", { "dependencies": { "@sentry/core": "11.28.0", "glob": "^14.0.6", "magic-string": "~0.30.8 || ^1.0.0", "oxc-parser": "^0.152.0", "sentry": "^0.50.0" }, "peerDependencies": { "rollup": ">=3.2.0", "webpack": ">=5.1.0" }, "optionalPeers": ["rollup", "webpack"] }, "sha512-wY5j8HxVQAx1q/h5oe7vboaC18RU9UdG7ZN2pTMb1eTKr1u5RbWOIDPvX5E2CiFqWm4+/JfDoe1bbaL23F4z9g=="],
 
     "@sentry/cli": ["@sentry/cli@3.8.4", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/cli/-/cli-3.8.4.tgz", { "dependencies": { "progress": "^2.0.3", "proxy-from-env": "^1.1.0", "undici": "^6.22.0", "which": "^2.0.2" }, "optionalDependencies": { "@sentry/cli-darwin": "3.8.4", "@sentry/cli-linux-arm": "3.8.4", "@sentry/cli-linux-arm64": "3.8.4", "@sentry/cli-linux-i686": "3.8.4", "@sentry/cli-linux-x64": "3.8.4", "@sentry/cli-win32-arm64": "3.8.4", "@sentry/cli-win32-i686": "3.8.4", "@sentry/cli-win32-x64": "3.8.4" }, "hasInstallScript": true, "bin": { "sentry-cli": "bin/sentry-cli" } }, "sha512-fKA79pWpN+okwFlfIaQPEAtCz/3UbW7YSYZ8ECB4M8Kf6gbt+jTe2HI/1oa+5tSkL5MZ7lTdpnSQFLWTxFR9Og=="],
 
@@ -212,15 +212,15 @@
 
     "@sentry/conventions": ["@sentry/conventions@0.38.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/conventions/-/conventions-0.38.0.tgz", {}, "sha512-JMjECG8vRRZUffebxoqx9BVorVd0J0u4t9xJGY3E2VAGce47v/C6JutV+5muoEXHgDrx68OnMFaQA8qNeD/0tw=="],
 
-    "@sentry/core": ["@sentry/core@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/core/-/core-11.25.0.tgz", { "dependencies": { "@sentry/conventions": "^0.38.0" } }, "sha512-N07+U8TLxjw8KNjC+R2E7987jnLx/NI5hcK7nVQoSVih4+40J+fi92ZJnTGrcvwmVRzrofo1vCkl1BTvEv5Qew=="],
+    "@sentry/core": ["@sentry/core@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/core/-/core-11.28.0.tgz", { "dependencies": { "@sentry/conventions": "^0.38.0" } }, "sha512-IebFgw19/TPNorKvUY9GFjwTnKt5nSbgoc9qJLmsKIBMwMpQrCCN4JTjA/lG0hGCZarNPDrtRiqxBH/uxVsUUg=="],
 
-    "@sentry/node": ["@sentry/node@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/node/-/node-11.25.0.tgz", { "dependencies": { "@opentelemetry/api": "^1.9.1", "@sentry/bundler-plugins": "11.25.0", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.25.0", "@sentry/opentelemetry": "11.25.0", "@sentry/server-runtime-injection": "11.25.0", "@sentry/server-utils": "11.25.0" } }, "sha512-PWQgsP16ad3KXlATUPALR9idK8eM7+eHhEMD3eaI3QcJJRQQQAbPeih6OEMyvit6dagc/TLWs0I+SH16e8YTEQ=="],
+    "@sentry/node": ["@sentry/node@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/node/-/node-11.28.0.tgz", { "dependencies": { "@opentelemetry/api": "^1.9.1", "@sentry/bundler-plugins": "11.28.0", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.28.0", "@sentry/opentelemetry": "11.28.0", "@sentry/server-runtime-injection": "11.28.0", "@sentry/server-utils": "11.28.0" } }, "sha512-mvlrXL09P2spTpK/n0S+8Qr85qxBsKPiWPhhbYvGnJZnNCt65hKHqvFq7fg074Joy905E6CjE4+USZ1WRApEIA=="],
 
-    "@sentry/opentelemetry": ["@sentry/opentelemetry@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/opentelemetry/-/opentelemetry-11.25.0.tgz", { "dependencies": { "@sentry/conventions": "^0.38.0", "@sentry/core": "11.25.0" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0" } }, "sha512-+5VfzPmMCbaUg9+sL459GyYpzLCcmPN4ZJ5TyeGjp3IGLtN9BaDG4zeCscYmcGlf9XBSvgWSIAPLw4CWyUwSXg=="],
+    "@sentry/opentelemetry": ["@sentry/opentelemetry@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/opentelemetry/-/opentelemetry-11.28.0.tgz", { "dependencies": { "@sentry/conventions": "^0.38.0", "@sentry/core": "11.28.0" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0" } }, "sha512-TC2foPO/pTljX4uv+G6jledndvPH0rnauraHd8z704Cb0CxjPMl0Uzg0knGNZbKaq87Z+LY9zr/VCHMPhMxmxw=="],
 
-    "@sentry/server-runtime-injection": ["@sentry/server-runtime-injection@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/server-runtime-injection/-/server-runtime-injection-11.25.0.tgz", { "dependencies": { "@sentry/core": "11.25.0", "@sentry/server-utils": "11.25.0" } }, "sha512-9hAdm4x7KchDjDcVrrfF4qs2cMxigGBydDG0NZz0Cg4HUGHaVE+LB1xyLTLN+p5qrVcyZeHp6FQ2p3G+uB4mng=="],
+    "@sentry/server-runtime-injection": ["@sentry/server-runtime-injection@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/server-runtime-injection/-/server-runtime-injection-11.28.0.tgz", { "dependencies": { "@sentry/core": "11.28.0", "@sentry/server-utils": "11.28.0" } }, "sha512-H5ylLHRdNolYvzbjb4uKnaYiLTpHsZWY5xyHNcM2LOb6IZhV1/PDPUvJtHU10yHJZ1xYmsNL71/xEMHUqcBXbg=="],
 
-    "@sentry/server-utils": ["@sentry/server-utils@11.25.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/server-utils/-/server-utils-11.25.0.tgz", { "dependencies": { "@opentelemetry/api": "^1.9.1", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.25.0" } }, "sha512-0Or6tHZUJ10MLdkdYGPNVltrFVxuY12WqY1KeiPnFd4FMAlmo71CUeGsasLwHk0MMKV48qprt4LN5XaQatpaPw=="],
+    "@sentry/server-utils": ["@sentry/server-utils@11.28.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sentry/server-utils/-/server-utils-11.28.0.tgz", { "dependencies": { "@opentelemetry/api": "^1.9.1", "@sentry/conventions": "^0.38.0", "@sentry/core": "11.28.0" } }, "sha512-fDUQMyHobKWtER79S5uDOh5AzvQs7655tilFDTjgTv5Ta3hPhWayf2EDF1VIbsHM8C/LSfJrhvF4Fk4qLptD1A=="],
 
     "@sonar/scan": ["@sonar/scan@5.1.0", "https://repox.jfrog.io/artifactory/api/npm/npm/@sonar/scan/-/@sonar/scan-5.1.0.tgz", { "dependencies": { "adm-zip": "0.6.1", "axios": "1.21.0", "commander": "15.0.0", "hpagent": "1.2.0", "node-forge": "1.4.3", "properties-file": "5.0.7", "proxy-from-env": "2.1.0", "semver": "7.8.6", "slugify": "1.6.9", "tar-stream": "3.2.2" }, "bin": { "sonar-scanner-npm": "bin/sonar-scanner.js" } }, "sha512-5fwjd2WFLy9maaX3iTi3vge8oZ89K8AL/CpFW1e7Uxe/PX0n4jhDGn2btoV0lVmA+TE5EHhyL4XeKGrourTPMg=="],
 
