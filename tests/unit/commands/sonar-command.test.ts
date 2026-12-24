@@ -1081,7 +1081,7 @@ describe('SonarCommand', () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it('outputs a descriptive error message when not authenticated', async () => {
+    it('outputs separate-terminal login guidance', async () => {
       const mocked = mockAuthResolver(null);
       resolveAuthSpy = mocked.resolveAuthSpy;
       const cmd = sonarCommand({ runtime: mocked.runtime });
@@ -1089,8 +1089,9 @@ describe('SonarCommand', () => {
       await cmd.parseAsync([], { from: 'user' });
       const errCall = ui.calls.find((c) => c.method === 'error');
       expect(errCall?.args[0]).toContain('Not authenticated');
-      const hintCall = ui.calls.find((c) => c.method === 'print');
-      expect(hintCall?.args[0]).toBe("  → Run 'sonar auth login' to authenticate.");
+      const hint = ui.calls.find((c) => c.method === 'print')?.args[0];
+      expect(hint).toContain("Run 'sonar auth login' in a separate terminal");
+      expect(hint).toContain('Do not paste a token');
     });
 
     it('catches handler errors and sets process.exitCode', async () => {

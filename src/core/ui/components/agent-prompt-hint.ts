@@ -33,3 +33,6 @@ export function printAgentNonInteractiveAlternativeHint(
     console.print(`   → ${example}`);
   }
 }
+
+export const AUTH_LOGIN_HINT =
+  "Run 'sonar auth login' in a separate terminal, then retry. Do not paste a token into the agent conversation.";
