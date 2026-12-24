@@ -32,6 +32,7 @@ runs:
       uses: SonarSource/vault-action-wrapper@a7fa5fd4a4e4e0f2593f6137c0812cac196cf4ce # 3.7.0
       with:
         secrets: |
+          development/kv/data/devex-harbor-codex API_KEY | HB_CODEX_API_KEY;
           development/kv/data/devex-claude-code API_KEY | CLAUDE_CODE_API_KEY;
           development/kv/data/devex/sq-cli-e2e token | SONARQUBE_CLI_E2E_TOKEN;
 
@@ -124,18 +125,48 @@ runs:
         echo '::1 api.localhost' | sudo tee -a /etc/hosts
         getent hosts api.localhost
 
+    - name: Install latest Codex for hook compatibility tests (Windows)
+      if: ${{ inputs.os == 'windows' && inputs.skip-e2e != 'true' }}
+      shell: pwsh
+      run: |
+        $bin = Join-Path $env:RUNNER_TEMP 'codex-e2e'
+        New-Item -ItemType Directory -Force -Path $bin | Out-Null
+        $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+        foreach ($name in 'codex', 'codex-command-runner', 'codex-windows-sandbox-setup', 'codex-windows-sandbox-service') {
+          $asset = "$name-$arch-pc-windows-msvc.exe"
+          Invoke-WebRequest "https://github.com/openai/codex/releases/latest/download/$asset" -OutFile "$bin/$name.exe"
+        }
+        & "$bin/codex.exe" --version
+        $bin >> $env:GITHUB_PATH
+
     - name: Run e2e tests (Windows)
       if: ${{ inputs.os == 'windows' && inputs.skip-e2e != 'true' }}
       shell: bash
       env:
+        HB_CODEX_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).HB_CODEX_API_KEY }}
         CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
         SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
       run: bun run test:e2e
+
+    - name: Install latest Codex for hook compatibility tests (Linux)
+      if: ${{ inputs.os == 'linux' && inputs.skip-e2e != 'true' }}
+      shell: bash
+      run: |
+        set -eo pipefail
+        bin="$RUNNER_TEMP/codex-e2e"
+        mkdir -p "$bin"
+        asset="codex-$(uname -m)-unknown-linux-musl"
+        curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/openai/codex/releases/latest/download/$asset.tar.gz" |
+          tar -xz -C "$bin" "$asset"
+        mv "$bin/$asset" "$bin/codex"
+        "$bin/codex" --version
+        echo "$bin" >> "$GITHUB_PATH"
 
     - name: Run e2e tests with coverage (Linux)
       if: ${{ inputs.os == 'linux' && inputs.skip-e2e != 'true' }}
       shell: bash
       env:
+        HB_CODEX_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).HB_CODEX_API_KEY }}
         CLAUDE_CODE_API_KEY: ${{ fromJSON(steps.secrets.outputs.vault).CLAUDE_CODE_API_KEY }}
         SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
       run: SONARQUBE_CLI_USE_COVERAGE=1 bun run test:e2e
