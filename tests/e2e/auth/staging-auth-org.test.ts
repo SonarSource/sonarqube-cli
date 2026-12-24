@@ -33,8 +33,8 @@ import {
 
 const TIMEOUT_MS = 60_000;
 
-/** A public staging organization that the test account does not belong to. */
-const FOREIGN_ORG = 'default-organization';
+/** The organization of the SonarLint Core tests, which the test account does not belong to. */
+const FOREIGN_ORG = 'sonarlint-it';
 
 for (const region of STAGING_REGIONS) {
   const cfg = stagingConfig(region);
