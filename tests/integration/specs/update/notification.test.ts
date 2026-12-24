@@ -63,6 +63,26 @@ describe('update notification', () => {
   );
 
   it(
+    'omits only the notice when update.notice.enabled is false',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken('test-token').start();
+      harness.withAuth(server.baseUrl(), 'test-token');
+      await harness.newFakeBinariesServer().withStableVersion('99.0.0').start();
+
+      const shown = await harness.run('auth status', { extraEnv: INTERACTIVE_ENV });
+      await harness.run('config set update.notice.enabled false');
+      const hidden = await harness.run('auth status', { extraEnv: INTERACTIVE_ENV });
+
+      expect(shown.stderr).toContain(NOTICE_TEXT);
+      expect(hidden.stderr).not.toContain(NOTICE_TEXT);
+      expect(shown.stderr).toStartWith(hidden.stderr);
+      expect(hidden.stdout).toBe(shown.stdout);
+      expect(hidden.exitCode).toBe(shown.exitCode);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
     'recommends sonar update in the notice for an installer binary',
     async () => {
       const server = await harness.newFakeServer().withAuthToken('test-token').start();
