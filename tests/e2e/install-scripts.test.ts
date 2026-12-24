@@ -148,6 +148,7 @@ async function resolveUpgradeVersions() {
   ]);
   const latest = new Version(stable).noBuild;
   const releases = JSON.parse(releasesJson) as GitHubRelease[];
+  if (!Array.isArray(releases)) throw new Error('Expected a list of CLI releases from GitHub');
   let previous: Version | undefined;
   for (const { tag_name: tag, draft, prerelease } of releases) {
     // Only numeric release tags can be embedded in the temporary shell script.
@@ -248,7 +249,11 @@ it(
         if (isWindows) closeUpdateWindow(home);
       }
       const version = run('--version');
-      expect(version).toBe(latest.text);
+      // A release can be promoted while the previous binary is downloading.
+      const target =
+        version === latest.text ? latest : new Version(await fetchLatestVersion(15_000)).noBuild;
+      expect(version).toBe(target.text);
+      expect(version).not.toBe(previous.noBuild.text);
       expect(JSON.parse(run('update', 'status', '--format', 'json'))).toMatchObject({
         currentVersion: version,
         latestVersion: version,
