@@ -24,6 +24,11 @@
  * API.
  */
 
+const SEARCH_INDEX_TIMEOUT_MS = 30_000;
+const SEARCH_REQUEST_TIMEOUT_MS = 10_000;
+const SEARCH_INDEX_POLL_MS = 500;
+const SEARCH_MAX_BACKOFF_MS = 5_000;
+
 export type StagingRegion = 'eu';
 
 export const STAGING_REGIONS: StagingRegion[] = ['eu'];
@@ -132,6 +137,99 @@ export async function deleteProject(cfg: StagingConfig, projectKey: string): Pro
     throw new Error(
       `Failed to delete staging project ${projectKey}: HTTP ${response.status} ${body}`,
     );
+  }
+}
+
+interface SearchAttempt {
+  found: boolean;
+  failure?: string;
+  retryable?: boolean;
+  retryAfterMs?: number;
+}
+
+function requestSearch(cfg: StagingConfig, query: string, timeoutMs: number): Promise<Response> {
+  const params = new URLSearchParams({ organization: cfg.org, q: query, ps: '500' });
+  return fetch(`${cfg.serverUrl}/api/components/search?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
+async function includesProject(response: Response, projectKey: string): Promise<boolean> {
+  const { components } = (await response.json()) as { components: Array<{ key: string }> };
+  return components.some((component) => component.key === projectKey);
+}
+
+function retryAfterMs(response: Response): number {
+  const seconds = Number(response.headers.get('Retry-After'));
+  return Number.isFinite(seconds) ? seconds * 1000 : 0;
+}
+
+async function failedAttempt(response: Response): Promise<SearchAttempt> {
+  return {
+    found: false,
+    failure: `HTTP ${response.status} ${await response.text()}`,
+    retryable: response.status === 429 || response.status >= 500,
+    retryAfterMs: retryAfterMs(response),
+  };
+}
+
+async function searchProject(
+  cfg: StagingConfig,
+  projectKey: string,
+  timeoutMs: number,
+): Promise<SearchAttempt> {
+  try {
+    const response = await requestSearch(cfg, projectKey, timeoutMs);
+    return response.ok
+      ? { found: await includesProject(response, projectKey) }
+      : await failedAttempt(response);
+  } catch (error) {
+    return { found: false, failure: String(error), retryable: true };
+  }
+}
+
+async function waitForProject(
+  cfg: StagingConfig,
+  projectKey: string,
+  deadline: number,
+): Promise<void> {
+  let backoffMs = SEARCH_INDEX_POLL_MS;
+  for (;;) {
+    const remainingMs = Math.max(deadline - Date.now(), 1);
+    const attempt = await searchProject(
+      cfg,
+      projectKey,
+      Math.min(remainingMs, SEARCH_REQUEST_TIMEOUT_MS),
+    );
+    if (attempt.found) {
+      return;
+    }
+
+    backoffMs = attempt.failure
+      ? Math.min(backoffMs * 2, SEARCH_MAX_BACKOFF_MS)
+      : SEARCH_INDEX_POLL_MS;
+    const delayMs = Math.max(backoffMs, attempt.retryAfterMs ?? 0);
+    const isPermanent = attempt.failure !== undefined && !attempt.retryable;
+    if (isPermanent || Date.now() + delayMs >= deadline) {
+      const reason = attempt.failure ?? 'not found';
+      throw new Error(`Staging project ${projectKey} did not become searchable: ${reason}`);
+    }
+    await Bun.sleep(delayMs);
+  }
+}
+
+/**
+ * Waits until search finds the new projects: staging indexes them about a second after creation.
+ * Timeouts, network errors, HTTP 429 and 5xx are retried with backoff within the same time budget.
+ */
+export async function waitUntilSearchable(
+  cfg: StagingConfig,
+  projectKeys: string[],
+): Promise<void> {
+  const deadline = Date.now() + SEARCH_INDEX_TIMEOUT_MS;
+  for (const projectKey of projectKeys) {
+    await waitForProject(cfg, projectKey, deadline);
   }
 }
 
