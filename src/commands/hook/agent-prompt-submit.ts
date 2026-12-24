@@ -41,7 +41,16 @@ interface PromptSubmitPayload {
 
 function shouldScanPrompt(prompt: string): boolean {
   const trimmed = prompt.trim();
-  return !(trimmed.startsWith('<task-notification>') && trimmed.endsWith('</task-notification>'));
+  const taskResult =
+    trimmed.startsWith('<task-notification>') &&
+    trimmed.endsWith('</task-notification>') &&
+    !trimmed.includes('<event>') &&
+    trimmed.includes('<result>') &&
+    trimmed.includes('</result>');
+  const subagentHandback =
+    /^<agent-message(?: [^>\r\n]*)?>\r?\n\[Subagent hand-back\] /.test(trimmed) &&
+    trimmed.endsWith('</agent-message>');
+  return !taskResult && !subagentHandback;
 }
 
 function denyPrompt(reason: string): void {

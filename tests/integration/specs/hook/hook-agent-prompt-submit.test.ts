@@ -59,29 +59,43 @@ describe('sonar hook claude-prompt-submit', () => {
     await harness.dispose();
   });
 
-  it('allows a task notification containing a secret', async () => {
+  it.each([
+    [
+      'default',
+      `<task-notification>\n<result>my token is ${GITHUB_TEST_TOKEN}</result>\n</task-notification>`,
+    ],
+    [
+      'auto',
+      `<agent-message from="a637e2002e8d50061">\n[Subagent hand-back] The report follows:\n  my token is ${GITHUB_TEST_TOKEN}\n</agent-message>`,
+    ],
+  ])('allows a subagent result containing a secret in %s mode', async (_, prompt) => {
     harness.state().withSecretsBinaryInstalled();
     harness.withAuth(FAKE_SERVER, 'fake-token');
 
-    const notification = `<task-notification>\n<result>my token is ${GITHUB_TEST_TOKEN}</result>\n</task-notification>`;
     const result = await harness.runWithStdin(
       'hook claude-prompt-submit',
-      JSON.stringify({ prompt: notification }),
+      JSON.stringify({ prompt }),
     );
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe('');
   });
 
-  it(
-    'exits 0 and outputs block JSON when prompt contains a secret',
-    async () => {
+  it.each([
+    ['a user prompt', `my token is ${GITHUB_TEST_TOKEN}`],
+    [
+      'a Monitor event',
+      `<task-notification>\n<event>${GITHUB_TEST_TOKEN}</event>\n</task-notification>`,
+    ],
+  ])(
+    'exits 0 and outputs block JSON when %s contains a secret',
+    async (_, prompt) => {
       harness.state().withSecretsBinaryInstalled();
       harness.withAuth(FAKE_SERVER, 'fake-token');
 
       const result = await harness.runWithStdin(
         'hook claude-prompt-submit',
-        JSON.stringify({ prompt: `my token is ${GITHUB_TEST_TOKEN}` }),
+        JSON.stringify({ prompt }),
       );
 
       expect(result.exitCode).toBe(0);
