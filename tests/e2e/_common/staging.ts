@@ -62,6 +62,7 @@ export interface StagingConfig {
   /** Another organization of the staging account, for tests that switch between the two. */
   secondOrg: string;
   serverUrl: string;
+  apiUrl: string;
   hasCredentials: boolean;
   /**
    * Environment overrides that point the spawned CLI binary at staging. Pass as
@@ -84,6 +85,7 @@ export function stagingConfig(region: StagingRegion): StagingConfig {
     org: descriptor.org,
     secondOrg: descriptor.secondOrg,
     serverUrl: descriptor.serverUrl,
+    apiUrl: descriptor.apiUrl,
     hasCredentials: token.length > 0,
     cliEnv: {
       SONARQUBE_CLI_TOKEN: token,
@@ -115,6 +117,9 @@ async function postForm(
  * Throws on a non-2xx response so a setup failure aborts the test loudly.
  */
 export async function createProject(cfg: StagingConfig, projectKey: string): Promise<void> {
+  if (!isTemporaryProjectKey(projectKey)) {
+    throw new Error(`Build the key of a staging project with temporaryProjectKey: ${projectKey}`);
+  }
   const response = await postForm(cfg, 'api/projects/create', {
     organization: cfg.org,
     project: projectKey,
@@ -250,9 +255,19 @@ export async function waitUntilSearchable(
   }
 }
 
-/** Creates a user token for the staging account. Revoke it with {@link revokeUserToken}. */
+const TOKEN_LIFETIME_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Creates a user token for the staging account. Revoke it with {@link revokeUserToken}. It expires
+ * on its own if a cancelled run never gets there.
+ */
 export async function createUserToken(cfg: StagingConfig, name: string): Promise<string> {
-  const response = await postForm(cfg, 'api/user_tokens/generate', { name });
+  const response = await postForm(cfg, 'api/user_tokens/generate', {
+    name,
+    expirationDate: new Date(Date.now() + TOKEN_LIFETIME_MS)
+      .toISOString()
+      .replace(/\.\d+Z$/, '+0000'),
+  });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     throw new Error(`Failed to create staging token ${name}: HTTP ${response.status} ${body}`);
@@ -297,10 +312,24 @@ export async function waitUntilTokenInvalid(cfg: StagingConfig, token: string): 
   }
 }
 
-/** Builds a unique project key for a test run. */
-export function uniqueProjectKey(prefix: string): string {
-  const random = Math.floor(Math.random() * 0x7fffffff);
-  return `${prefix}-${random}`;
+const TEMPORARY_PROJECT_PREFIX = 'sonarqube-cli-its-tmp-';
+
+const TEMPORARY_PROJECT_KEY = new RegExp(
+  `^${TEMPORARY_PROJECT_PREFIX}[a-z]+(-[a-z]+)*-[0-9a-f]{32}$`,
+);
+
+/** A random token that also works as a search term matching only the projects it is part of. */
+export function randomToken(): string {
+  return crypto.randomUUID().replaceAll('-', '');
+}
+
+/** Builds the key of a project that staging-cleanup.ts may delete when a run leaves it behind. */
+export function temporaryProjectKey(label: string, token = randomToken()): string {
+  return `${TEMPORARY_PROJECT_PREFIX}${label}-${token}`;
+}
+
+export function isTemporaryProjectKey(projectKey: string): boolean {
+  return TEMPORARY_PROJECT_KEY.test(projectKey);
 }
 
 // Persistent EU fixture. See analyzed-project.md for recreation instructions.
