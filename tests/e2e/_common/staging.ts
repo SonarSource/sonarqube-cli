@@ -155,6 +155,19 @@ export async function revokeUserToken(cfg: StagingConfig, name: string): Promise
   }
 }
 
+/** Checks whether staging still accepts the token. */
+export async function isTokenValid(cfg: StagingConfig, token: string): Promise<boolean> {
+  const response = await fetch(`${cfg.serverUrl}/api/authentication/validate`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Failed to validate a staging token: HTTP ${response.status} ${body}`);
+  }
+  const { valid } = (await response.json()) as { valid: boolean };
+  return valid;
+}
+
 /** Builds a unique project key for a test run. */
 export function uniqueProjectKey(prefix: string): string {
   const random = Math.floor(Math.random() * 0x7fffffff);
