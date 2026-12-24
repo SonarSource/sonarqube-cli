@@ -20,6 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import { version } from '../../../package.json';
 import { TestHarness } from '../../integration/harness';
 import {
   createUserToken,
@@ -65,6 +66,13 @@ for (const region of STAGING_REGIONS) {
         );
         expect(login.exitCode, login.stderr).toBe(0);
 
+        const beforeLogout = await harness.run('system status --format json');
+        expect(beforeLogout.exitCode, beforeLogout.stderr).toBe(0);
+        expect(JSON.parse(beforeLogout.stdout)).toMatchObject({
+          version,
+          auth: { status: 'authenticated', server: cfg.serverUrl, org: cfg.org, token: 'active' },
+        });
+
         const loggedIn = await harness.run('list projects');
         expect(loggedIn.exitCode, loggedIn.stderr).toBe(0);
 
@@ -74,6 +82,13 @@ for (const region of STAGING_REGIONS) {
         expect(logout.stderr).toContain('Revoke it manually on the server if needed.');
         expect(harness.stateJsonFile.asJson().auth.connections).toEqual([]);
         expect(await isTokenValid(cfg, token)).toBe(true);
+
+        const afterLogout = await harness.run('system status --format json');
+        expect(afterLogout.exitCode, afterLogout.stderr).toBe(0);
+        expect(JSON.parse(afterLogout.stdout).auth).toEqual({
+          status: 'unauthenticated',
+          token: 'not_set',
+        });
 
         const loggedOut = await harness.run('list projects');
         expect(loggedOut.exitCode).toBe(1);
