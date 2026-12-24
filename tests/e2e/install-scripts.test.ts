@@ -197,17 +197,18 @@ it(
       ...ISOLATED_CLI_SPAWN_ENV,
     };
     function run(...args: string[]) {
-      const result = Bun.spawnSync([binary, ...args], { env, cwd: home });
+      const result = Bun.spawnSync([binary, ...args], { env, cwd: tmpdir() });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return result.stdout.toString().trim();
     }
     try {
       installPreviousRelease(home, env);
       expect(run('--version')).toBe(previousVersion);
-      run('update');
-      if (isWindows) {
-        await waitForWindowsInstaller(home);
-        closeUpdateWindow(home);
+      try {
+        run('update');
+        if (isWindows) await waitForWindowsInstaller(home);
+      } finally {
+        if (isWindows) closeUpdateWindow(home);
       }
       const version = run('--version');
       expect(version).not.toBe(previousVersion);
