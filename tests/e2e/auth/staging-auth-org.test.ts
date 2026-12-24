@@ -73,8 +73,8 @@ for (const region of STAGING_REGIONS) {
       beforeEach(async () => {
         for (const { config, key } of projects) {
           await createProject(config, key);
-          await waitUntilSearchable(config, [key]);
         }
+        await Promise.all(projects.map(({ config, key }) => waitUntilSearchable(config, [key])));
       }, TIMEOUT_MS);
 
       afterEach(async () => {
