@@ -45,16 +45,8 @@ export interface StagingProject {
 }
 
 /** Picks the projects that are safe to delete. Throws when the result looks wrong. */
-export function selectLeftovers(
-  projects: StagingProject[],
-  now: number,
-  protectedKeys = PROTECTED_PROJECT_KEYS,
-): string[] {
+export function selectLeftovers(projects: StagingProject[], now: number): string[] {
   const temporary = projects.filter((project) => isTemporaryProjectKey(project.key));
-  const protectedMatch = temporary.find((project) => protectedKeys.includes(project.key));
-  if (protectedMatch) {
-    throw new Error(`Protected project ${protectedMatch.key} matches the temporary pattern`);
-  }
   const leftovers = temporary.filter((project) => now - creationTime(project) > MIN_AGE_MS);
   if (leftovers.length > MAX_DELETIONS) {
     throw new Error(
@@ -128,7 +120,14 @@ async function cleanUpOrganization(cfg: StagingConfig): Promise<void> {
   }
 }
 
-export async function cleanUpStaging(cfg: StagingConfig): Promise<void> {
+export async function cleanUpStaging(
+  cfg: StagingConfig,
+  protectedKeys = PROTECTED_PROJECT_KEYS,
+): Promise<void> {
+  const protectedMatch = protectedKeys.find(isTemporaryProjectKey);
+  if (protectedMatch) {
+    throw new Error(`Protected project ${protectedMatch} matches the temporary pattern`);
+  }
   const errors: unknown[] = [];
   for (const org of [cfg.org, cfg.secondOrg]) {
     try {

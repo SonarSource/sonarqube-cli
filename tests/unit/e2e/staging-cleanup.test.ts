@@ -99,12 +99,6 @@ describe('selectLeftovers', () => {
     expect(selectLeftovers([{ key: ANALYZED_PROJECT_KEY, createdAt: '' }], NOW)).toEqual([]);
   });
 
-  it('deletes nothing when a protected project matches', () => {
-    const protectedKey = temporaryProjectKey('auth');
-    const projects = [project(temporaryProjectKey('init')), project(protectedKey)];
-    expect(() => selectLeftovers(projects, NOW, [protectedKey])).toThrow('Protected project');
-  });
-
   it('deletes nothing when more projects match than expected', () => {
     const projects = Array.from({ length: 51 }, () => project(temporaryProjectKey('auth')));
     expect(selectLeftovers(projects.slice(1), NOW)).toHaveLength(50);
@@ -160,16 +154,19 @@ describe('cleanUpStaging', () => {
     await server.stop(true);
   });
 
-  function cleanUp(): Promise<void> {
+  function cleanUp(protectedKeys?: string[]): Promise<void> {
     const url = `http://localhost:${server.port}`;
-    return cleanUpStaging({
-      ...stagingConfig('eu'),
-      token: 'token',
-      org: 'first-org',
-      secondOrg: 'second-org',
-      serverUrl: url,
-      apiUrl: url,
-    });
+    return cleanUpStaging(
+      {
+        ...stagingConfig('eu'),
+        token: 'token',
+        org: 'first-org',
+        secondOrg: 'second-org',
+        serverUrl: url,
+        apiUrl: url,
+      },
+      protectedKeys,
+    );
   }
 
   async function failureOf(cleanup: Promise<void>): Promise<string> {
@@ -187,6 +184,12 @@ describe('cleanUpStaging', () => {
       `/api/projects/bulk_delete organization=first-org&projects=${leftover}`,
       'list second-org-id',
     ]);
+  });
+
+  it('deletes nothing in any organization when a protected key matches the pattern', async () => {
+    const protectedKeys = [ANALYZED_PROJECT_KEY, temporaryProjectKey('init')];
+    expect(await failureOf(cleanUp(protectedKeys))).toContain('Protected project');
+    expect(requests).toEqual([]);
   });
 
   it('deletes nothing when the server answers with another organization', async () => {
