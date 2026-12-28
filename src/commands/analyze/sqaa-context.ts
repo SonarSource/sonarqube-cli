@@ -19,6 +19,7 @@
  */
 
 import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { canonicalizePath, toRelativePosixPath } from '@/core/io/fs-utils.ts';
@@ -27,6 +28,7 @@ import type { SonarConnection } from '@/core/server/connection.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import {
+  filterEditedFiles,
   type IgnoredFile,
   resolveChangeSet,
   resolveSqaaBranch,
@@ -64,6 +66,7 @@ type SqaaPreparationPolicy = Pick<
 
 interface SqaaTarget {
   mode: SqaaInvocationMode;
+  branchPerProject?: boolean;
   files: string[];
   repoRoot?: string;
   branch?: string;
@@ -175,13 +178,23 @@ function editedFileTarget(file: string): SqaaTarget | null {
 }
 
 /** One batched run; a file that cannot be analyzed is left out rather than failing the others. */
-function editedFilesTarget(files: string[]): SqaaTarget | null {
-  const paths = [...new Set(files.filter((file) => existsSync(file)).map(canonicalizePath))].filter(
-    (path) => toRelativePosixPath(path) !== null,
-  );
+async function editedFilesTarget(
+  files: readonly string[],
+  cwd?: string,
+  branch?: string,
+): Promise<SqaaTarget | null> {
+  if (cwd !== undefined && !isAbsolute(cwd)) return null;
+  const paths = cwd
+    ? await filterEditedFiles(cwd, files)
+    : [...new Set(files.filter((file) => existsSync(file)).map(canonicalizePath))].filter(
+        (path) => toRelativePosixPath(path) !== null,
+      );
   if (paths.length === 0) return null;
   return {
     mode: 'edited-files',
+    repoRoot: cwd,
+    branch: cwd ? await resolveSqaaBranchAtRepoRoot(branch, cwd) : branch,
+    branchPerProject: cwd === undefined && branch === undefined,
     files: paths,
     ignored: [],
   };
@@ -197,7 +210,7 @@ export async function prepareSqaaRun(
     options.depth === undefined ? undefined : parseSqaaDepthOption(options.depth);
   let target: SqaaTarget | null;
   if (options.editedFiles !== undefined) {
-    target = editedFilesTarget(options.editedFiles);
+    target = await editedFilesTarget(options.editedFiles, options.cwd, options.branch);
   } else if (options.editedFile !== undefined) {
     target = editedFileTarget(options.editedFile);
   } else {

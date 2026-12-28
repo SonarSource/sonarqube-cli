@@ -21,16 +21,24 @@
 // Resolves the set of local files to analyze from Git, honouring .gitignore.
 
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { resolveCurrentGitBranch, resolveGitBranchAtRepoRoot } from '@/core/host/git/branch.ts';
 import { resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
-import { canonicalizePath, isAncestorOrSelf } from '@/core/io/fs-utils.ts';
+import {
+  canonicalizePath,
+  collectRegularFilesUnderRoots,
+  isAncestorOrSelf,
+  pathComparisonKey,
+} from '@/core/io/fs-utils.ts';
 import { spawnProcessWithTimeout } from '@/core/process/process.ts';
 
 /** Maximum byte size per file sent to SQAA. Files exceeding this are skipped. */
 export const SQAA_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+// Leave room for quoting and the executable in the Windows command line.
+const MAX_PATHSPEC_CHARS = 16 * 1024;
 
 export interface ChangeSetOptions {
   /** Staged files only (`--staged`). */
@@ -91,6 +99,63 @@ export async function resolveChangeSet(
   const { files, ignored: oversizedIgnored } = partitionBySize(nonBinary);
 
   return { files, ignored: [...outsideIgnored, ...binaryIgnored, ...oversizedIgnored], repoRoot };
+}
+
+function* pathspecBatches(names: string[]): Generator<string[]> {
+  let batch: string[] = [];
+  let length = 0;
+  for (const name of names) {
+    const cost = name.length + 3;
+    if (batch.length && length + cost > MAX_PATHSPEC_CHARS) {
+      yield batch;
+      batch = [];
+      length = 0;
+    }
+    batch.push(name);
+    length += cost;
+  }
+  if (batch.length) yield batch;
+}
+
+async function listGitAllowedFileKeys(repoRoot: string, names: string[]): Promise<Set<string>> {
+  const allowed = new Set<string>();
+  for (const batch of pathspecBatches(names)) {
+    const listed = await runGit(
+      [
+        '--literal-pathspecs',
+        'ls-files',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '-z',
+        '--',
+        ...batch,
+      ],
+      repoRoot,
+    );
+    for (const name of parseNulSeparated(listed)) {
+      allowed.add(pathComparisonKey(join(repoRoot, name)));
+    }
+  }
+  return allowed;
+}
+
+/** Include committed edits as well as non-ignored new files, without expanding Git pathspecs. */
+export async function filterEditedFiles(
+  repoRoot: string,
+  files: readonly string[],
+): Promise<string[]> {
+  if (!files.length) return [];
+  const canonicalRoot = canonicalizePath(repoRoot);
+  const candidates = collectRegularFilesUnderRoots(files, [canonicalRoot]);
+  if (!candidates.size) return [];
+  const names = Array.from(candidates.values(), (file) => relative(canonicalRoot, file));
+  const allowed = await listGitAllowedFileKeys(canonicalRoot, names);
+  const matched: string[] = [];
+  for (const [key, file] of candidates) {
+    if (allowed.has(key)) matched.push(file);
+  }
+  return partitionBinary(partitionBySize(matched).files).files;
 }
 
 /** Explicit `--branch` wins; otherwise auto-detect from git when possible. */
@@ -157,6 +222,7 @@ async function runGit(
   cwd: string,
   acceptedExitCodes: number[] = [0],
 ): Promise<string> {
+  const command = args.find((arg) => !arg.startsWith('-')) ?? 'command';
   let result;
   try {
     result = await spawnProcessWithTimeout(
@@ -164,7 +230,7 @@ async function runGit(
       args,
       { cwd },
       GIT_COMMAND_TIMEOUT_MS,
-      `git ${args[0] ?? 'command'} timed out`,
+      `git ${command} timed out`,
     );
   } catch (err) {
     throw new CommandFailedError(`Failed to run git: ${(err as Error).message}`, {
@@ -174,7 +240,7 @@ async function runGit(
   }
   if (result.exitCode === null || !acceptedExitCodes.includes(result.exitCode)) {
     throw new CommandFailedError(
-      `git ${args[0]} failed (exit ${result.exitCode}): ${result.stderr}`,
+      `git ${command} failed (exit ${result.exitCode}): ${result.stderr}`,
       {
         remediationHint:
           'Ensure git is installed and available on PATH, then retry from a git repository.',

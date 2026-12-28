@@ -20,16 +20,18 @@
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import {
+  filterEditedFiles,
   resolveChangeSet,
   resolveSqaaBranch,
   resolveSqaaBranchAtRepoRoot,
 } from '@/commands/analyze/sqaa-changeset.ts';
 import { clearGitStdoutCache } from '@/core/host/git/worktree.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import * as processLib from '@/core/process/process.ts';
 
 let spawnProcessSpy: ReturnType<typeof spyOn>;
@@ -141,4 +143,53 @@ describe('resolveChangeSet', () => {
       expect(result.ignored).toEqual([{ path: symlinkPath, reason: 'outside-repository' }]);
     },
   );
+});
+
+describe('filterEditedFiles', () => {
+  it('names the Git command when a literal pathspec query fails', async () => {
+    tempDir = canonicalizePath(mkdtempSync(join(tmpdir(), 'sqaa-filter-edited-')));
+    const file = join(tempDir, 'file.ts');
+    writeFileSync(file, 'export const value = 1;');
+    spawnProcessSpy.mockResolvedValue({ exitCode: 1, stdout: '', stderr: 'failure' });
+    const failure = await filterEditedFiles(tempDir, [file]).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ message: expect.stringContaining('git ls-files failed') });
+  });
+
+  it('excludes out-of-repo paths before invoking git ls-files and batches large lists', async () => {
+    tempDir = canonicalizePath(mkdtempSync(join(tmpdir(), 'sqaa-filter-edited-')));
+    const repoRoot = join(tempDir, 'repo');
+    const outsideFile = join(tempDir, 'outside.ts');
+    mkdirSync(repoRoot);
+    writeFileSync(outsideFile, 'export const outside = 1;\n');
+    const totalFiles = 205;
+    const files: string[] = [];
+    for (let i = 0; i < totalFiles; i++) {
+      const path = join(repoRoot, `file-${i.toString().padStart(80, '0')}.ts`);
+      writeFileSync(path, `export const v = ${i};\n`);
+      files.push(path);
+    }
+
+    const batchSizes: number[] = [];
+    const outsideRelative = relative(repoRoot, outsideFile);
+    spawnProcessSpy.mockImplementation((_cmd: string, args: string[]) => {
+      expect(args.slice(0, 2)).toEqual(['--literal-pathspecs', 'ls-files']);
+      const pathspecs = args.slice(args.indexOf('--') + 1);
+      expect(pathspecs).not.toContain(outsideRelative);
+      expect(pathspecs.some((path) => path.includes('outside.ts'))).toBe(false);
+      batchSizes.push(pathspecs.join(' ').length);
+      return Promise.resolve({ exitCode: 0, stdout: `${pathspecs.join('\0')}\0`, stderr: '' });
+    });
+
+    const staleChildPath = join(files[0], 'child.ts');
+    const filtered = await filterEditedFiles(repoRoot, [
+      outsideFile,
+      staleChildPath,
+      files[0],
+      ...files,
+    ]);
+
+    expect(filtered).toEqual(files);
+    expect(batchSizes).toHaveLength(2);
+    expect(Math.max(...batchSizes)).toBeLessThanOrEqual(16 * 1024);
+  });
 });

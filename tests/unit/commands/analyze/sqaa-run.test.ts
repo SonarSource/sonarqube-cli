@@ -18,17 +18,33 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { runSqaaGroups } from '@/commands/analyze/sqaa-run.ts';
-import type { SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
+import * as telemetry from '@/commands/analyze/sqaa-analysis-telemetry.ts';
+import { SQAA_MAX_FILE_BYTES } from '@/commands/analyze/sqaa-changeset.ts';
+import {
+  runPreparedSqaaAnalysis,
+  runSqaaAnalysis,
+  runSqaaGroups,
+} from '@/commands/analyze/sqaa-run.ts';
+import type { PreparedSqaaRun, SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
+import { DiscoveredProjects } from '@/core/project-discovery/project-discovery-result.ts';
+import * as projectInfo from '@/core/project-discovery/project-info.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
+import { resetProjectUuidContextForTests } from '@/core/telemetry/project-uuid.ts';
 
 import * as sqaaApi from '../../../../src/commands/analyze/sqaa-api.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
+import { commitFile, git, initGitRepo } from '../../../integration/specs/hook/git-test-helpers.ts';
 
 const CONNECTION: SonarConnection = {
   auth: new ResolvedAuth({
@@ -155,4 +171,124 @@ describe('runSqaaGroups', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(tally.globalError).toBeInstanceOf(SqaaForbiddenError);
   });
+
+  it.each([undefined, 'override'])(
+    'scopes edited files to the worktree with branch override %s',
+    async (override) => {
+      const root = canonicalizePath(fs.mkdtempSync(join(tmpdir(), 'sqaa-scoped-')));
+      const main = join(root, 'main');
+      const cwd = join(root, 'linked');
+      const projectRoot = join(cwd, 'app');
+      const tracked = join(projectRoot, 'tracked.ts');
+      const fresh = join(projectRoot, 'file[1].ts');
+      const discover = spyOn(projectInfo, 'discoverProjects').mockResolvedValue(
+        new DiscoveredProjects(cwd, [
+          {
+            projectRoot,
+            projectKey: 'linked-app',
+            serverUrl: CONNECTION.auth.serverUrl,
+            organization: CONNECTION.auth.orgKey,
+          },
+        ]),
+      );
+      try {
+        initGitRepo(main);
+        fs.mkdirSync(join(main, 'app'));
+        commitFile(main, 'app/tracked.ts', 'committed');
+        git(['worktree', 'add', '-b', 'feature/linked', cwd], main);
+        const outside = join(main, 'app/tracked.ts');
+        fs.writeFileSync(outside, 'unrelated');
+        fs.writeFileSync(fresh, 'new');
+        fs.writeFileSync(join(cwd, '.gitignore'), 'ignored.ts');
+        const excluded = ['ignored.ts', 'binary.ts', 'large.ts', 'missing.ts', 'link.ts'].map(
+          (name) => join(projectRoot, name),
+        );
+        const [ignored, binary, large, , link] = excluded;
+        fs.writeFileSync(ignored, 'ignored');
+        fs.writeFileSync(binary, 'binary\0data');
+        fs.writeFileSync(large, '');
+        fs.truncateSync(large, SQAA_MAX_FILE_BYTES + 1);
+        if (process.platform !== 'win32') fs.symlinkSync(outside, link);
+        succeedPerFile();
+        readSpy.mockImplementation((file: string) => fs.readFileSync(file, 'utf8'));
+        const editedFiles = [outside, tracked, fresh, tracked, ...excluded];
+        const run = await runSqaaAnalysis(
+          { cwd, editedFiles, branch: override, forcedDepth: 'DEEP' },
+          CONNECTION,
+          {
+            console: RUN.console,
+            format: 'json',
+          },
+        );
+        expect(discover.mock.calls[0][0]).toBe(cwd);
+        expect(run?.prepared.files.displayPaths).toEqual(['app/tracked.ts', 'app/file[1].ts']);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        const [, key, files, branch, , , depth] = fetchSpy.mock.calls[0];
+        expect([key, branch, depth]).toEqual(['linked-app', override ?? 'feature/linked', 'DEEP']);
+        expect(files).toEqual([
+          { absolutePath: tracked, relativePath: 'tracked.ts', content: 'committed' },
+          { absolutePath: fresh, relativePath: 'file[1].ts', content: 'new' },
+        ]);
+        expect(
+          await runSqaaAnalysis({ cwd, editedFiles: [outside, ...excluded] }, CONNECTION, RUN),
+        ).toBeNull();
+        expect(discover).toHaveBeenCalledTimes(1);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        discover.mockRestore();
+        resetProjectUuidContextForTests();
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([0, 1])(
+    'cancels after %i projects and accounts only for completed work',
+    async (completed) => {
+      succeedPerFile();
+      const projects = [groupOf('app-a', 'x.ts'), groupOf('app-b', 'y.ts')];
+      const prepared: PreparedSqaaRun = {
+        connection: CONNECTION,
+        mode: 'edited-files',
+        branch: 'feature/linked',
+        displayBase: '/repo',
+        ignored: [],
+        displayDepth: 'DEEP',
+        wireDepth: 'DEEP',
+        files: {
+          projects,
+          displayProjects: [],
+          displayPaths: projects.map((project) => project.files[0].displayPath),
+        },
+      };
+      const record = spyOn(telemetry, 'recordSqaaAnalysisTelemetry').mockImplementation(
+        () => undefined,
+      );
+      try {
+        const checked: string[] = [];
+        const run = await runPreparedSqaaAnalysis(prepared, {
+          console: RUN.console,
+          format: 'json',
+          telemetryCtx: new CommandInvocationContext(RUN.console),
+          telemetryCallerCommand: telemetry.SQAA_AGENT_STOP_CALLER_COMMAND,
+          beforeProject: (files) => {
+            checked.push(files[0].absolutePath);
+            return Promise.resolve(checked.length <= completed);
+          },
+        });
+        expect(run).toBeNull();
+        expect(checked).toEqual(['/repo/app-a/x.ts', '/repo/app-b/y.ts'].slice(0, completed + 1));
+        expect(readSpy).toHaveBeenCalledTimes(completed);
+        expect(fetchSpy).toHaveBeenCalledTimes(completed);
+        expect(record).toHaveBeenCalledTimes(completed);
+        if (completed) {
+          const tally = record.mock.calls[0][3];
+          expect(tally.totalFailures).toBe(0);
+          expect(tally.allResults.map((file) => file.filePath)).toEqual(['app-a/x.ts']);
+        }
+      } finally {
+        record.mockRestore();
+      }
+    },
+  );
 });
