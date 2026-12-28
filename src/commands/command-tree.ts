@@ -42,6 +42,7 @@ import { resolveAgentSessionId } from '@/core/telemetry/agent-session.ts';
 import { buildCommandFacts } from '@/core/telemetry/command-executed.ts';
 import { resolveInvocationAuthForTelemetry } from '@/core/telemetry/identity.ts';
 import type { Console } from '@/core/ui/console.ts';
+import { QuietConsole } from '@/core/ui/quiet-console.ts';
 import { migrateAgentIntegrationsToGlobalScopeSafely } from '@/core/update/global-integrations-migration.ts';
 import type { PostUpdateDependencies } from '@/core/update/post-update.ts';
 import { runPostUpdateActionsSafely } from '@/core/update/post-update.ts';
@@ -458,10 +459,17 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     );
   }
 
-  COMMAND_TREE.hook('preAction', async () => {
+  COMMAND_TREE.hook('preAction', async (_thisCommand, actionCommand) => {
+    const command = actionCommand as SonarCommand;
+    const quiet =
+      command.commandAndSubcommand().command === 'hook' ||
+      command.opts().json === true ||
+      command.options.some((option) => option.long === '--format');
     // Safely: a throw from a Commander hook would abort the user's command.
     // Before Sentry init, which reads the telemetry opt-out this migrates.
-    await runPostUpdateActionsSafely(postUpdateDeps);
+    await runPostUpdateActionsSafely(
+      quiet ? { ...postUpdateDeps, console: new QuietConsole() } : postUpdateDeps,
+    );
   });
 
   // Defer Sentry initialization until a command action is about to run, so that

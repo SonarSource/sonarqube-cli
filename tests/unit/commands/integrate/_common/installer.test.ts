@@ -36,6 +36,7 @@ import {
   IntegrationRegistry,
   wholeFile,
 } from '@/core/framework/features';
+import logger from '@/core/observability/logger.ts';
 import { type CliState, getDefaultState } from '@/core/state/state.ts';
 import * as stateRepository from '@/core/state/state-repository.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
@@ -909,7 +910,7 @@ describe('generic integration installer', () => {
           options: {},
           targetRoot: tempDir,
           scope: 'project',
-          console: new QuietConsole(fake),
+          console: new QuietConsole(),
           nonInteractive: true,
         })
       ).length;
@@ -919,33 +920,40 @@ describe('generic integration installer', () => {
     expect(await readFile(join(tempDir, 'config.txt'), 'utf-8')).toBe('enabled=true\n');
     expect(operationCalls).toEqual(['called']);
     expect(updateStateSpy).toHaveBeenCalledTimes(1);
-    expect(fake.calls).toEqual([]);
     expect(stdout).toBe('');
   });
 
   it('warns through a quiet console when writing state fails', async () => {
-    updateStateSpy.mockImplementation(() => {
-      throw new Error('write failed');
-    });
-    const integration = registerIntegration(registry, 'installer-quiet-state-failure', [
-      {
-        id: 'feature',
-        displayName: 'Feature',
-        operations: [{ id: 'operation', apply: () => undefined }],
-      },
-    ]);
+    const warn = spyOn(logger, 'warn');
+    try {
+      updateStateSpy.mockImplementation(() => {
+        throw new Error('write failed');
+      });
+      const integration = registerIntegration(registry, 'installer-quiet-state-failure', [
+        {
+          id: 'feature',
+          displayName: 'Feature',
+          operations: [{ id: 'operation', apply: () => undefined }],
+        },
+      ]);
 
-    await installIntegration({
-      registry,
-      integrationId: integration.id,
-      options: {},
-      targetRoot: tempDir,
-      scope: 'project',
-      console: new QuietConsole(fake),
-      nonInteractive: true,
-    });
+      await installIntegration({
+        registry,
+        integrationId: integration.id,
+        options: {},
+        targetRoot: tempDir,
+        scope: 'project',
+        console: new QuietConsole(),
+        nonInteractive: true,
+      });
 
-    expect(hasUiCall('warn', 'Failed to update configuration state: write failed')).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        '[quiet] warn',
+        'Failed to update configuration state: write failed',
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

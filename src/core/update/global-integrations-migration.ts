@@ -94,7 +94,7 @@ export async function migrateAgentIntegrationsToGlobalScope(
     return;
   }
 
-  const quietConsole = new QuietConsole(deps.console);
+  const quietConsole = new QuietConsole();
   deps.console.info(
     'Removing your project-level agent integrations and reinstalling them globally...',
   );

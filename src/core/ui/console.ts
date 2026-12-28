@@ -22,6 +22,21 @@ import type { ColorFn, NoteOptions, StepStatus } from './colors.ts';
 import type { PromptResult } from './prompt-result.ts';
 import type { TreePromptOptions } from './tree/tree-source.ts';
 
+const DEFAULT_TERMINAL_WIDTH = 80;
+
+function positiveInteger(value: unknown): number | null {
+  const columns = Math.floor(Number(value));
+  return Number.isFinite(columns) && columns > 0 ? columns : null;
+}
+
+export function terminalWidth(): number {
+  return (
+    positiveInteger(process.env.COLUMNS || undefined) ??
+    positiveInteger(process.stdout.columns) ??
+    DEFAULT_TERMINAL_WIDTH
+  );
+}
+
 export type OutputChannel = 'stdout' | 'stderr';
 
 export interface PhaseItem {

@@ -75,6 +75,6 @@ describe('TerminalConsole width', () => {
 
   it('reports the same width through a QuietConsole', () => {
     process.env.COLUMNS = '64';
-    expect(new QuietConsole(new TerminalConsole()).width()).toBe(64);
+    expect(new QuietConsole().width()).toBe(64);
   });
 });

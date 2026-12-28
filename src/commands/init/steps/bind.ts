@@ -236,7 +236,7 @@ export async function runBoundNew(
     console.info(`Organization: ${org.key}`);
   }
   const result = await console.withSpinner('Creating the project', () =>
-    importRepository(api, auth, repositorySlug, { ...org, almKey }, new QuietConsole(console)),
+    importRepository(api, auth, repositorySlug, { ...org, almKey }, new QuietConsole()),
   );
 
   return finishBoundNew(result.projectKey, projectRoot, deps, result.automaticAnalysis);
