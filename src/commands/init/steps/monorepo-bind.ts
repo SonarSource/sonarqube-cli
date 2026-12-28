@@ -304,13 +304,13 @@ async function importBatch(
   api: ImportApiClient,
   deps: DetectDeps,
 ): Promise<MonorepoRootResult[]> {
-  const { auth, console } = deps;
+  const { auth } = deps;
   let plan: ImportPlan;
   try {
     // A repository that already has bound projects may take more: that is what `import --monorepo` does.
     plan = await new CloudBackend(api, auth.orgKey, auth.serverUrl, org).plan(
       { repo: [slug], nonInteractive: true, allowImportedRepo: true },
-      new QuietConsole(console),
+      new QuietConsole(),
     );
   } catch (error) {
     if (isRunFatal(error)) {

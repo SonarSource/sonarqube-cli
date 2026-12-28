@@ -24,17 +24,13 @@ import logger from '@/core/observability/logger.ts';
 import { phaseItem } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
 
-import { FakeConsole } from '../../../_common/fake-console.ts';
-
 describe('QuietConsole', () => {
-  let delegate: FakeConsole;
   let quiet: QuietConsole;
   let debugSpy: Mock<typeof logger.debug>;
   let debugLines: string[];
 
   beforeEach(() => {
-    delegate = new FakeConsole();
-    quiet = new QuietConsole(delegate);
+    quiet = new QuietConsole();
     debugLines = [];
     debugSpy = spyOn(logger, 'debug').mockImplementation((message: string, ...args: unknown[]) => {
       debugLines.push([message, ...args.map(String)].join(' '));
@@ -45,15 +41,21 @@ describe('QuietConsole', () => {
     debugSpy.mockRestore();
   });
 
-  it('forwards warnings and errors to the wrapped console', () => {
-    quiet.warn('something looks off');
-    quiet.error('something failed');
-
-    expect(delegate.findCall('warn', 'something looks off')).toBeDefined();
-    expect(delegate.findCall('error', 'something failed')).toBeDefined();
+  it('logs warnings and errors', () => {
+    const warn = spyOn(logger, 'warn');
+    const error = spyOn(logger, 'error');
+    try {
+      quiet.warn('something looks off');
+      quiet.error('something failed');
+      expect(warn).toHaveBeenCalledWith('[quiet] warn', 'something looks off');
+      expect(error).toHaveBeenCalledWith('[quiet] error', 'something failed');
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 
-  it('keeps informational output off the wrapped console, mirroring it to the debug log', () => {
+  it('writes informational output to the debug log', () => {
     quiet.info('info message');
     quiet.success('success message');
     quiet.discreetSuccess('discreet message');
@@ -65,7 +67,6 @@ describe('QuietConsole', () => {
     quiet.intro('Intro title', 'subtitle');
     quiet.outro('Outro message', 'success');
 
-    expect(delegate.calls).toEqual([]);
     expect(debugLines).toEqual([
       '[quiet] info info message',
       '[quiet] success success message',
@@ -108,49 +109,27 @@ describe('QuietConsole', () => {
     ]);
   });
 
-  it('runs spinner tasks through the wrapped console, propagating their outcome', async () => {
+  it('runs spinner tasks silently, propagating their outcome', async () => {
     const result = await quiet.withSpinner('Downloading', () => Promise.resolve('downloaded'));
 
     expect(result).toBe('downloaded');
-    expect(delegate.findCall('spinner', 'Downloading')).toBeDefined();
 
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       quiet.withSpinner('Verifying signature', () => Promise.reject(new Error('network down'))),
     ).rejects.toThrow('network down');
-    expect(delegate.findCall('spinner', 'Verifying signature')).toBeDefined();
   });
 
-  it('forwards prompts to the wrapped console', async () => {
-    delegate.queueResponse('typed answer');
-
-    expect(await quiet.textPrompt('What is your name?')).toBe('typed answer');
-    expect(await quiet.confirmPrompt('Proceed?', true)).toBe(true);
-    expect(await quiet.selectPrompt('Pick one', [{ value: 'a', label: 'A' }])).toBe('a');
-    expect(await quiet.multiSelectPrompt('Pick many', [{ value: 'a', label: 'A' }])).toEqual([]);
-    await quiet.pressEnterKeyPrompt('Press Enter to install');
-
-    expect(delegate.calls.map((call) => call.method)).toEqual([
-      'textPrompt',
-      'confirmPrompt',
-      'selectPrompt',
-      'multiSelectPrompt',
-      'pressAnyKeyPrompt',
-    ]);
-  });
-
-  it('forwards the validation callbacks of promptUntilValid', async () => {
-    delegate.queueResponse('');
-    delegate.queueResponse('valid');
-
-    const answer = await quiet.promptUntilValid(
-      'Enter a value',
-      (value) => value.length > 0,
-      'Value must not be empty',
+  it('cancels prompts without waiting for input', async () => {
+    expect(quiet.canPrompt()).toBe(false);
+    expect(await quiet.textPrompt('Name')).toBeNull();
+    expect(await quiet.confirmPrompt('Proceed?', true)).toBeNull();
+    expect((await quiet.selectPromptResult('Pick', [{ value: 'a', label: 'A' }])).isErr()).toBe(
+      true,
     );
-
-    expect(answer).toBe('valid');
-    expect(delegate.findCall('print', 'Value must not be empty')).toBeDefined();
+    await quiet.pressEnterKeyPrompt('Press Enter');
+    expect(quiet.unmeasured()).toBe(quiet);
+    expect(await quiet.measureWait(() => Promise.resolve(42))).toBe(42);
+    expect(quiet.userWaitMs()).toBe(0);
   });
 
   it('does not expose a formatted-output mode', () => {
@@ -159,7 +138,6 @@ describe('QuietConsole', () => {
 
     expect(quiet.isFormattedOutputMode()).toBe(false);
     expect(quiet.getMessagesForFormattedOutput()).toEqual([]);
-    expect(delegate.calls).toEqual([]);
     expect(debugLines).toEqual([
       '[quiet] setFormattedOutputMode true',
       '[quiet] setFormattedOutputMode false',

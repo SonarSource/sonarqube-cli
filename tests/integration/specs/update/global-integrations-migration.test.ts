@@ -70,11 +70,15 @@ describe('global-integrations migration', () => {
     harness.state().withInstalledIntegrationFeature(integration, featureId, 'project', targetRoot);
   }
 
-  function runAsUpgrade(binaryPath?: string): Promise<CliResult> {
+  function seedUpgrade(): void {
     const builder = harness.state();
     const state = builder.build(join(harness.cliHome.path, 'bin'));
     state.config.cliVersion = STALE_CLI_VERSION;
     builder.withRawState(JSON.stringify(state, null, 2));
+  }
+
+  function runAsUpgrade(binaryPath?: string): Promise<CliResult> {
+    seedUpgrade();
     return harness.run(POST_UPDATE_TRIGGER_COMMAND, binaryPath ? { binaryPath } : undefined);
   }
 
@@ -90,6 +94,21 @@ describe('global-integrations migration', () => {
   function recordedScopes(integrationId: string): string[] {
     return recordedFeatures(integrationId).map((feature) => feature.scope);
   }
+
+  it.each(['stats --json', 'config list --format json', 'config list'])(
+    'keeps migration output out of %s',
+    async (command) => {
+      await authenticateAgainstFakeServer();
+      seedProjectScopedInstall(claudeIntegration);
+      seedUpgrade();
+      const result = await harness.run(command);
+      expect(result.exitCode).toBe(0);
+      expect(recordedScopes('claude-code')).toContain('global');
+      expect(result.stdout + result.stderr).not.toContain('Migrating the Claude Code integration');
+      if (command !== 'config list') expect(JSON.parse(result.stdout)).toBeDefined();
+    },
+    { timeout: 30000 },
+  );
 
   it(
     'reinstalls every project-scoped agent globally, drops its project records, and reports each one',

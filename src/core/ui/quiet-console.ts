@@ -21,99 +21,70 @@
 import logger from '@/core/observability/logger.ts';
 
 import type { ColorFn, NoteOptions } from './colors.ts';
-import type {
-  Console,
-  MultiSelectOption,
-  MultiSelectPromptOptions,
-  OutputChannel,
-  PhaseItem,
-  PhaseOptions,
-  SearchPromptOptions,
-  SelectOption,
+import {
+  type Console,
+  type OutputChannel,
+  type PhaseItem,
+  type PhaseOptions,
+  terminalWidth,
 } from './console.ts';
-import type { PromptResult } from './prompt-result.ts';
-import type { TreePromptOptions } from './tree/tree-source.ts';
+import { PromptResult } from './prompt-result.ts';
 
-/**
- * {@link Console} that keeps output to a minimum: informational messages go to the log file
- * instead of the terminal. Used by the post-update integration migration, which reinstalls
- * integrations while the user is running some unrelated command and must not print a full
- * `sonar integrate` transcript over it.
- *
- * Warnings, errors, prompts and spinners still print as normal through the wrapped console.
- */
+function cancelledPrompt(): Promise<null> {
+  return Promise.resolve(null);
+}
+
+function cancelledResult<T>(): PromptResult<T> {
+  return PromptResult.fromAnswer<T>(cancelledPrompt());
+}
+
 export class QuietConsole implements Console {
-  constructor(private readonly delegate: Console) {}
+  textPromptResult: Console['textPromptResult'] = cancelledResult;
+  passwordPromptResult: Console['passwordPromptResult'] = cancelledResult;
+  confirmPromptResult: Console['confirmPromptResult'] = cancelledResult;
+  selectPromptResult: Console['selectPromptResult'] = cancelledResult;
+  searchPromptResult: Console['searchPromptResult'] = cancelledResult;
+  treePromptResult: Console['treePromptResult'] = cancelledResult;
+  treeMultiSelectPromptResult: Console['treeMultiSelectPromptResult'] = cancelledResult;
+  multiSelectPromptResult: Console['multiSelectPromptResult'] = cancelledResult;
+  promptUntilValidResult: Console['promptUntilValidResult'] = cancelledResult;
+  textPrompt: Console['textPrompt'] = cancelledPrompt;
+  passwordPrompt: Console['passwordPrompt'] = cancelledPrompt;
+  confirmPrompt: Console['confirmPrompt'] = cancelledPrompt;
+  selectPrompt: Console['selectPrompt'] = cancelledPrompt;
+  searchPrompt: Console['searchPrompt'] = cancelledPrompt;
+  treePrompt: Console['treePrompt'] = cancelledPrompt;
+  treeMultiSelectPrompt: Console['treeMultiSelectPrompt'] = cancelledPrompt;
+  multiSelectPrompt: Console['multiSelectPrompt'] = cancelledPrompt;
+  promptUntilValid: Console['promptUntilValid'] = cancelledPrompt;
 
-  textPromptResult(message: string): PromptResult<string> {
-    return this.delegate.textPromptResult(message);
-  }
-
-  passwordPromptResult(message: string): PromptResult<string> {
-    return this.delegate.passwordPromptResult(message);
-  }
-
-  confirmPromptResult(message: string, defaultValue: boolean): PromptResult<boolean> {
-    return this.delegate.confirmPromptResult(message, defaultValue);
-  }
-
-  selectPromptResult<T>(message: string, options: SelectOption<T>[]): PromptResult<T> {
-    return this.delegate.selectPromptResult(message, options);
-  }
-
-  searchPromptResult<T>(message: string, options: SearchPromptOptions<T>): PromptResult<T> {
-    return this.delegate.searchPromptResult(message, options);
-  }
-
-  treePromptResult<T>(message: string, options: TreePromptOptions<T>): PromptResult<T> {
-    return this.delegate.treePromptResult(message, options);
-  }
-
-  treeMultiSelectPromptResult<T>(
-    message: string,
-    options: TreePromptOptions<T>,
-  ): PromptResult<T[]> {
-    return this.delegate.treeMultiSelectPromptResult(message, options);
-  }
-
-  multiSelectPromptResult<T>(
-    message: string,
-    options: MultiSelectOption<T>[],
-    loadMoreOpts?: MultiSelectPromptOptions<T>,
-  ): PromptResult<T[]> {
-    return this.delegate.multiSelectPromptResult(message, options, loadMoreOpts);
-  }
-
-  promptUntilValidResult(
-    message: string,
-    isValid: (value: string) => boolean,
-    errorMessage: string,
-  ): PromptResult<string> {
-    return this.delegate.promptUntilValidResult(message, isValid, errorMessage);
+  pressEnterKeyPrompt(_message: string): Promise<void> {
+    return Promise.resolve();
   }
 
   canPrompt(): boolean {
-    return this.delegate.canPrompt();
+    return false;
   }
 
   width(): number {
-    return this.delegate.width();
+    return terminalWidth();
   }
 
   unmeasured(): Console {
-    return new QuietConsole(this.delegate.unmeasured());
+    return this;
   }
 
   userWaitMs(): number {
-    return this.delegate.userWaitMs();
+    return 0;
   }
 
   measureWait<T>(wait: () => Promise<T>): Promise<T> {
-    return this.delegate.measureWait(wait);
+    return wait();
   }
 
   private suppress(method: string, ...args: unknown[]): void {
-    logger.debug(`[quiet] ${method}`, ...args.filter((arg) => arg != null && arg !== ''));
+    const level = method === 'warn' || method === 'error' ? method : 'debug';
+    logger[level](`[quiet] ${method}`, ...args.filter((arg) => arg != null && arg !== ''));
   }
 
   info(message: string, _channel?: OutputChannel): void {
@@ -129,11 +100,11 @@ export class QuietConsole implements Console {
   }
 
   warn(message: string): void {
-    this.delegate.warn(message);
+    this.suppress('warn', message);
   }
 
   error(message: string): void {
-    this.delegate.error(message);
+    this.suppress('error', message);
   }
 
   text(message: string, _color?: ColorFn, _channel?: OutputChannel): void {
@@ -166,62 +137,11 @@ export class QuietConsole implements Console {
     this.suppress('outro', message, status, detail);
   }
 
-  withSpinner<T>(message: string, task: () => Promise<T>, channel?: OutputChannel): Promise<T> {
-    return this.delegate.withSpinner(message, task, channel);
+  withSpinner<T>(message: string, task: () => Promise<T>, _channel?: OutputChannel): Promise<T> {
+    this.suppress('withSpinner', message);
+    return task();
   }
 
-  textPrompt(message: string): Promise<string | null> {
-    return this.delegate.textPrompt(message);
-  }
-
-  passwordPrompt(message: string): Promise<string | null> {
-    return this.delegate.passwordPrompt(message);
-  }
-
-  confirmPrompt(message: string, defaultValue: boolean): Promise<boolean | null> {
-    return this.delegate.confirmPrompt(message, defaultValue);
-  }
-
-  selectPrompt<T>(message: string, options: SelectOption<T>[]): Promise<T | null> {
-    return this.delegate.selectPrompt(message, options);
-  }
-
-  searchPrompt<T>(message: string, options: SearchPromptOptions<T>): Promise<T | null> {
-    return this.delegate.searchPrompt(message, options);
-  }
-
-  treePrompt<T>(message: string, options: TreePromptOptions<T>): Promise<T | null> {
-    return this.delegate.treePrompt(message, options);
-  }
-
-  treeMultiSelectPrompt<T>(message: string, options: TreePromptOptions<T>): Promise<T[] | null> {
-    return this.delegate.treeMultiSelectPrompt(message, options);
-  }
-
-  multiSelectPrompt<T>(
-    message: string,
-    options: MultiSelectOption<T>[],
-    loadMoreOpts?: MultiSelectPromptOptions<T>,
-  ): Promise<T[] | null> {
-    return this.delegate.multiSelectPrompt(message, options, loadMoreOpts);
-  }
-
-  promptUntilValid(
-    message: string,
-    isValid: (value: string) => boolean,
-    errorMessage: string,
-  ): Promise<string | null> {
-    return this.delegate.promptUntilValid(message, isValid, errorMessage);
-  }
-
-  pressEnterKeyPrompt(message: string): Promise<void> {
-    return this.delegate.pressEnterKeyPrompt(message);
-  }
-
-  /**
-   * Deliberately not delegated: toggling would flip the wrapped console's mode, and collecting
-   * would leak background messages into a `--format json` payload.
-   */
   setFormattedOutputMode(active: boolean): void {
     this.suppress('setFormattedOutputMode', active);
   }
