@@ -62,15 +62,24 @@ describe('deep analysis database connection lifecycle', () => {
     });
   });
 
-  it('records, reads, expires, and deletes turn edits scoped by path or generation', () => {
+  it('records, reads, expires, and deletes turn edits scoped by revision or generation', () => {
     const session = { agent: 'cursor', session_id: 'chat' };
     recordTurnEdit(session, 'g1', '/repo/a.ts');
     recordTurnEdit(session, 'g1', '/repo/a.ts');
     recordTurnEdit(session, 'g1', '/repo/b.ts');
-    expect(readTurnEdits(session, 'g1').sort()).toEqual(['/repo/a.ts', '/repo/b.ts']);
+    expect(readTurnEdits(session, 'g1').sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: '/repo/a.ts', revision: 2 },
+      { path: '/repo/b.ts', revision: 1 },
+    ]);
 
-    deleteTurnEdits(session, 'g1', ['/repo/a.ts']);
-    expect(readTurnEdits(session, 'g1')).toEqual(['/repo/b.ts']);
+    deleteTurnEdits(session, 'g1', [{ path: '/repo/a.ts', revision: 1 }]);
+    expect(readTurnEdits(session, 'g1').sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: '/repo/a.ts', revision: 2 },
+      { path: '/repo/b.ts', revision: 1 },
+    ]);
+
+    deleteTurnEdits(session, 'g1', [{ path: '/repo/a.ts', revision: 2 }]);
+    expect(readTurnEdits(session, 'g1')).toEqual([{ path: '/repo/b.ts', revision: 1 }]);
 
     deleteTurnEdits(session, 'g1');
     expect(readTurnEdits(session, 'g1')).toEqual([]);

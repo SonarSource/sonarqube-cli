@@ -90,6 +90,7 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
           generation_id: 'turn',
           path,
           updated_at: expect.any(Number),
+          revision: 2,
         },
       ]);
     }, 15000);

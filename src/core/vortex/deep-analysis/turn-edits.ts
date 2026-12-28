@@ -26,6 +26,11 @@ import { type AnalysisSession, withAnalysisState } from './db.ts';
 
 export const TURN_EDIT_RETENTION_SECONDS = 24 * 60 * 60;
 
+export interface TurnEdit {
+  path: string;
+  revision: number;
+}
+
 function assertTurnEditKey(session: AnalysisSession, generationId: string, path?: string): void {
   if (!session.agent.trim() || !session.session_id.trim() || !generationId.trim()) {
     throw new CommandFailedError('A turn edit requires an agent, session ID, and generation ID.');
@@ -46,39 +51,45 @@ export function recordTurnEdit(session: AnalysisSession, generationId: string, p
   withAnalysisState((db, now) => {
     expireTurnEdits(db, now);
     db.prepare(
-      `INSERT INTO vortex_turn_edits (agent, session_id, generation_id, path, updated_at)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT (agent, session_id, generation_id, path)
-      DO UPDATE SET updated_at = excluded.updated_at`,
+      `INSERT INTO vortex_turn_edits (agent, session_id, generation_id, path, updated_at, revision)
+      VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT (agent, session_id, generation_id, path)
+      DO UPDATE SET updated_at = excluded.updated_at, revision = revision + 1`,
     ).run(session.agent, session.session_id, generationId, path, now);
   });
 }
 
-export function readTurnEdits(session: AnalysisSession, generationId: string): string[] {
+export function readTurnEdits(session: AnalysisSession, generationId: string): TurnEdit[] {
   assertTurnEditKey(session, generationId);
   return withAnalysisState((db, now) => {
     expireTurnEdits(db, now);
     return db
-      .prepare<{ path: string }, [string, string, string]>(
-        'SELECT path FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ?',
+      .prepare<TurnEdit, [string, string, string]>(
+        'SELECT path, revision FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ?',
       )
-      .all(session.agent, session.session_id, generationId)
-      .map(({ path }) => path);
+      .all(session.agent, session.session_id, generationId);
   });
 }
 
-/** Delete only the read `paths` so later edits survive; omit `paths` to drain the generation. */
+/** Delete only read `(path, revision)` rows so newer edits survive; omit `edits` to drain the generation. */
 export function deleteTurnEdits(
   session: AnalysisSession,
   generationId: string,
-  paths?: readonly string[],
+  edits?: readonly TurnEdit[],
 ): void {
   assertTurnEditKey(session, generationId);
   withAnalysisState((db, now) => {
     expireTurnEdits(db, now);
+    if (!edits) {
+      db.prepare(
+        'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ?',
+      ).run(session.agent, session.session_id, generationId);
+      return;
+    }
     const stmt = db.prepare(
-      'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ? AND (? IS NULL OR path = ?)',
+      'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ? AND path = ? AND revision = ?',
     );
-    if (!paths) stmt.run(session.agent, session.session_id, generationId, null, null);
-    else for (const p of paths) stmt.run(session.agent, session.session_id, generationId, p, p);
+    for (const edit of edits) {
+      stmt.run(session.agent, session.session_id, generationId, edit.path, edit.revision);
+    }
   });
 }

@@ -77,6 +77,21 @@ export async function resolveGitRepoRoot(contextPath: string): Promise<string | 
 }
 
 /**
+ * Resolve the canonical shared Git common directory (`--git-common-dir`) for
+ * `contextPath`, which is identical across a repository's main and linked
+ * worktrees and distinct from any unrelated repository.
+ */
+export async function resolveGitCommonDir(contextPath: string): Promise<string | null> {
+  const cwd = gitSpawnCwd(contextPath);
+  const commonDir = await runGitStdout(['rev-parse', '--git-common-dir'], cwd);
+  if (commonDir === null) {
+    return null;
+  }
+  const trimmed = commonDir.trim();
+  return trimmed.length > 0 ? canonicalizePath(resolve(cwd, trimmed)) : null;
+}
+
+/**
  * List every working-tree root of the repository containing `dir`, in git's
  * order (the main working tree is always first). A single `git worktree list
  * --porcelain` yields both the main tree and every linked worktree, so all

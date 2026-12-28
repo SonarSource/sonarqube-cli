@@ -89,4 +89,24 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
       hashA,
     );
   });
+
+  it('rejects a stale worktree path replaced by an unrelated repository unless explicitly listed as a workspace root', async () => {
+    const main = join(root, 'main');
+    const replaced = join(root, 'replaced');
+    initGitRepo(main);
+    commitFile(main, 'base.ts', 'export const base = 1;\n');
+    git(['worktree', 'add', '-b', 'branch-b', replaced], main);
+
+    // Leave the linked worktree metadata unpruned in `main` and replace the directory with an unrelated repo.
+    rmSync(replaced, { recursive: true, force: true });
+    initGitRepo(replaced);
+    const replacedBranch = git(['branch', '--show-current'], replaced) || undefined;
+    commitFile(replaced, 'unrelated.ts', 'export const unrelated = 1;\n');
+    const unrelatedFile = join(replaced, 'unrelated.ts');
+
+    expect(await resolveEditedWorktrees([main], [unrelatedFile])).toEqual([]);
+    expect(await resolveEditedWorktrees([main, replaced], [unrelatedFile])).toEqual([
+      { cwd: replaced, editedFiles: [unrelatedFile], branch: replacedBranch },
+    ]);
+  });
 });

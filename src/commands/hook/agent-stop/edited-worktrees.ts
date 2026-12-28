@@ -26,7 +26,11 @@ import {
 } from '@/commands/analyze/sqaa-changeset.ts';
 import { runWithConcurrencyLimit } from '@/core/concurrency/concurrency-pool.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
-import { listWorktreeRoots, resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
+import {
+  listWorktreeRoots,
+  resolveGitCommonDir,
+  resolveGitRepoRoot,
+} from '@/core/host/git/worktree.ts';
 import {
   canonicalizePath,
   isAncestorOrSelf,
@@ -44,18 +48,41 @@ export interface EditedWorktree {
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : Number(a > b));
 
-async function resolveAllowedWorktrees(workspaceRoots: string[]) {
-  const listings = await Promise.all(workspaceRoots.map((root) => listWorktreeRoots(root)));
-  const byKey = new Map<string, string>();
-  for (const list of listings) {
-    for (const root of list ?? []) byKey.set(pathComparisonKey(root), root);
+interface AllowedWorktrees {
+  roots: string[];
+  commonDirsByKey: Map<string, Set<string>>;
+}
+
+async function resolveAllowedWorktrees(workspaceRoots: string[]): Promise<AllowedWorktrees> {
+  const listings = await Promise.all(
+    workspaceRoots.map(async (root) => {
+      const [worktrees, commonDir] = await Promise.all([
+        listWorktreeRoots(root),
+        resolveGitCommonDir(root),
+      ]);
+      return worktrees && commonDir
+        ? { worktrees, commonDirKey: pathComparisonKey(commonDir) }
+        : null;
+    }),
+  );
+  const rootsByKey = new Map<string, string>();
+  const commonDirsByKey = new Map<string, Set<string>>();
+  for (const entry of listings) {
+    if (!entry) continue;
+    for (const root of entry.worktrees) {
+      const key = pathComparisonKey(root);
+      rootsByKey.set(key, root);
+      const allowed = commonDirsByKey.get(key) ?? new Set<string>();
+      allowed.add(entry.commonDirKey);
+      commonDirsByKey.set(key, allowed);
+    }
   }
-  return { roots: [...byKey.values()], keys: new Set(byKey.keys()) };
+  return { roots: [...rootsByKey.values()], commonDirsByKey };
 }
 
 async function groupPathsByWorktree(
   paths: string[],
-  allowed: { roots: string[]; keys: Set<string> },
+  allowed: AllowedWorktrees,
 ): Promise<Map<string, Set<string>>> {
   const files = new Map<string, string>();
   for (const path of paths) {
@@ -77,10 +104,33 @@ async function groupPathsByWorktree(
     rootByDir.set(entry.item, entry.value ?? null);
   }
 
+  // Verify common-dir identity so an unpruned worktree path replaced by an unrelated repo is rejected.
+  const candidateCwds = [
+    ...new Set(
+      [...rootByDir.values()].filter(
+        (cwd): cwd is string => cwd !== null && allowed.commonDirsByKey.has(pathComparisonKey(cwd)),
+      ),
+    ),
+  ];
+  const commonDirs = await runWithConcurrencyLimit(
+    candidateCwds,
+    GIT_DISCOVERY_CONCURRENCY,
+    (cwd) => resolveGitCommonDir(cwd),
+  );
+  const verifiedCwds = new Set<string>();
+  for (const entry of commonDirs) {
+    if (entry.status === 'rejected') throw entry.reason;
+    if (!entry.value) continue;
+    const expected = allowed.commonDirsByKey.get(pathComparisonKey(entry.item));
+    if (expected?.has(pathComparisonKey(entry.value))) {
+      verifiedCwds.add(entry.item);
+    }
+  }
+
   const groups = new Map<string, Set<string>>();
   for (const file of files.values()) {
     const cwd = rootByDir.get(dirname(file));
-    if (!cwd || !allowed.keys.has(pathComparisonKey(cwd)) || !isAncestorOrSelf(cwd, file)) continue;
+    if (!cwd || !verifiedCwds.has(cwd) || !isAncestorOrSelf(cwd, file)) continue;
     const group = groups.get(cwd) ?? new Set<string>();
     group.add(file);
     groups.set(cwd, group);
