@@ -21,12 +21,13 @@
 // Append workspace-relative paths to .cursorignore after secret detection blocks a file read.
 
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
 
 import { CURSOR_IGNORE_FILE } from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 
 export const CURSOR_IGNORE_MARKER = '# sonar-secrets: auto-added after secret detection';
+const WIN32_ABSOLUTE_ROOT_RE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/;
 
 /**
  * Cursor reports `workspace_roots` as URI path components, which always start with `/`, so a
@@ -36,6 +37,23 @@ export const CURSOR_IGNORE_MARKER = '# sonar-secrets: auto-added after secret de
  */
 export function workspaceRootToPath(workspaceRoot: string): string {
   return workspaceRoot.replace(/^\/(?=[A-Za-z]:)/, '');
+}
+
+export function absoluteCursorPathForPlatform(
+  value: unknown,
+  platform: NodeJS.Platform,
+): string | undefined {
+  if (typeof value !== 'string' || /[\0\r\n]/.test(value)) return undefined;
+  const candidate = workspaceRootToPath(value);
+  if (candidate.split(/[\\/]/).includes('..')) return undefined;
+  if (platform === 'win32') {
+    return WIN32_ABSOLUTE_ROOT_RE.test(candidate) ? win32.normalize(candidate) : undefined;
+  }
+  return posix.isAbsolute(candidate) ? posix.normalize(candidate) : undefined;
+}
+
+export function absoluteCursorPath(value: unknown): string | undefined {
+  return absoluteCursorPathForPlatform(value, process.platform);
 }
 
 /**

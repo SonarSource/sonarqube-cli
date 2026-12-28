@@ -20,17 +20,20 @@
 
 // Resolves the set of local files to analyze from Git, honouring .gitignore.
 
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { resolveCurrentGitBranch, resolveGitBranchAtRepoRoot } from '@/core/host/git/branch.ts';
 import { resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
-import { canonicalizePath, isAncestorOrSelf } from '@/core/io/fs-utils.ts';
+import { canonicalizePath, isAncestorOrSelf, pathComparisonKey } from '@/core/io/fs-utils.ts';
 import { spawnProcessWithTimeout } from '@/core/process/process.ts';
 
 /** Maximum byte size per file sent to SQAA. Files exceeding this are skipped. */
 export const SQAA_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+/** Caps `git ls-files` argv length so large turns stay below Windows's CreateProcess limit. */
+const GIT_LS_FILES_BATCH_SIZE = 200;
 
 export interface ChangeSetOptions {
   /** Staged files only (`--staged`). */
@@ -91,6 +94,49 @@ export async function resolveChangeSet(
   const { files, ignored: oversizedIgnored } = partitionBySize(nonBinary);
 
   return { files, ignored: [...outsideIgnored, ...binaryIgnored, ...oversizedIgnored], repoRoot };
+}
+
+async function listGitAllowedFileKeys(repoRoot: string, names: string[]): Promise<Set<string>> {
+  const allowed = new Set<string>();
+  for (let i = 0; i < names.length; i += GIT_LS_FILES_BATCH_SIZE) {
+    const listed = await runGit(
+      [
+        '--literal-pathspecs',
+        'ls-files',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '-z',
+        '--',
+        ...names.slice(i, i + GIT_LS_FILES_BATCH_SIZE),
+      ],
+      repoRoot,
+    );
+    for (const name of parseNulSeparated(listed)) {
+      allowed.add(pathComparisonKey(join(repoRoot, name)));
+    }
+  }
+  return allowed;
+}
+
+/** Include committed edits as well as non-ignored new files, without expanding Git pathspecs. */
+export async function filterEditedFiles(repoRoot: string, files: string[]): Promise<string[]> {
+  if (!files.length) return [];
+  const canonicalRoot = canonicalizePath(repoRoot);
+  const candidatesByKey = new Map<string, string>();
+  for (const file of files) {
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    const canonicalFile = canonicalizePath(file);
+    if (isAncestorOrSelf(canonicalRoot, canonicalFile)) {
+      candidatesByKey.set(pathComparisonKey(canonicalFile), canonicalFile);
+    }
+  }
+  const candidates = [...candidatesByKey.values()];
+  if (!candidates.length) return [];
+  const names = candidates.map((file) => relative(canonicalRoot, file));
+  const allowed = await listGitAllowedFileKeys(canonicalRoot, names);
+  const matched = candidates.filter((file) => allowed.has(pathComparisonKey(file)));
+  return partitionBinary(partitionBySize(matched).files).files;
 }
 
 /** Explicit `--branch` wins; otherwise auto-detect from git when possible. */

@@ -24,6 +24,17 @@ import { readSqaaFileContent } from './sqaa-api.ts';
 import { type ChangeSetOptions, resolveChangeSet } from './sqaa-changeset.ts';
 import { toRelativePosixPath } from './sqaa-paths.ts';
 
+export interface EditedWorktreeFingerprintTarget {
+  cwd: string;
+  editedFiles: readonly string[];
+  branch?: string;
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 export async function fingerprintGitChangeSet(
   cwd: string,
   options: ChangeSetOptions = {},
@@ -34,11 +45,25 @@ export async function fingerprintGitChangeSet(
       toRelativePosixPath(file, repoRoot),
       readSqaaFileContent(file),
     ])
-    .sort(([a], [b]) => {
-      if (a < b) return -1;
-      return a > b ? 1 : 0;
-    });
+    .sort(([a], [b]) => compareCodeUnits(a, b));
   return createHash('sha256')
     .update(JSON.stringify(options.base ? [options.base, entries] : entries))
+    .digest('hex');
+}
+
+export function fingerprintEditedWorktrees(
+  targets: readonly EditedWorktreeFingerprintTarget[],
+): string {
+  const entries = [...targets]
+    .sort((a, b) => compareCodeUnits(a.cwd, b.cwd))
+    .map(({ cwd, editedFiles, branch }) => [
+      cwd,
+      branch ?? null,
+      [...editedFiles]
+        .sort(compareCodeUnits)
+        .map((file): [string, string] => [file, readSqaaFileContent(file)]),
+    ]);
+  return createHash('sha256')
+    .update(JSON.stringify(['edited-worktrees', entries]))
     .digest('hex');
 }

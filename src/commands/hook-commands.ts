@@ -35,6 +35,7 @@ import { claudePreToolUse } from './hook/claude-pre-tool-use.ts';
 import { codexPostToolUse } from './hook/codex-post-tool-use.ts';
 import { codexPromptSubmit } from './hook/codex-prompt-submit.ts';
 import { copilotPreToolUse } from './hook/copilot-pre-tool-use.ts';
+import { cursorAfterFileEdit } from './hook/cursor-after-file-edit.ts';
 import { cursorPreFileRead } from './hook/cursor-pre-file-read.ts';
 import { cursorPreToolUse } from './hook/cursor-pre-tool-use.ts';
 import { cursorPromptSubmit } from './hook/cursor-prompt-submit.ts';
@@ -103,6 +104,11 @@ export function registerHookCommands(
     .command('cursor-prompt-submit')
     .description('Grok Build beforeSubmitPrompt handler: scan prompts for secrets before sending')
     .anonymousAction(handleHookInvocation(cursorPromptSubmit));
+
+  hookCommand
+    .command('cursor-after-file-edit')
+    .description('Record files edited by Grok Build for Vortex analysis at the end of the turn')
+    .anonymousAction(handleHookInvocation(cursorAfterFileEdit));
 
   hookCommand
     .command('cursor-pre-file-read')

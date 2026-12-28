@@ -83,7 +83,7 @@ export async function resolveGitRepoRoot(contextPath: string): Promise<string | 
  * worktree resolution below needs just this one git invocation. Returns null
  * when git is unavailable or `dir` is not inside a repository.
  */
-async function listWorktreeRoots(dir: string): Promise<string[] | null> {
+export async function listWorktreeRoots(dir: string): Promise<string[] | null> {
   const listing = await runGitStdout(['worktree', 'list', '--porcelain'], dir);
   if (listing === null) {
     return null;

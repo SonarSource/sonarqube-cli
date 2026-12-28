@@ -25,11 +25,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import {
+  filterEditedFiles,
   resolveChangeSet,
   resolveSqaaBranch,
   resolveSqaaBranchAtRepoRoot,
 } from '@/commands/analyze/sqaa-changeset.ts';
 import { clearGitStdoutCache } from '@/core/host/git/worktree.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import * as processLib from '@/core/process/process.ts';
 
 let spawnProcessSpy: ReturnType<typeof spyOn>;
@@ -141,4 +143,34 @@ describe('resolveChangeSet', () => {
       expect(result.ignored).toEqual([{ path: symlinkPath, reason: 'outside-repository' }]);
     },
   );
+});
+
+describe('filterEditedFiles', () => {
+  it('excludes out-of-repo paths before invoking git ls-files and batches large lists', async () => {
+    tempDir = canonicalizePath(mkdtempSync(join(tmpdir(), 'sqaa-filter-edited-')));
+    const repoRoot = join(tempDir, 'repo');
+    const outsideFile = join(tempDir, 'outside.ts');
+    mkdirSync(repoRoot);
+    writeFileSync(outsideFile, 'export const outside = 1;\n');
+    const totalFiles = 205;
+    const files: string[] = [];
+    for (let i = 0; i < totalFiles; i++) {
+      const path = join(repoRoot, `file-${i}.ts`);
+      writeFileSync(path, `export const v = ${i};\n`);
+      files.push(path);
+    }
+
+    const batchSizes: number[] = [];
+    spawnProcessSpy.mockImplementation((_cmd: string, args: string[]) => {
+      const pathspecs = args.slice(args.indexOf('--') + 1);
+      expect(pathspecs).not.toContain('outside.ts');
+      batchSizes.push(pathspecs.length);
+      return Promise.resolve({ exitCode: 0, stdout: `${pathspecs.join('\0')}\0`, stderr: '' });
+    });
+
+    const filtered = await filterEditedFiles(repoRoot, [outsideFile, files[0], ...files]);
+
+    expect(filtered).toEqual(files);
+    expect(batchSizes).toEqual([200, 5]);
+  });
 });

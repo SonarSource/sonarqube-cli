@@ -69,6 +69,53 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
     return readdirSync(context.harness.cliHome.file('db/hooks').path);
   }
   describe('database setup and recovery', () => {
+    it('records one path per Cursor edit without retaining the edit payload', async () => {
+      const path = context.harness.cwd.file('src/tracked.ts').path;
+      const event = JSON.stringify({
+        conversation_id: 'chat',
+        generation_id: 'turn',
+        file_path: path,
+        edits: [{ old_string: BAD, new_string: GOOD }],
+      });
+      for (const input of [event, event, 'malformed']) {
+        const result = await context.harness.runWithStdin('hook cursor-after-file-edit', input);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe('');
+      }
+      expect(analyses()).toHaveLength(0);
+      expect(withDb((db) => db.query('SELECT * FROM vortex_turn_edits').all())).toEqual([
+        {
+          agent: 'cursor',
+          session_id: 'chat',
+          generation_id: 'turn',
+          path,
+          updated_at: expect.any(Number),
+        },
+      ]);
+    }, 15000);
+
+    it('upgrades version 2 without dropping existing baselines', async () => {
+      await invoke();
+      withDb((db) => {
+        db.run('DROP TABLE vortex_turn_edits');
+        db.run('PRAGMA user_version = 2');
+        db.run('INSERT INTO vortex_turn_baselines VALUES (?, ?, ?, ?)', [
+          'claude',
+          'other',
+          'a'.repeat(40),
+          Math.floor(Date.now() / 1000),
+        ]);
+      });
+      expectSilentStop(await invoke());
+      withDb((db) => {
+        expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 3 });
+        expect(db.query('SELECT session_id FROM vortex_turn_baselines').all()).toEqual([
+          { session_id: 'other' },
+        ]);
+        expect(db.query('SELECT * FROM vortex_turn_edits').all()).toEqual([]);
+      });
+    }, 15000);
+
     it('creates the analysis tables once and reuses them on later hook calls', async () => {
       expectSilentStop(await invoke());
       expect(analyses()).toHaveLength(0);
@@ -82,9 +129,9 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
             .all(),
         }));
       const created = metadata();
-      expect(created.version).toEqual({ user_version: 2 });
+      expect(created.version).toEqual({ user_version: 3 });
       expect(created.journal).toEqual({ journal_mode: 'wal' });
-      expect(created.tables).toHaveLength(4);
+      expect(created.tables).toHaveLength(5);
       context.harness.cwd.writeFile('src/new.ts', BAD);
       expectContinuation(await invoke());
       expect(metadata()).toEqual(created);
@@ -162,7 +209,7 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
       expect(queryState()).toEqual({ count: undefined, locks: 0, successful: 0 });
     }, 15000);
 
-    it.each([-1, 3])(
+    it.each([-1, 4])(
       'skips analysis and preserves the database when its schema version is %i',
       async (version) => {
         await invoke();
@@ -202,6 +249,7 @@ export function registerDatabaseTests(context: DatabaseTestContext): void {
       ['the results table is missing', 'DROP TABLE vortex_successful_analyses'],
       ['the locks table is missing', 'DROP TABLE vortex_analysis_locks'],
       ['the turn baseline table is missing', 'DROP TABLE vortex_turn_baselines'],
+      ['the turn edits table is missing', 'DROP TABLE vortex_turn_edits'],
       [
         'a required column is missing',
         'ALTER TABLE vortex_analysis_counters RENAME COLUMN updated_at TO wrong_column',

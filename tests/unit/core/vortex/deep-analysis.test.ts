@@ -29,6 +29,11 @@ import * as db from '@/core/vortex/deep-analysis/db.ts';
 import * as migrations from '@/core/vortex/deep-analysis/migrations.ts';
 import { acquireAnalysisLock } from '@/core/vortex/deep-analysis/state.ts';
 import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
+import {
+  deleteTurnEdits,
+  readTurnEdits,
+  recordTurnEdit,
+} from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 const NOW = 1000;
 const DB_PATH = '/virtual/sonar/deep-analysis.db';
@@ -287,4 +292,19 @@ describe('deep analysis input validation', () => {
     ).toThrow(CommandFailedError);
     expect(state).not.toHaveBeenCalled();
   });
+
+  it.each(['', '   '])(
+    'rejects blank turn-edit inputs before opening the database: %j',
+    (blank) => {
+      const valid = { agent: 'cursor', session_id: 'chat' };
+      expect(() => recordTurnEdit({ agent: blank, session_id: 'chat' }, 'gen', '/a.ts')).toThrow(
+        CommandFailedError,
+      );
+      expect(() => recordTurnEdit(valid, blank, '/a.ts')).toThrow(CommandFailedError);
+      expect(() => recordTurnEdit(valid, 'gen', blank)).toThrow(CommandFailedError);
+      expect(() => readTurnEdits(valid, blank)).toThrow(CommandFailedError);
+      expect(() => deleteTurnEdits(valid, blank)).toThrow(CommandFailedError);
+      expect(state).not.toHaveBeenCalled();
+    },
+  );
 });
