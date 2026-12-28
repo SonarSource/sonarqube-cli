@@ -19,11 +19,24 @@
  */
 
 import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
-import { fingerprintGitChangeSet } from '@/commands/analyze/sqaa-fingerprint.ts';
-import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
+import { prepareSqaaRun } from '@/commands/analyze/sqaa-context.ts';
+import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
+import { makeReport } from '@/commands/analyze/sqaa-display-json.ts';
+import {
+  fingerprintEditedWorktrees,
+  fingerprintGitChangeSet,
+} from '@/commands/analyze/sqaa-fingerprint.ts';
+import {
+  buildSqaaRunReport,
+  type CompletedSqaaRun,
+  runPreparedSqaaAnalysis,
+} from '@/commands/analyze/sqaa-run.ts';
+import type { AnalyzeSqaaOptions, SqaaPreparedRunOptions } from '@/commands/analyze/sqaa-types.ts';
+import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import logger from '@/core/observability/logger.ts';
+import type { SonarConnection } from '@/core/server/connection.ts';
 import type { AnalysisSession } from '@/core/vortex/deep-analysis/state.ts';
 import {
   acquireAnalysisLock,
@@ -31,6 +44,7 @@ import {
   resetAnalysisCounterIfIdle,
 } from '@/core/vortex/deep-analysis/state.ts';
 import { closeTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
+import { deleteTurnEdits, readTurnEdits } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
 import type { HookCommandResult } from '../hook-command-result.ts';
@@ -42,7 +56,8 @@ import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
-import { resolveTurnChanges, type TurnChanges } from './turn-changes.ts';
+import { type EditedWorktree, resolveEditedWorktrees } from './edited-worktrees.ts';
+import { resolveTurnChanges } from './turn-changes.ts';
 import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
 
 const ANALYSIS_LIMIT = 3;
@@ -55,6 +70,27 @@ const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
   opencode: openCodeAdapter,
   pi: piAdapter,
 };
+
+interface StopTarget {
+  options: AnalyzeSqaaOptions;
+  formatReport: (report: SqaaJsonReport) => string | null;
+}
+
+interface StopTurnPlan {
+  connection: SonarConnection;
+  targets: StopTarget[];
+  fingerprint: string;
+  refresh: () => Promise<string>;
+  findingsHeader: string;
+  staleReason: string;
+  supportsSystemMessage: boolean;
+  notice?: string;
+}
+
+type TargetAnalysisOutcome =
+  | { kind: 'ok'; run: CompletedSqaaRun }
+  | { kind: 'skipped'; otherConnection?: RecordedConnection }
+  | { kind: 'failed' };
 
 export function getStopAgentAdapter(agent: string): StopAgentAdapter | undefined {
   return Object.hasOwn(ADAPTERS, agent) ? ADAPTERS[agent as StopAgent] : undefined;
@@ -79,11 +115,11 @@ export async function agentStop(
   return { agentSessionId: sessionId ?? null };
 }
 
-function tryCloseCompletedTurn(session: AnalysisSession, baseline?: string): void {
+function tryCleanup(label: string, action: () => void): void {
   try {
-    if (baseline) closeTurnBaseline(session, baseline);
-  } catch (closeError) {
-    logger.debug('Turn baseline cleanup failed', closeError);
+    action();
+  } catch (error) {
+    logger.debug(label, error);
   }
 }
 
@@ -104,17 +140,70 @@ async function resolveStopAnalysis(
     return null;
   }
   const session = { agent, session_id: input.sessionId };
+  if (input.editedTurn) {
+    return resolveEditedTurn(
+      ctx,
+      session,
+      input,
+      input.editedTurn,
+      adapter.supportsSystemMessage === true,
+    );
+  }
+  return resolveChangeSetTurn(ctx, session, input, adapter);
+}
+
+async function resolveEditedTurn(
+  ctx: CommandInvocationContext,
+  session: AnalysisSession,
+  input: StopInput,
+  editedTurn: NonNullable<StopInput['editedTurn']>,
+  supportsSystemMessage: boolean,
+): Promise<StopOutput | null> {
+  const { generationId, workspaceRoots } = editedTurn;
+  if (!generationId) return skipStopAnalysis(session, 'no generation id');
   if (input.skipAnalysisReason) {
+    // Drain aborted turns immediately so a later stop cannot reuse their files.
+    deleteTurnEdits(session, generationId);
     return skipStopAnalysis(session, input.skipAnalysisReason);
   }
+  const paths = readTurnEdits(session, generationId);
+  if (!paths.length) return skipStopAnalysis(session, 'no edited files');
+  try {
+    const worktrees = await resolveEditedWorktrees(workspaceRoots, paths);
+    if (!worktrees.length) return skipStopAnalysis(session, 'no edited files');
+    const connection = await ctx.resolveConnection();
+    if (!connection) return skipStopAnalysis(session, 'no connection');
+    return await analyzeTurn(ctx, session, {
+      connection,
+      targets: worktrees.map(toWorktreeTarget),
+      fingerprint: fingerprintEditedWorktrees(worktrees),
+      refresh: async () =>
+        fingerprintEditedWorktrees(await resolveEditedWorktrees(workspaceRoots, paths)),
+      findingsHeader:
+        'Vortex analysis found issues. Fix only the listed files in their specified worktrees.',
+      staleReason: 'edited files changed during analysis',
+      supportsSystemMessage,
+    });
+  } finally {
+    tryCleanup('Turn edits cleanup failed', () => {
+      deleteTurnEdits(session, generationId, paths);
+    });
+  }
+}
+
+async function resolveChangeSetTurn(
+  ctx: CommandInvocationContext,
+  session: AnalysisSession,
+  input: StopInput,
+  adapter: StopAgentAdapter,
+): Promise<StopOutput | null> {
+  if (input.skipAnalysisReason) return skipStopAnalysis(session, input.skipAnalysisReason);
   // An empty cwd would resolve to the hook process's own directory instead of the agent's.
   if (typeof input.cwd !== 'string' || input.cwd.trim() === '') {
     return skipStopAnalysis(session, 'no working directory');
   }
   const connection = await ctx.resolveConnection();
-  if (!connection) {
-    return skipStopAnalysis(session, 'no connection');
-  }
+  if (!connection) return skipStopAnalysis(session, 'no connection');
   if (!(await tryRunGit(['rev-parse', '--show-toplevel'], input.cwd))) {
     return skipStopAnalysis(session, 'not a Git repository');
   }
@@ -125,45 +214,75 @@ async function resolveStopAnalysis(
   if (!adapter.supportsSystemMessage) turn.notice = undefined;
   let output: StopOutput | null = null;
   try {
+    if (turn.emptyReason) {
+      skipStopAnalysis(session, turn.emptyReason);
+      return turn.notice
+        ? { findings: '', systemMessage: `Vortex analysis was skipped: ${turn.notice}.` }
+        : null;
+    }
+    const cwd = input.cwd;
+    const refresh = () => fingerprintGitChangeSet(cwd, { base: turn.base });
     output = await analyzeTurn(ctx, session, {
-      cwd: input.cwd,
-      turn,
       connection,
+      targets: [{ options: { cwd, base: turn.base }, formatReport: formatSqaaJsonReportForHook }],
+      fingerprint: await refresh(),
+      refresh,
+      findingsHeader: 'Vortex analysis found the following issues. Fix them:',
+      staleReason: 'the Git change set changed during analysis',
       supportsSystemMessage: adapter.supportsSystemMessage === true,
+      notice: turn.notice,
     });
     return output;
-  } catch (error) {
-    resetAnalysisCounterIfIdle(session);
-    throw error;
   } finally {
-    if (!output?.findings) tryCloseCompletedTurn(session, turn.baseline);
+    if (!output?.findings && turn.baseline) {
+      const baseline = turn.baseline;
+      tryCleanup('Turn baseline cleanup failed', () => {
+        closeTurnBaseline(session, baseline);
+      });
+    }
   }
+}
+
+function formatTargetRun(target: StopTarget, run: CompletedSqaaRun): string | null {
+  if (run.tally.totalIssues === 0) return null;
+  return target.formatReport(buildSqaaRunReport(run.prepared, run.tally));
+}
+
+async function runPlanTargets(
+  ctx: CommandInvocationContext,
+  plan: StopTurnPlan,
+): Promise<
+  | { kind: 'ok'; sections: string[] }
+  | { kind: 'skipped'; otherConnection?: RecordedConnection }
+  | { kind: 'failed' }
+> {
+  let analyzed = 0;
+  let otherConnection: RecordedConnection | undefined;
+  const sections: string[] = [];
+  for (const target of plan.targets) {
+    const result = await analyzeTarget(ctx, plan.connection, target.options);
+    if (result.kind === 'failed') return { kind: 'failed' };
+    if (result.kind === 'skipped') {
+      otherConnection ??= result.otherConnection;
+      continue;
+    }
+    analyzed += 1;
+    const section = formatTargetRun(target, result.run);
+    if (section) sections.push(section);
+  }
+  return analyzed > 0 ? { kind: 'ok', sections } : { kind: 'skipped', otherConnection };
 }
 
 async function analyzeTurn(
   ctx: CommandInvocationContext,
   session: AnalysisSession,
-  {
-    cwd,
-    turn,
-    connection,
-    supportsSystemMessage,
-  }: {
-    cwd: string;
-    turn: TurnChanges;
-    connection: NonNullable<Awaited<ReturnType<CommandInvocationContext['resolveConnection']>>>;
-    supportsSystemMessage: boolean;
-  },
+  plan: StopTurnPlan,
 ): Promise<StopOutput | null> {
-  if (turn.emptyReason) {
-    skipStopAnalysis(session, turn.emptyReason);
-    return turn.notice
-      ? { findings: '', systemMessage: `Vortex analysis was skipped: ${turn.notice}.` }
-      : null;
-  }
-  const options = { base: turn.base };
-  const fingerprint = await fingerprintGitChangeSet(cwd, options);
-  const acquired = acquireAnalysisLock({ ...session, fingerprint, analysisLimit: ANALYSIS_LIMIT });
+  const acquired = acquireAnalysisLock({
+    ...session,
+    fingerprint: plan.fingerprint,
+    analysisLimit: ANALYSIS_LIMIT,
+  });
   if (!acquired) {
     return skipStopAnalysis(
       session,
@@ -172,49 +291,22 @@ async function analyzeTurn(
   }
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {
-    const run = await runSqaaAnalysis(
-      { cwd, base: turn.base, forcedDepth: 'DEEP', format: 'json' },
-      connection,
-      {
-        console: ctx.console,
-        format: 'json',
-        requireProject: false,
-        silentSkip: true,
-        noteFocusedProject: false,
-        onExecutionError: 'record-and-skip',
-        telemetryCtx: ctx,
-        telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
-        telemetryProcessExitCode: 0,
-      },
-    );
-    if (
-      !run ||
-      run.prepared.files.displayPaths.length === 0 ||
-      run.tally.globalError ||
-      run.tally.totalFailures > 0 ||
-      run.tally.totalErrors > 0
-    ) {
-      logger.debug(
-        'Vortex stop analysis skipped: no complete analysis result',
-        {
-          files: run?.prepared.files.displayPaths.length,
-          failures: run?.tally.totalFailures,
-          errors: run?.tally.totalErrors,
-        },
-        run?.tally.globalError,
-      );
-      skipStopAnalysis(session, 'no complete analysis result is available');
+    const ran = await runPlanTargets(ctx, plan);
+    if (ran.kind === 'failed') return null;
+    if (ran.kind === 'skipped') {
       // Only agents with a system message can be told without forcing another turn.
-      const recorded = run?.prepared.otherConnection;
       const notice =
-        supportsSystemMessage && recorded && takeOtherConnectionNotice(recorded, connection.auth);
+        plan.supportsSystemMessage &&
+        ran.otherConnection &&
+        takeOtherConnectionNotice(ran.otherConnection, plan.connection.auth);
       return notice ? { findings: '', systemMessage: notice } : null;
     }
     // Another agent or the user edited files during analysis, so these results are outdated.
-    if ((await fingerprintGitChangeSet(cwd, options)) !== fingerprint) {
-      return skipStopAnalysis(session, 'the Git change set changed during analysis');
+    if ((await plan.refresh()) !== plan.fingerprint) {
+      logger.debug(`Vortex stop analysis skipped: ${plan.staleReason}`);
+      return null;
     }
-    const result = stopFeedback(run, turn.notice);
+    const result = stopFeedback(ran.sections.join('\n\n'), plan.findingsHeader, plan.notice);
     outcome = result.outcome;
     return result.output;
   } finally {
@@ -223,14 +315,68 @@ async function analyzeTurn(
   }
 }
 
+async function analyzeTarget(
+  ctx: CommandInvocationContext,
+  connection: SonarConnection,
+  options: AnalyzeSqaaOptions,
+): Promise<TargetAnalysisOutcome> {
+  const runOptions: SqaaPreparedRunOptions = {
+    console: ctx.console,
+    format: 'json',
+    requireProject: false,
+    silentSkip: true,
+    noteFocusedProject: false,
+    onExecutionError: 'record-and-skip',
+    telemetryCtx: ctx,
+    telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
+    telemetryProcessExitCode: 0,
+  };
+  const prepared = await prepareSqaaRun(
+    { ...options, forcedDepth: 'DEEP', format: 'json' },
+    connection,
+    ctx.console,
+    runOptions,
+  );
+  if (!prepared || prepared.files.displayPaths.length === 0) {
+    logger.debug('Vortex stop target skipped: no project or analyzable files');
+    return { kind: 'skipped', otherConnection: prepared?.otherConnection };
+  }
+  const run = await runPreparedSqaaAnalysis(prepared, runOptions);
+  if (!run || run.tally.globalError || run.tally.totalFailures > 0 || run.tally.totalErrors > 0) {
+    logger.debug(
+      'Vortex stop analysis skipped: no complete analysis result',
+      {
+        files: prepared.files.displayPaths.length,
+        failures: run?.tally.totalFailures,
+        errors: run?.tally.totalErrors,
+      },
+      run?.tally.globalError,
+    );
+    return { kind: 'failed' };
+  }
+  return { kind: 'ok', run };
+}
+
+function toWorktreeTarget(worktree: EditedWorktree): StopTarget {
+  return {
+    options: { cwd: worktree.cwd, editedFiles: worktree.editedFiles, branch: worktree.branch },
+    formatReport: (report) => {
+      const issueFiles = report.files.filter((file) => file.issues.length > 0);
+      const findings = formatSqaaJsonReportForHook(
+        makeReport(issueFiles, [], [], report.analysisDepth),
+      );
+      if (!findings) return null;
+      const branch = worktree.branch ? ` (branch ${worktree.branch})` : '';
+      return `Worktree ${worktree.cwd}${branch}\n${findings}`;
+    },
+  };
+}
+
 function stopFeedback(
-  run: NonNullable<Awaited<ReturnType<typeof runSqaaAnalysis>>>,
+  feedback: string,
+  findingsHeader: string,
   notice?: string,
 ): { outcome: 'continue' | 'stop'; output: StopOutput | null } {
-  const feedback =
-    run.tally.totalIssues > 0
-      ? formatSqaaJsonReportForHook(buildSqaaRunReport(run.prepared, run.tally))
-      : null;
   const systemMessage = notice
     ? `Vortex analysis could only check uncommitted files: ${notice}.`
     : undefined;
@@ -240,7 +386,7 @@ function stopFeedback(
   return {
     outcome: 'continue',
     output: {
-      findings: `Vortex analysis found the following issues. Fix them:\n\n${feedback}`,
+      findings: `${findingsHeader}\n\n${feedback}`,
       ...(systemMessage ? { systemMessage } : {}),
     },
   };

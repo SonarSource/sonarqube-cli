@@ -20,8 +20,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { runSqaaGroups } from '@/commands/analyze/sqaa-run.ts';
-import type { SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
+import * as sqaaChangeset from '@/commands/analyze/sqaa-changeset.ts';
+import { runPreparedSqaaAnalysis, runSqaaGroups } from '@/commands/analyze/sqaa-run.ts';
+import type { PreparedSqaaRun, SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
@@ -154,5 +155,36 @@ describe('runSqaaGroups', () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(tally.globalError).toBeInstanceOf(SqaaForbiddenError);
+  });
+
+  it('reuses the resolved worktree branch for scoped edited-files runs without re-querying git', async () => {
+    succeedPerFile();
+    const branchSpy = spyOn(sqaaChangeset, 'resolveSqaaBranch').mockResolvedValue('wrong-branch');
+    try {
+      const prepared: PreparedSqaaRun = {
+        connection: CONNECTION,
+        mode: 'edited-files',
+        repoRoot: '/repo',
+        branch: 'feature/worktree',
+        displayBase: '/repo',
+        ignored: [],
+        displayDepth: 'DEEP',
+        wireDepth: 'DEEP',
+        files: {
+          projects: [groupOf('app-a', 'x.ts')],
+          displayProjects: [{ projectKey: 'app-a', paths: ['app-a/x.ts'] }],
+          displayPaths: ['app-a/x.ts'],
+        },
+      };
+      const completed = await runPreparedSqaaAnalysis(prepared, {
+        console: new FakeConsole(),
+        format: 'json',
+      });
+      expect(completed).not.toBeNull();
+      expect(branchSpy).not.toHaveBeenCalled();
+      expect(fetchSpy.mock.calls[0]?.[3]).toBe('feature/worktree');
+    } finally {
+      branchSpy.mockRestore();
+    }
   });
 });

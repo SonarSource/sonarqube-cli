@@ -29,6 +29,7 @@ import type {
 } from '../../harness/fake-sonarqube-server.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
 import { git, initGitRepo } from './git-test-helpers.ts';
+import { registerCursorTurnEditTests } from './stop-cursor-cases.ts';
 import { registerDatabaseTests } from './stop-database-cases.ts';
 
 const BLOCKING_STOP_PROTOCOL = {
@@ -78,8 +79,10 @@ const AGENTS = {
   cursor: {
     name: 'cursor',
     sessionIdField: 'conversation_id',
+    recordsEdits: true,
     payloadFields: (cwd: unknown) => ({
       workspace_roots: [cwd],
+      generation_id: 'turn',
       hook_event_name: 'stop',
       status: 'completed',
       loop_count: 0,
@@ -137,6 +140,16 @@ describe('agent stop hook', () => {
   function expectAgentContinuation(agent: Agent, result: CliResult) {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject(agent.expectedContinuationOutput);
+  }
+  async function cursorEdit(file: string, extra: Record<string, unknown> = {}) {
+    const result = await harness.runWithStdin(
+      'hook cursor-after-file-edit',
+      JSON.stringify(
+        payloadFor(AGENTS.cursor, { hook_event_name: 'afterFileEdit', file_path: file, ...extra }),
+      ),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
   }
   function analyses() {
     return server
@@ -765,11 +778,13 @@ describe('agent stop hook', () => {
     '$name emits findings for its session and stops silently after the files are fixed',
     async (agent) => {
       harness.cwd.writeFile('src/new.ts', BAD);
+      if ('recordsEdits' in agent) await cursorEdit(harness.cwd.file('src/new.ts').path);
       const result = await invokeAgent(agent);
       expectAgentContinuation(agent, result);
       expect(readState(agent.name)).toEqual({ count: 1, locks: 0, successful: 1 });
       expect(parseSqaaRequestBody(analyses()[0].body).analysisDepth).toBe('DEEP');
       harness.cwd.writeFile('src/new.ts', GOOD);
+      if ('recordsEdits' in agent) await cursorEdit(harness.cwd.file('src/new.ts').path);
       response.issues = [];
       expectSilentStop(await invokeAgent(agent));
       expect(analyses()).toHaveLength(2);
@@ -778,12 +793,32 @@ describe('agent stop hook', () => {
     30000,
   );
 
+  registerCursorTurnEditTests({
+    get harness() {
+      return harness;
+    },
+    get response() {
+      return response;
+    },
+    BAD,
+    GOOD,
+    cursorEdit,
+    invokeCursor: (extra) => invokeAgent(AGENTS.cursor, extra),
+    expectCursorContinuation: (result) => expectAgentContinuation(AGENTS.cursor, result),
+    expectSilentStop,
+    analyses,
+    readCursorState: (sessionId) => readState('cursor', sessionId),
+    withDb,
+  });
+
   describe('Cursor', () => {
     it.each(['aborted', 'error', undefined])(
       'skips analysis for Cursor status %j',
       async (status) => {
         harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(harness.cwd.file('src/new.ts').path);
         expectSilentStop(await invokeAgent(AGENTS.cursor, { status }));
+        expectSilentStop(await invokeAgent(AGENTS.cursor));
         expect(analyses()).toHaveLength(0);
       },
       15000,
@@ -798,17 +833,19 @@ describe('agent stop hook', () => {
       'allows stopping with $name',
       async ({ workspaceRoots }) => {
         harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(harness.cwd.file('src/new.ts').path);
         expectSilentStop(await invokeAgent(AGENTS.cursor, { workspace_roots: workspaceRoots }));
         expect(analyses()).toHaveLength(0);
       },
       15000,
     );
 
-    it('normalizes Cursor drive paths and uses the first workspace root', async () => {
+    it('normalizes Cursor drive paths and accepts edits under the second root', async () => {
       harness.cwd.writeFile('src/new.ts', BAD);
       const root = process.platform === 'win32' ? '/' + harness.cwd.path : harness.cwd.path;
+      await cursorEdit(root + '/src/new.ts');
       const result = await invokeAgent(AGENTS.cursor, {
-        workspace_roots: [root, harness.userHome.path],
+        workspace_roots: [harness.userHome.path, root],
       });
       expectAgentContinuation(AGENTS.cursor, result);
       expect(analyses()).toHaveLength(1);

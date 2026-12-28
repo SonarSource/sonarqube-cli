@@ -23,6 +23,7 @@ export type StopAgent = 'claude' | 'codex' | 'copilot' | 'cursor' | 'devin' | 'o
 export interface StopInput {
   sessionId: string;
   cwd: string | undefined;
+  editedTurn?: { generationId?: string; workspaceRoots: string[] };
   skipAnalysisReason?: string;
 }
 

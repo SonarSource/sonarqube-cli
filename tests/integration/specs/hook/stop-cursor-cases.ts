@@ -1,0 +1,269 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+import type { Database } from 'bun:sqlite';
+import { describe, expect, it } from 'bun:test';
+
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
+
+import type { CliResult, TestHarness } from '../../harness';
+import type { SqaaResponseConfig } from '../../harness/fake-sonarqube-server.ts';
+import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
+import { git, initGitRepo } from './git-test-helpers.ts';
+
+const OVERSIZED_BYTES = 10 * 1024 * 1024 + 1;
+
+export interface CursorStopTestContext {
+  harness: TestHarness;
+  response: SqaaResponseConfig;
+  BAD: string;
+  GOOD: string;
+  cursorEdit: (file: string, extra?: Record<string, unknown>) => Promise<void>;
+  invokeCursor: (extra?: Record<string, unknown>) => Promise<CliResult>;
+  expectCursorContinuation: (result: CliResult) => void;
+  expectSilentStop: (result: CliResult) => void;
+  analyses: () => Array<{ body?: string }>;
+  readCursorState: (sessionId?: string) => {
+    count: number | undefined;
+    locks: number | undefined;
+    successful: number | undefined;
+  };
+  withDb: <T>(operation: (db: Database) => T) => T;
+}
+
+export function registerCursorTurnEditTests(context: CursorStopTestContext): void {
+  const {
+    BAD,
+    GOOD,
+    cursorEdit,
+    invokeCursor,
+    expectCursorContinuation,
+    expectSilentStop,
+    analyses,
+    readCursorState,
+    withDb,
+  } = context;
+
+  async function editBothWorktrees() {
+    const linked = join(dirname(context.harness.cwd.path), 'second tree');
+    git(['worktree', 'add', '-b', 'branch-b', linked], context.harness.cwd.path);
+    for (const root of [context.harness.cwd.path, linked]) {
+      const path = join(root, 'src/new.ts');
+      writeFileSync(path, BAD);
+      await cursorEdit(path);
+    }
+    return linked;
+  }
+
+  describe('Cursor', () => {
+    it('makes no analysis request on a read-only turn in a dirty checkout', async () => {
+      context.harness.cwd.writeFile('src/tracked.ts', GOOD);
+      context.harness.cwd.writeFile('src/unrelated.ts', BAD);
+      const result = await invokeCursor();
+      expect(analyses()).toHaveLength(0);
+      expect(result.stdout).toBe('');
+    }, 15000);
+
+    it('analyzes only the edited file in the linked worktree, even after a commit', async () => {
+      const linked = join(dirname(context.harness.cwd.path), 'linked');
+      git(['worktree', 'add', '-b', 'branch-b', linked], context.harness.cwd.path);
+      context.harness.cwd.writeFile('src/unrelated.ts', BAD);
+      writeFileSync(join(linked, 'sonar-project.properties'), 'sonar.projectKey=linked\n');
+      const file = join(linked, 'src/new.ts');
+      writeFileSync(file, GOOD);
+      await cursorEdit(file);
+      git(['add', 'src/new.ts'], linked);
+      git(['commit', '-m', 'turn'], linked);
+      context.response.issues = [];
+      const result = await invokeCursor();
+      expect(result.stdout).toBe('');
+      expect(analyses().map(({ body }) => parseSqaaRequestBody(body))).toMatchObject([
+        {
+          branchName: 'branch-b',
+          projectKey: 'linked',
+          analysisDepth: 'DEEP',
+          files: [{ path: 'src/new.ts', content: GOOD }],
+        },
+      ]);
+    }, 15000);
+
+    it('separates identical paths in two worktrees and counts one follow-up', async () => {
+      const linked = await editBothWorktrees();
+      const result = await invokeCursor();
+      const message = JSON.parse(result.stdout).followup_message;
+      expect(message).toContain('Fix only the listed files');
+      expect(message).toContain(canonicalizePath(context.harness.cwd.path));
+      expect(message).toContain(canonicalizePath(linked));
+      expect(message).toContain('branch-b');
+      expect(message.match(/Use Number.isNaN/g)).toHaveLength(2);
+      expect(analyses()).toHaveLength(2);
+      expect(readCursorState()).toEqual({ count: 1, locks: 0, successful: 1 });
+    }, 15000);
+
+    it('emits findings for a configured repo when another edited workspace repo has no project', async () => {
+      const unconfigured = join(dirname(context.harness.cwd.path), 'unconfigured');
+      mkdirSync(unconfigured, { recursive: true });
+      initGitRepo(unconfigured);
+      const otherFile = join(unconfigured, 'notes.ts');
+      writeFileSync(otherFile, BAD);
+      git(['add', 'notes.ts'], unconfigured);
+      git(['commit', '-m', 'initial'], unconfigured);
+      context.harness.cwd.writeFile('src/new.ts', BAD);
+      await cursorEdit(context.harness.cwd.file('src/new.ts').path);
+      await cursorEdit(otherFile);
+      const result = await invokeCursor({
+        workspace_roots: [context.harness.cwd.path, unconfigured],
+      });
+      expectCursorContinuation(result);
+      expect(analyses()).toHaveLength(1);
+      expect(readCursorState()).toEqual({ count: 1, locks: 0, successful: 1 });
+    }, 15000);
+
+    it('suppresses the entire follow-up when the second worktree analysis fails', async () => {
+      await editBothWorktrees();
+      let requests = 0;
+      context.response.beforeSqaaResponse = () => {
+        if (++requests === 2) {
+          context.response.errors = [{ code: 'INTERNAL_ERROR', message: 'Failed' }];
+        }
+        return Promise.resolve();
+      };
+      expectSilentStop(await invokeCursor());
+      expect(analyses()).toHaveLength(2);
+      expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
+    }, 15000);
+
+    it('deduplicates edits, isolates sessions, and preserves retry counts and late edits across concurrent stops', async () => {
+      const file = context.harness.cwd.file('src/new.ts').path;
+      const lateFile = context.harness.cwd.file('src/late.ts').path;
+      for (const attempt of [1, 2]) {
+        context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt ${attempt}\n`);
+        await cursorEdit(file, { generation_id: `gen-${attempt}` });
+        expectCursorContinuation(await invokeCursor({ generation_id: `gen-${attempt}` }));
+      }
+      context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt 3\n`);
+      context.harness.cwd.writeFile('src/late.ts', BAD);
+      await cursorEdit(file, { generation_id: 'gen-3' });
+      await cursorEdit(file, { generation_id: 'gen-3' });
+      await cursorEdit(context.harness.cwd.file('src/tracked.ts').path, { sessionId: 'other' });
+      let release: (() => void) | undefined;
+      let started: (() => void) | undefined;
+      const inFlight = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      context.response.beforeSqaaResponse = () => {
+        started?.();
+        return gate;
+      };
+      const first = invokeCursor({ generation_id: 'gen-3' });
+      const second = invokeCursor({ generation_id: 'gen-3' });
+      await inFlight;
+      await cursorEdit(lateFile, { generation_id: 'gen-3' });
+      expectSilentStop(await Promise.race([first, second]));
+      release?.();
+      expect((await Promise.all([first, second])).filter((r) => r.stdout)).toHaveLength(1);
+      expect(readCursorState()).toEqual({ count: 3, locks: 0, successful: 3 });
+      // Late edit recorded after readTurnEdits survives cleanup while retry limit blocks gen-4.
+      expect(
+        withDb((db) =>
+          db
+            .query<{ path: string }, [string]>(
+              'SELECT path FROM vortex_turn_edits WHERE generation_id = ?',
+            )
+            .all('gen-3'),
+        ),
+      ).toEqual([{ path: lateFile }]);
+      context.response.beforeSqaaResponse = undefined;
+      context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt 4\n`);
+      await cursorEdit(file, { generation_id: 'gen-4' });
+      expectSilentStop(await invokeCursor({ generation_id: 'gen-4' }));
+      await invokeCursor({ sessionId: 'other' });
+      expect(analyses()).toHaveLength(4);
+    }, 30000);
+
+    it('excludes ignored, missing, binary, oversized and external paths', async () => {
+      context.harness.cwd.writeFile('.gitignore', 'ignored.ts');
+      context.harness.cwd.writeFile('ignored.ts', BAD);
+      context.harness.cwd.writeFile('binary.ts', 'abc\0xyz');
+      context.harness.cwd.writeFile('big.ts', 'a');
+      truncateSync(context.harness.cwd.file('big.ts').path, OVERSIZED_BYTES);
+      initGitRepo(context.harness.userHome.path);
+      context.harness.userHome.writeFile('other.ts', BAD);
+      git(['add', 'other.ts'], context.harness.userHome.path);
+      git(['commit', '-m', 'unrelated repository'], context.harness.userHome.path);
+      symlinkSync(
+        context.harness.userHome.path,
+        context.harness.cwd.file('outside').path,
+        'junction',
+      );
+      for (const name of ['ignored.ts', 'missing.ts', 'binary.ts', 'big.ts', 'outside/other.ts']) {
+        await cursorEdit(context.harness.cwd.file(name).path);
+      }
+      await cursorEdit(context.harness.userHome.file('other.ts').path);
+      await cursorEdit('src/tracked.ts');
+      await cursorEdit(context.harness.cwd.file('src/tracked.ts').path, {
+        generation_id: undefined,
+      });
+      expectSilentStop(await invokeCursor());
+      expect(analyses()).toHaveLength(0);
+    }, 30000);
+
+    it('discards stale findings, ignores unrelated changes and caches by worktree', async () => {
+      const file = context.harness.cwd.file('src/new.ts').path;
+      writeFileSync(file, GOOD);
+      await cursorEdit(file);
+      context.response.beforeSqaaResponse = () => writeFile(file, BAD);
+      expectSilentStop(await invokeCursor());
+      expect(readCursorState().successful).toBe(0);
+      context.response.beforeSqaaResponse = () =>
+        writeFile(context.harness.cwd.file('other.ts').path, BAD);
+      await cursorEdit(file);
+      expectCursorContinuation(await invokeCursor());
+      await cursorEdit(file);
+      expectSilentStop(await invokeCursor());
+      const linked = join(dirname(context.harness.cwd.path), 'linked');
+      git(['worktree', 'add', '-b', 'branch-b', linked], context.harness.cwd.path);
+      writeFileSync(join(linked, 'src/new.ts'), BAD);
+      await cursorEdit(join(linked, 'src/new.ts'));
+      expectCursorContinuation(await invokeCursor());
+      expect(analyses()).toHaveLength(3);
+    }, 30000);
+
+    it('expires abandoned edits and skips malformed or unavailable state', async () => {
+      context.harness.cwd.writeFile('src/new.ts', BAD);
+      const file = context.harness.cwd.file('src/new.ts').path;
+      await cursorEdit(file);
+      expectSilentStop(await invokeCursor({ generation_id: undefined }));
+      withDb((db) => db.run('UPDATE vortex_turn_edits SET updated_at = 0'));
+      expectSilentStop(await invokeCursor());
+      withDb((db) => db.run('DROP TABLE vortex_turn_edits'));
+      await cursorEdit(file);
+      expectSilentStop(await invokeCursor());
+      expect(analyses()).toHaveLength(0);
+    }, 15000);
+  });
+}

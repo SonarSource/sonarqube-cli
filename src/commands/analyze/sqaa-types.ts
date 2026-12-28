@@ -47,7 +47,7 @@ export interface AnalyzeSqaaRunOptions {
 }
 
 export interface AnalyzeSqaaOptions {
-  /** Hook-supplied working directory for Git change selection. */
+  /** Hook-supplied root for change selection, project discovery and edited-file paths. */
   cwd?: string;
   file?: string[];
   /** Hook-supplied path uses silent ownership checks instead of CLI argument validation. */
@@ -61,7 +61,7 @@ export interface AnalyzeSqaaOptions {
   force?: boolean;
   format?: OutputFormat;
   depth?: string;
-  /** Internal: hooks force STANDARD without exposing `--depth` on the CLI. */
+  /** Internal: hooks select STANDARD per edit or DEEP at completion. */
   forcedDepth?: SqaaAnalysisDepth;
 }
 

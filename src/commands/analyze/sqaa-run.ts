@@ -149,13 +149,16 @@ async function fetchSingleFileTally(
   }
 }
 
-export async function runSqaaAnalysis(
-  options: AnalyzeSqaaOptions,
-  connection: SonarConnection,
+export interface CompletedSqaaRun {
+  prepared: PreparedSqaaRun;
+  tally: RunTally;
+  durationMs: number;
+}
+
+export async function runPreparedSqaaAnalysis(
+  prepared: PreparedSqaaRun,
   runOptions: SqaaPreparedRunOptions,
-): Promise<{ prepared: PreparedSqaaRun; tally: RunTally; durationMs: number } | null> {
-  const prepared = await prepareSqaaRun(options, connection, runOptions.console, runOptions);
-  if (!prepared) return null;
+): Promise<CompletedSqaaRun | null> {
   if (prepared.files.displayPaths.length === 0)
     return { prepared, tally: mergeTallies([]), durationMs: 0 };
   const start = performance.now();
@@ -187,6 +190,16 @@ export async function runSqaaAnalysis(
     );
   }
   return completed ? { prepared, tally, durationMs } : null;
+}
+
+export async function runSqaaAnalysis(
+  options: AnalyzeSqaaOptions,
+  connection: SonarConnection,
+  runOptions: SqaaPreparedRunOptions,
+): Promise<CompletedSqaaRun | null> {
+  const prepared = await prepareSqaaRun(options, connection, runOptions.console, runOptions);
+  if (!prepared) return null;
+  return runPreparedSqaaAnalysis(prepared, runOptions);
 }
 
 async function executeSqaaRun(
@@ -227,7 +240,7 @@ async function executeSqaaRun(
     execute = () =>
       runSqaaGroups(files.projects, connection, {
         branch,
-        branchPerProject: mode === 'edited-files',
+        branchPerProject: mode === 'edited-files' && prepared.repoRoot === undefined,
         wireDepth,
         displayDepth,
         console: options.console,
