@@ -114,13 +114,12 @@ describe('withSpinner: TTY error path', () => {
   it('propagates error from task in TTY mode', async () => {
     const writeSpy = spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      await withTTY(() => {
-        expect(
+      await withTTY(async () => {
+        await expect(
           new TerminalConsole().withSpinner('Failing', () => {
             throw new Error('propagated');
           }),
         ).rejects.toThrow('propagated');
-        return Promise.resolve();
       });
     } finally {
       writeSpy.mockRestore();
