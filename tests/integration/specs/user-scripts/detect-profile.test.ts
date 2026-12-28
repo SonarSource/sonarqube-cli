@@ -56,7 +56,7 @@ const INSTALL_PS1_COMPATIBILITY_VERSION_PATTERN =
 function runProfileUpdate(
   env: Record<string, string>,
   opts: { unsetShell?: boolean } = {},
-): { stdout: string; stderr: string; exitCode: number } {
+): { stdout: string; stderr: string; exitCode: number | null } {
   const bashSnippet = `
 set -euo pipefail
 ${opts.unsetShell ? 'unset SHELL' : ''}
