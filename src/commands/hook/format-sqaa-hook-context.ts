@@ -119,24 +119,16 @@ function renderFileList(report: SqaaJsonReport, lines: string[], findingsOnly = 
   const processableCount = report.files.length + report.failures.length + report.skipped.length;
   const collapseClean = !findingsOnly && processableCount > SQAA_COLLAPSE_CLEAN_THRESHOLD;
 
-  if (findingsOnly) {
-    for (const file of report.files) {
-      if (!sqaaFileHasFindings(file.issues, file.errors)) continue;
-      lines.push(...renderPlainAnalyzedFileLines(file.path, file.issues, file.errors));
-    }
-  } else if (collapseClean) {
-    const cleanCount = report.files.filter((f) => !sqaaFileHasFindings(f.issues, f.errors)).length;
-    if (cleanCount > 0) {
-      lines.push(formatPlainCleanCollapsedRow(cleanCount));
-    }
-    for (const file of report.files) {
-      if (!sqaaFileHasFindings(file.issues, file.errors)) continue;
-      lines.push(...renderPlainAnalyzedFileLines(file.path, file.issues, file.errors));
-    }
-  } else {
-    for (const file of report.files) {
-      lines.push(...renderPlainAnalyzedFileLines(file.path, file.issues, file.errors));
-    }
+  const visibleFiles =
+    findingsOnly || collapseClean
+      ? report.files.filter((file) => sqaaFileHasFindings(file.issues, file.errors))
+      : report.files;
+  const cleanCount = report.files.length - visibleFiles.length;
+  if (collapseClean && cleanCount > 0) {
+    lines.push(formatPlainCleanCollapsedRow(cleanCount));
+  }
+  for (const file of visibleFiles) {
+    lines.push(...renderPlainAnalyzedFileLines(file.path, file.issues, file.errors));
   }
 }
 
@@ -148,6 +140,7 @@ export function formatSqaaJsonReportForHook(
   report: SqaaJsonReport,
   options?: FormatSqaaHookReportOptions,
 ): string | null {
+  if (options?.findingsOnly && report.summary.totalIssues === 0) return null;
   if (
     report.files.length === 0 &&
     report.ignored.length === 0 &&
@@ -179,7 +172,7 @@ export function formatSqaaJsonReportForHook(
     }
   }
 
-  appendIgnoredLines(lines, report.ignored);
+  if (!options?.findingsOnly) appendIgnoredLines(lines, report.ignored);
   if (lines.length > 0) {
     lines.push('');
   }

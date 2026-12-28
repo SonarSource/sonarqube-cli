@@ -18,13 +18,47 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
+import type { SqaaPath } from '@/commands/analyze/sqaa-paths.ts';
+import type { AnalyzeSqaaOptions } from '@/commands/analyze/sqaa-types.ts';
+import type { SonarConnection } from '@/core/server/connection.ts';
+import type { TurnEditSnapshot } from '@/core/vortex/deep-analysis/turn-edits.ts';
+
 export type StopAgent = 'claude' | 'codex' | 'copilot' | 'cursor' | 'devin' | 'opencode' | 'pi';
 
-export interface StopInput {
+export interface ChangeSetInput {
+  mode: 'change-set';
   sessionId: string;
   cwd: string | undefined;
-  editedTurn?: { generationId?: string; workspaceRoots: string[] };
   skipAnalysisReason?: string;
+}
+
+export interface EditedTurnInput {
+  mode: 'edited-turn';
+  sessionId: string;
+  generationId: string | undefined;
+  workspaceRoots: string[];
+  skipAnalysisReason?: string;
+}
+
+export type StopInput = ChangeSetInput | EditedTurnInput;
+
+export interface StopTarget {
+  options: AnalyzeSqaaOptions;
+  formatReport: (report: SqaaJsonReport) => string | null;
+  validateFiles?: (files?: readonly SqaaPath[]) => Promise<boolean>;
+}
+
+export interface StopTurnPlan {
+  connection: SonarConnection;
+  targets: StopTarget[];
+  fingerprint: string;
+  turn?: TurnEditSnapshot;
+  refresh: () => Promise<string>;
+  findingsHeader: string;
+  staleReason: string;
+  supportsSystemMessage?: boolean;
+  notice?: string;
 }
 
 export interface StopOutput {

@@ -44,8 +44,6 @@ export interface AnalyzeSqaaRunOptions {
   telemetryProcessExitCode?: number | null;
   /** Invocation context used to record telemetry facts. */
   telemetryCtx?: CommandInvocationContext;
-  /** Optional guard called with each project's files before reading/uploading; returning false aborts the run. */
-  beforeProject?: (files: readonly SqaaPath[]) => Promise<boolean>;
 }
 
 export interface AnalyzeSqaaOptions {
@@ -114,6 +112,7 @@ export interface PreparedSqaaRun {
   mode: SqaaInvocationMode;
   ignored: IgnoredFile[];
   displayBase: string;
+  branchPerProject?: boolean;
   repoRoot?: string;
   branch?: string;
   wireDepth?: SqaaDeepWireDepth;
@@ -123,6 +122,8 @@ export interface PreparedSqaaRun {
 }
 
 export type SqaaPreparedRunOptions = AnalyzeSqaaRunOptions & {
+  /** Optional guard called with each project's files before reading/uploading; returning false aborts the run. */
+  beforeProject?: (files: readonly SqaaPath[]) => Promise<boolean>;
   console: Console;
   format?: OutputFormat;
 };

@@ -18,16 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { createHash } from 'node:crypto';
-
 import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import { prepareSqaaRun } from '@/commands/analyze/sqaa-context.ts';
-import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
-import {
-  fingerprintEditedWorktrees,
-  fingerprintGitChangeSet,
-} from '@/commands/analyze/sqaa-fingerprint.ts';
-import type { SqaaPath } from '@/commands/analyze/sqaa-paths.ts';
+import { fingerprintGitChangeSet } from '@/commands/analyze/sqaa-fingerprint.ts';
 import {
   buildSqaaRunReport,
   type CompletedSqaaRun,
@@ -46,7 +39,6 @@ import {
   resetAnalysisCounterIfIdle,
 } from '@/core/vortex/deep-analysis/state.ts';
 import { closeTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
-import { deleteTurnEdits, readTurnEdits } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
 import type { HookCommandResult } from '../hook-command-result.ts';
@@ -58,13 +50,17 @@ import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
-import {
-  type EditedWorktree,
-  isEditedWorktreeStillValid,
-  resolveEditedWorktrees,
-} from './edited-worktrees.ts';
+import { resolveEditedTurn } from './edited-turn.ts';
 import { resolveTurnChanges } from './turn-changes.ts';
-import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
+import type {
+  ChangeSetInput,
+  StopAgent,
+  StopAgentAdapter,
+  StopInput,
+  StopOutput,
+  StopTarget,
+  StopTurnPlan,
+} from './types.ts';
 
 const ANALYSIS_LIMIT = 3;
 const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
@@ -76,26 +72,6 @@ const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
   opencode: openCodeAdapter,
   pi: piAdapter,
 };
-
-interface StopTarget {
-  options: AnalyzeSqaaOptions;
-  formatReport: (report: SqaaJsonReport) => string | null;
-  validateBeforeRun?: () => Promise<boolean>;
-  validateProjectFiles?: (files: readonly SqaaPath[]) => Promise<boolean>;
-}
-
-interface StopTurnPlan {
-  connection: SonarConnection;
-  targets: StopTarget[];
-  fingerprint: string;
-  scopeLockKey?: string;
-  refresh: () => Promise<string>;
-  findingsHeader: string;
-  staleReason: string;
-  supportsSystemMessage: boolean;
-  notice?: string;
-  onAnalysisFinished?: () => void;
-}
 
 type TargetAnalysisOutcome =
   | { kind: 'ok'; run: CompletedSqaaRun }
@@ -150,79 +126,17 @@ async function resolveStopAnalysis(
     return null;
   }
   const session = { agent, session_id: input.sessionId };
-  if (input.editedTurn) {
-    return resolveEditedTurn(
-      ctx,
-      session,
-      input,
-      input.editedTurn,
-      adapter.supportsSystemMessage === true,
-    );
+  if (input.mode === 'edited-turn') {
+    const plan = await resolveEditedTurn(ctx, session, input);
+    return plan && analyzeTurn(ctx, session, plan);
   }
   return resolveChangeSetTurn(ctx, session, input, adapter);
-}
-
-// Prefix keeps generation lock keys disjoint from raw SHA-256 content fingerprints.
-function generationLockKey(session: AnalysisSession, generationId: string): string {
-  const digest = createHash('sha256')
-    .update(JSON.stringify([session.agent, session.session_id, generationId]))
-    .digest('hex');
-  return `generation:${digest}`;
-}
-
-async function resolveEditedTurn(
-  ctx: CommandInvocationContext,
-  session: AnalysisSession,
-  input: StopInput,
-  editedTurn: NonNullable<StopInput['editedTurn']>,
-  supportsSystemMessage: boolean,
-): Promise<StopOutput | null> {
-  const { generationId, workspaceRoots } = editedTurn;
-  if (!generationId) return skipStopAnalysis(session, 'no generation id');
-  if (input.skipAnalysisReason) {
-    // Drain aborted turns immediately so a later stop cannot reuse their files.
-    deleteTurnEdits(session, generationId);
-    return skipStopAnalysis(session, input.skipAnalysisReason);
-  }
-  const edits = readTurnEdits(session, generationId);
-  if (!edits.length) return skipStopAnalysis(session, 'no edited files');
-  const paths = edits.map(({ path }) => path);
-  const cleanup = () => {
-    tryCleanup('Turn edits cleanup failed', () => {
-      deleteTurnEdits(session, generationId, edits);
-    });
-  };
-  const worktrees = await resolveEditedWorktrees(workspaceRoots, paths);
-  if (!worktrees.length) {
-    cleanup();
-    return skipStopAnalysis(session, 'no edited files');
-  }
-  const connection = await ctx.resolveConnection();
-  if (!connection) {
-    cleanup();
-    return skipStopAnalysis(session, 'no connection');
-  }
-  return analyzeTurn(ctx, session, {
-    connection,
-    targets: worktrees.map((worktree) => toWorktreeTarget(worktree, workspaceRoots)),
-    fingerprint: fingerprintEditedWorktrees(worktrees),
-    scopeLockKey: generationLockKey(session, generationId),
-    refresh: async () =>
-      fingerprintEditedWorktrees(
-        await resolveEditedWorktrees(workspaceRoots, paths, { fresh: true }),
-      ),
-    findingsHeader:
-      'Vortex analysis found issues. Fix only the listed files in their specified worktrees.',
-    staleReason: 'edited files changed during analysis',
-    supportsSystemMessage,
-    onAnalysisFinished: cleanup,
-  });
 }
 
 async function resolveChangeSetTurn(
   ctx: CommandInvocationContext,
   session: AnalysisSession,
-  input: StopInput,
+  input: ChangeSetInput,
   adapter: StopAgentAdapter,
 ): Promise<StopOutput | null> {
   if (input.skipAnalysisReason) return skipStopAnalysis(session, input.skipAnalysisReason);
@@ -288,16 +202,11 @@ async function runPlanTargets(
   let otherConnection: RecordedConnection | undefined;
   const sections: string[] = [];
   for (const target of plan.targets) {
-    if (target.validateBeforeRun && !(await target.validateBeforeRun())) {
+    if (target.validateFiles && !(await target.validateFiles())) {
       logger.debug(`Vortex stop analysis skipped: ${plan.staleReason}`);
       return { kind: 'failed' };
     }
-    const result = await analyzeTarget(
-      ctx,
-      plan.connection,
-      target.options,
-      target.validateProjectFiles,
-    );
+    const result = await analyzeTarget(ctx, plan.connection, target.options, target.validateFiles);
     if (result.kind === 'failed') return { kind: 'failed' };
     if (result.kind === 'skipped') {
       otherConnection ??= result.otherConnection;
@@ -318,15 +227,13 @@ async function analyzeTurn(
   const acquired = acquireAnalysisLock({
     ...session,
     fingerprint: plan.fingerprint,
-    scopeLockKey: plan.scopeLockKey,
+    turn: plan.turn,
     analysisLimit: ANALYSIS_LIMIT,
   });
   if (!acquired) {
     logger.debug(
       'Vortex stop analysis skipped: the result is cached, analysis is already running, or the analysis limit was reached',
     );
-    // Keep unread/unanalyzed paths intact while another analysis owns the session lock.
-    if (resetAnalysisCounterIfIdle(session)) plan.onAnalysisFinished?.();
     return null;
   }
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
@@ -352,7 +259,6 @@ async function analyzeTurn(
   } finally {
     // Expired ownership rejects late results before continuation can reach the agent.
     finishAnalysis(acquired.lock, outcome);
-    plan.onAnalysisFinished?.();
   }
 }
 
@@ -360,7 +266,7 @@ async function analyzeTarget(
   ctx: CommandInvocationContext,
   connection: SonarConnection,
   options: AnalyzeSqaaOptions,
-  beforeProject?: (files: readonly SqaaPath[]) => Promise<boolean>,
+  beforeProject?: SqaaPreparedRunOptions['beforeProject'],
 ): Promise<TargetAnalysisOutcome> {
   const runOptions: SqaaPreparedRunOptions = {
     console: ctx.console,
@@ -398,28 +304,6 @@ async function analyzeTarget(
     return { kind: 'failed' };
   }
   return { kind: 'ok', run };
-}
-
-function toWorktreeTarget(worktree: EditedWorktree, workspaceRoots: string[]): StopTarget {
-  return {
-    options: { cwd: worktree.cwd, editedFiles: worktree.editedFiles, branch: worktree.branch },
-    validateBeforeRun: () => isEditedWorktreeStillValid(workspaceRoots, worktree),
-    validateProjectFiles: (files) =>
-      isEditedWorktreeStillValid(workspaceRoots, {
-        ...worktree,
-        editedFiles: files.map((file) => file.absolutePath),
-      }),
-    formatReport: (report) => {
-      if (!report.files.some((file) => file.issues.length > 0)) return null;
-      const findings = formatSqaaJsonReportForHook(
-        { ...report, ignored: [], failures: [], skipped: [] },
-        { findingsOnly: true },
-      );
-      if (!findings) return null;
-      const branch = worktree.branch ? ` (branch ${worktree.branch})` : '';
-      return `Worktree ${worktree.cwd}${branch}\n${findings}`;
-    },
-  };
 }
 
 function stopFeedback(

@@ -814,47 +814,6 @@ describe('agent stop hook', () => {
     withDb,
   });
 
-  describe('Cursor', () => {
-    it.each(['aborted', 'error', undefined])(
-      'skips analysis for Cursor status %j',
-      async (status) => {
-        harness.cwd.writeFile('src/new.ts', BAD);
-        await cursorEdit(harness.cwd.file('src/new.ts').path);
-        expectSilentStop(await invokeAgent(AGENTS.cursor, { status }));
-        expectSilentStop(await invokeAgent(AGENTS.cursor));
-        expect(analyses()).toHaveLength(0);
-      },
-      15000,
-    );
-
-    it.each([
-      { name: 'missing roots', workspaceRoots: undefined },
-      { name: 'an empty array', workspaceRoots: [] },
-      { name: 'a non-string root', workspaceRoots: [42] },
-      { name: 'a blank root', workspaceRoots: ['   '] },
-    ])(
-      'allows stopping with $name',
-      async ({ workspaceRoots }) => {
-        harness.cwd.writeFile('src/new.ts', BAD);
-        await cursorEdit(harness.cwd.file('src/new.ts').path);
-        expectSilentStop(await invokeAgent(AGENTS.cursor, { workspace_roots: workspaceRoots }));
-        expect(analyses()).toHaveLength(0);
-      },
-      15000,
-    );
-
-    it('normalizes Cursor drive paths and accepts edits under the second root', async () => {
-      harness.cwd.writeFile('src/new.ts', BAD);
-      const root = process.platform === 'win32' ? '/' + harness.cwd.path : harness.cwd.path;
-      await cursorEdit(root + '/src/new.ts');
-      const result = await invokeAgent(AGENTS.cursor, {
-        workspace_roots: [harness.userHome.path, root],
-      });
-      expectAgentContinuation(AGENTS.cursor, result);
-      expect(analyses()).toHaveLength(1);
-    }, 15000);
-  });
-
   describe('Pi', () => {
     it.each([false, undefined])(
       'skips Pi sessions without an explicit UI flag: %j',

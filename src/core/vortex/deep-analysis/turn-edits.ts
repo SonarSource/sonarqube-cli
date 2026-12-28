@@ -31,6 +31,11 @@ export interface TurnEdit {
   revision: number;
 }
 
+export interface TurnEditSnapshot {
+  generationId: string;
+  edits: readonly TurnEdit[];
+}
+
 function assertTurnEditKey(session: AnalysisSession, generationId: string, path?: string): void {
   if (!session.agent.trim() || !session.session_id.trim() || !generationId.trim()) {
     throw new CommandFailedError('A turn edit requires an agent, session ID, and generation ID.');
@@ -85,11 +90,20 @@ export function deleteTurnEdits(
       ).run(session.agent, session.session_id, generationId);
       return;
     }
-    const stmt = db.prepare(
-      'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ? AND path = ? AND revision = ?',
-    );
-    for (const edit of edits) {
-      stmt.run(session.agent, session.session_id, generationId, edit.path, edit.revision);
-    }
+    consumeTurnEdits(db, session, { generationId, edits });
   });
+}
+
+/** Consume the snapshot in the same transaction as the lock decision. */
+export function consumeTurnEdits(
+  db: Database,
+  session: AnalysisSession,
+  { generationId, edits }: TurnEditSnapshot,
+): void {
+  const stmt = db.prepare(
+    'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ? AND path = ? AND revision = ?',
+  );
+  for (const edit of edits) {
+    stmt.run(session.agent, session.session_id, generationId, edit.path, edit.revision);
+  }
 }

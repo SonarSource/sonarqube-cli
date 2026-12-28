@@ -27,7 +27,7 @@ interface DevinStopPayload {
 export const devinAdapter: StopAgentAdapter = {
   parse: (payload) => {
     const p = payload as DevinStopPayload;
-    return { sessionId: p.session_id, cwd: process.env.DEVIN_PROJECT_DIR };
+    return { mode: 'change-set', sessionId: p.session_id, cwd: process.env.DEVIN_PROJECT_DIR };
   },
   emit: ({ findings }) => ({ decision: 'block', reason: findings }),
 };

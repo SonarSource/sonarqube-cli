@@ -28,7 +28,7 @@ interface CopilotStopPayload {
 export const copilotAdapter: StopAgentAdapter = {
   parse: (payload) => {
     const p = payload as CopilotStopPayload;
-    return { sessionId: p.sessionId, cwd: p.cwd };
+    return { mode: 'change-set', sessionId: p.sessionId, cwd: p.cwd };
   },
   emit: ({ findings }) => ({ decision: 'block', reason: findings }),
 };

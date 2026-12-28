@@ -24,7 +24,6 @@ import * as sqaaChangeset from '@/commands/analyze/sqaa-changeset.ts';
 import { runPreparedSqaaAnalysis, runSqaaGroups } from '@/commands/analyze/sqaa-run.ts';
 import type { PreparedSqaaRun, SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
@@ -192,25 +191,21 @@ describe('runSqaaGroups', () => {
   it('aborts before reading or uploading the next project when beforeProject rejects', async () => {
     succeedPerFile();
     const checkedPaths: string[][] = [];
-    let error: unknown;
-
-    try {
-      await runSqaaGroups([groupOf('app-a', 'x.ts'), groupOf('app-b', 'y.ts')], CONNECTION, {
+    const tally = await runSqaaGroups(
+      [groupOf('app-a', 'x.ts'), groupOf('app-b', 'y.ts')],
+      CONNECTION,
+      {
         ...RUN,
         silent: true,
         beforeProject: (files) => {
           checkedPaths.push(files.map((file) => file.absolutePath));
           return Promise.resolve(checkedPaths.length === 1);
         },
-      });
-    } catch (err) {
-      error = err;
-    }
-
-    expect(error).toBeInstanceOf(CommandFailedError);
-    expect((error as Error).message).toBe(
-      'Vortex analysis aborted because project inputs changed.',
+      },
     );
+    expect(tally.cancelled).toBe(true);
+    expect(tally.totalFailures).toBe(0);
+    expect(tally.allResults.map((r) => r.filePath)).toEqual(['app-a/x.ts']);
     expect(checkedPaths).toEqual([['/repo/app-a/x.ts'], ['/repo/app-b/y.ts']]);
     expect(readSpy).toHaveBeenCalledTimes(1);
     expect(readSpy).toHaveBeenCalledWith('/repo/app-a/x.ts');

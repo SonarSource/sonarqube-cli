@@ -29,6 +29,7 @@ export const openCodeAdapter: StopAgentAdapter = {
   parse: (payload) => {
     const p = payload as OpenCodeStopPayload;
     return {
+      mode: 'change-set',
       sessionId: p.sessionID,
       cwd: p.cwd,
     };

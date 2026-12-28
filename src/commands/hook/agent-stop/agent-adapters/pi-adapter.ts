@@ -30,6 +30,7 @@ export const piAdapter: StopAgentAdapter = {
   parse: (payload) => {
     const p = payload as PiStopPayload;
     return {
+      mode: 'change-set',
       sessionId: p.sessionID,
       cwd: p.cwd,
       skipAnalysisReason: p.hasUI

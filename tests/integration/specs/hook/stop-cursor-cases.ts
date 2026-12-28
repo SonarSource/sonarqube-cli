@@ -27,6 +27,8 @@ import { describe, expect, it } from 'bun:test';
 
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 
+import { readStatsEvents } from '../../../_common/stats-helpers.ts';
+import { readAnalysisEvents } from '../../../_common/telemetry-helpers.ts';
 import type { CliResult, TestHarness } from '../../harness';
 import type { SqaaResponseConfig } from '../../harness/fake-sonarqube-server.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
@@ -77,7 +79,82 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
     return linked;
   }
 
+  function pauseAnalysis() {
+    const received = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    context.response.beforeSqaaResponse = () => {
+      received.resolve();
+      return release.promise;
+    };
+    return { inFlight: received.promise, release: release.resolve };
+  }
+
   describe('Cursor', () => {
+    it.each(['aborted', 'error', undefined])(
+      'skips analysis for Cursor status %j',
+      async (status) => {
+        context.harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(context.harness.cwd.file('src/new.ts').path);
+        expectSilentStop(await invokeCursor({ status }));
+        expectSilentStop(await invokeCursor());
+        expect(analyses()).toHaveLength(0);
+      },
+      15000,
+    );
+
+    it.each([
+      { name: 'missing roots', workspaceRoots: undefined },
+      { name: 'an empty array', workspaceRoots: [] },
+      { name: 'a non-string root', workspaceRoots: [42] },
+      { name: 'a blank root', workspaceRoots: ['   '] },
+    ])(
+      'allows stopping with $name',
+      async ({ workspaceRoots }) => {
+        context.harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(context.harness.cwd.file('src/new.ts').path);
+        expectSilentStop(await invokeCursor({ workspace_roots: workspaceRoots }));
+        expect(analyses()).toHaveLength(0);
+      },
+      15000,
+    );
+
+    it('normalizes Cursor drive paths and accepts edits under the second root', async () => {
+      context.harness.cwd.writeFile('src/new.ts', BAD);
+      const root =
+        process.platform === 'win32' ? '/' + context.harness.cwd.path : context.harness.cwd.path;
+      await cursorEdit(root + '/src/new.ts');
+      const result = await invokeCursor({
+        workspace_roots: [context.harness.userHome.path, root],
+      });
+      expectCursorContinuation(result);
+      expect(analyses()).toHaveLength(1);
+    }, 15000);
+
+    it('skips analysis and telemetry when discovery makes the first project ineligible', async () => {
+      const { harness } = context;
+      const remote = 'https://github.com/example/remote-bound.git';
+      rmSync(harness.cwd.file('sonar-project.properties').path);
+      git(['remote', 'add', 'origin', remote], harness.cwd.path);
+      const server = await harness
+        .newFakeServer()
+        .withAuthToken('test-token')
+        .withGitRemoteBinding(remote, 'project', () =>
+          harness.cwd.writeFile('.gitignore', 'new.ts\n'),
+        )
+        .withSqaaResponse(context.response)
+        .start();
+      harness.withAuth(server.baseUrl(), 'test-token', 'org');
+      harness.state().withTelemetryEnabled();
+      harness.cwd.writeFile('src/new.ts', BAD);
+      await cursorEdit(harness.cwd.file('src/new.ts').path);
+      expectSilentStop(await invokeCursor());
+      const paths = server.getRecordedRequests().map(({ path }) => path);
+      expect(paths).toContain('/api/components/search_projects');
+      expect(paths.some((path) => path.endsWith('/analyses'))).toBe(false);
+      expect(readAnalysisEvents(harness.sonarUserHome.path)).toEqual([]);
+      expect(readStatsEvents(harness.sonarUserHome.path)).toEqual([]);
+    }, 15000);
+
     it('makes no analysis request on a read-only turn in a dirty checkout', async () => {
       context.harness.cwd.writeFile('src/tracked.ts', GOOD);
       context.harness.cwd.writeFile('src/unrelated.ts', BAD);
@@ -163,18 +240,7 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       await cursorEdit(file, { generation_id: 'gen-1' });
       await cursorEdit(file, { generation_id: 'gen-1' });
       await cursorEdit(context.harness.cwd.file('src/tracked.ts').path, { sessionId: 'other' });
-      let release: (() => void) | undefined;
-      let started: (() => void) | undefined;
-      const inFlight = new Promise<void>((resolve) => {
-        started = resolve;
-      });
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      context.response.beforeSqaaResponse = () => {
-        started?.();
-        return gate;
-      };
+      const { inFlight, release } = pauseAnalysis();
       // Start at analysis_count = 0 so the overlapping stop is blocked by the generation lock,
       // not by ANALYSIS_LIMIT, even after a late edit changes the fingerprint.
       const first = invokeCursor({ generation_id: 'gen-1' });
@@ -182,7 +248,7 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       await cursorEdit(lateFile, { generation_id: 'gen-1' });
       expectSilentStop(await invokeCursor({ generation_id: 'gen-1' }));
       expect(analyses()).toHaveLength(1);
-      release?.();
+      release();
       expectCursorContinuation(await first);
       expect(readCursorState()).toEqual({ count: 1, locks: 0, successful: 1 });
       expect(
@@ -264,23 +330,12 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       writeFileSync(file, BAD);
       await cursorEdit(file, { sessionId: 'conv-a', generation_id: 'gen-a' });
       await cursorEdit(file, { sessionId: 'conv-b', generation_id: 'gen-b' });
-      let release: (() => void) | undefined;
-      let started: (() => void) | undefined;
-      const inFlight = new Promise<void>((resolve) => {
-        started = resolve;
-      });
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      context.response.beforeSqaaResponse = () => {
-        started?.();
-        return gate;
-      };
+      const { inFlight, release } = pauseAnalysis();
       const first = invokeCursor({ sessionId: 'conv-a', generation_id: 'gen-a' });
       await inFlight;
       expectSilentStop(await invokeCursor({ sessionId: 'conv-b', generation_id: 'gen-b' }));
       expect(analyses()).toHaveLength(1);
-      release?.();
+      release();
       expectCursorContinuation(await first);
       expect(analyses()).toHaveLength(1);
       expect(readCursorState('conv-a')).toEqual({ count: 1, locks: 0, successful: 1 });
@@ -363,6 +418,7 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
     }, 15000);
 
     it('revalidates file eligibility between projects in a monorepo worktree before uploading', async () => {
+      context.harness.state().withTelemetryEnabled();
       context.harness.cwd.writeFile('packages/app-a/src/a.ts', BAD);
       context.harness.cwd.writeFile('packages/app-b/src/b.ts', BAD);
       context.harness.cwd.writeFile(
@@ -439,6 +495,14 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
         expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
         restore();
       }
+      const events = readAnalysisEvents(context.harness.sonarUserHome.path);
+      expect(events).toHaveLength(expectedAnalyses);
+      for (const event of events) {
+        expect(event.event_payload).toMatchObject({ findings_count: 1, failures_count: 0 });
+      }
+      const stats = readStatsEvents(context.harness.sonarUserHome.path);
+      expect(stats).toHaveLength(expectedAnalyses);
+      for (const event of stats) expect(event.parsedDetails.findingsCount).toBe(1);
     }, 30000);
 
     it('expires abandoned edits and skips malformed or unavailable state', async () => {

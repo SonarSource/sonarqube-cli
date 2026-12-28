@@ -28,7 +28,7 @@ interface ClaudeCodexStopPayload {
 export const claudeCodexAdapter: StopAgentAdapter = {
   parse: (payload) => {
     const p = payload as ClaudeCodexStopPayload;
-    return { sessionId: p.session_id, cwd: p.cwd };
+    return { mode: 'change-set', sessionId: p.session_id, cwd: p.cwd };
   },
   emit: ({ findings }) => ({ decision: 'block', reason: findings }),
 };

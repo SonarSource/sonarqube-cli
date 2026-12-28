@@ -610,6 +610,7 @@ export class FakeSonarQubeServerBuilder {
     string,
     { devOpsPlatform: string; afterLookups: number; lookups: number }
   > = new Map();
+  private readonly beforeGitRemoteBinding = new Map<string, () => void>();
   private readonly projectKeysByGitRemote: Map<string, string[]> = new Map();
   private readonly otherOrgGitRemotes: Set<string> = new Set();
   private revokeTokenStatusCode = 204;
@@ -777,7 +778,8 @@ export class FakeSonarQubeServerBuilder {
    * Bind a git remote URL to a project for the Cloud lookup: `GET /dop-translation/project-bindings`
    * resolves the URL to a project id, then `GET /api/components/search_projects` resolves the id to a key.
    */
-  withGitRemoteBinding(remoteUrl: string, projectKey: string): this {
+  withGitRemoteBinding(remoteUrl: string, projectKey: string, beforeResponse?: () => void): this {
+    if (beforeResponse) this.beforeGitRemoteBinding.set(remoteUrl, beforeResponse);
     this.projectKeysByGitRemote.set(remoteUrl, [projectKey]);
     return this;
   }
@@ -1193,6 +1195,7 @@ export class FakeSonarQubeServerBuilder {
       organizationBindingsByOrgId,
       organizationBindingsAppearingLater,
       projectKeysByGitRemote,
+      beforeGitRemoteBinding,
       otherOrgGitRemotes,
       revokeTokenStatusCode,
       revokeTokenResponseBody,
@@ -2070,6 +2073,7 @@ export class FakeSonarQubeServerBuilder {
           if (projectBindingsStatusCode !== 200) {
             return new Response('{}', { status: projectBindingsStatusCode });
           }
+          beforeGitRemoteBinding.get(query.url ?? '')?.();
           const boundKeys = projectKeysByGitRemote.get(query.url ?? '');
           const bindings = boundKeys
             ? boundKeys.map((projectKey) => ({ projectId: `id-${projectKey}` }))

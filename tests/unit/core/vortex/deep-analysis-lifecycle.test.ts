@@ -26,7 +26,8 @@ import type { Statement } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import * as config from '@/core/config-constants.ts';
-import { withAnalysisState } from '@/core/vortex/deep-analysis/db.ts';
+import { readAnalysisCounter, withAnalysisState } from '@/core/vortex/deep-analysis/db.ts';
+import { acquireAnalysisLock, finishAnalysis } from '@/core/vortex/deep-analysis/state.ts';
 import {
   deleteTurnEdits,
   readTurnEdits,
@@ -60,6 +61,34 @@ describe('deep analysis database connection lifecycle', () => {
     expect(withAnalysisState((db) => db.query('PRAGMA integrity_check').get())).toEqual({
       integrity_check: 'ok',
     });
+  });
+
+  it('decides whether to consume a rejected snapshot before releasing the transaction', () => {
+    const session = { agent: 'cursor', session_id: 'chat' };
+    const generationId = 'gen-1';
+    const acquire = (fingerprint: string) =>
+      acquireAnalysisLock({
+        ...session,
+        fingerprint,
+        analysisLimit: 3,
+        turn: { generationId, edits: readTurnEdits(session, generationId) },
+      });
+    const count = () => withAnalysisState((db) => readAnalysisCounter(db, session)?.analysis_count);
+    recordTurnEdit(session, generationId, '/repo/a.ts');
+    const first = acquire('a')!;
+    recordTurnEdit(session, generationId, '/repo/b.ts');
+    expect(acquire('ab')).toBeNull();
+    finishAnalysis(first.lock, 'continue');
+    expect(count()).toBe(1);
+    expect(readTurnEdits(session, generationId)).toEqual([{ path: '/repo/b.ts', revision: 1 }]);
+
+    const next = acquire('b')!;
+    finishAnalysis(next.lock, 'continue');
+    expect(count()).toBe(2);
+    recordTurnEdit(session, generationId, '/repo/b.ts');
+    expect(acquire('b')).toBeNull();
+    expect(count()).toBe(0);
+    expect(readTurnEdits(session, generationId)).toEqual([]);
   });
 
   it('records, reads, expires, and deletes turn edits scoped by revision or generation', () => {

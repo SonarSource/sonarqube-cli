@@ -64,6 +64,7 @@ type SqaaPreparationPolicy = Pick<
 
 interface SqaaTarget {
   mode: SqaaInvocationMode;
+  branchPerProject?: boolean;
   files: string[];
   repoRoot?: string;
   branch?: string;
@@ -175,7 +176,11 @@ function editedFileTarget(file: string): SqaaTarget | null {
 }
 
 /** One batched run; a file that cannot be analyzed is left out rather than failing the others. */
-function editedFilesTarget(files: string[], cwd?: string, branch?: string): SqaaTarget | null {
+async function editedFilesTarget(
+  files: string[],
+  cwd?: string,
+  branch?: string,
+): Promise<SqaaTarget | null> {
   const paths = [...new Set(files.filter((file) => existsSync(file)).map(canonicalizePath))].filter(
     (path) => toRelativePosixPath(path, cwd) !== null,
   );
@@ -183,7 +188,8 @@ function editedFilesTarget(files: string[], cwd?: string, branch?: string): Sqaa
   return {
     mode: 'edited-files',
     repoRoot: cwd,
-    branch,
+    branch: cwd ? await resolveSqaaBranchAtRepoRoot(branch, cwd) : branch,
+    branchPerProject: cwd === undefined && branch === undefined,
     files: paths,
     ignored: [],
   };
@@ -199,7 +205,7 @@ export async function prepareSqaaRun(
     options.depth === undefined ? undefined : parseSqaaDepthOption(options.depth);
   let target: SqaaTarget | null;
   if (options.editedFiles !== undefined) {
-    target = editedFilesTarget(options.editedFiles, options.cwd, options.branch);
+    target = await editedFilesTarget(options.editedFiles, options.cwd, options.branch);
   } else if (options.editedFile !== undefined) {
     target = editedFileTarget(options.editedFile);
   } else {

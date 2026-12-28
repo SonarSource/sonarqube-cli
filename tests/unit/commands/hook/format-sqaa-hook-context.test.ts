@@ -156,10 +156,11 @@ describe('formatSqaaJsonReportForHook', () => {
     }
   });
 
-  it('omits clean files while preserving the full analyzed-file count when findingsOnly is set', () => {
+  it('omits clean and ignored files while preserving the full analyzed-file count when findingsOnly is set', () => {
     const text = formatSqaaJsonReportForHook(
       emptyReport({
         analysisDepth: 'DEEP',
+        ignored: [{ path: 'ignore.ts', reason: 'outside-project' }],
         files: [
           {
             path: 'src/bad.ts',
@@ -182,6 +183,7 @@ describe('formatSqaaJsonReportForHook', () => {
 
     expect(text).toContain('src/bad.ts');
     expect(text).not.toContain('src/clean.ts');
+    expect(text).not.toContain('ignore.ts');
     expect(text).toContain('2 files analyzed · 1 with issues · 1 issue found');
   });
 });

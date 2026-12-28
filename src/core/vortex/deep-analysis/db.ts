@@ -239,21 +239,28 @@ export function resetAnalysisCounter(db: Database, session: AnalysisSession, now
   ).run(now, session.agent, session.session_id);
 }
 
-/** Reject completion if ownership changed or the two-minute lease expired; return the session counter. */
+/** A generation and its content fingerprint must still belong to the same live lease. */
 export function validateAnalysisLockOwnership(
   db: Database,
   lock: LockRow,
   now: number,
+  generationKey?: string,
 ): CounterRow {
-  const row = readAnalysisLock(db, lock.fingerprint);
+  function owns(key: string): boolean {
+    const row = readAnalysisLock(db, key);
+    return (
+      row?.lock_token === lock.lock_token &&
+      row.agent === lock.agent &&
+      row.session_id === lock.session_id &&
+      row.lock_expires_at > now
+    );
+  }
   const counter = readAnalysisCounter(db, lock);
   if (
-    row?.lock_token !== lock.lock_token ||
-    row.agent !== lock.agent ||
-    row.session_id !== lock.session_id ||
-    row.lock_expires_at <= now ||
     !counter ||
-    counter.analysis_count < 1
+    counter.analysis_count < 1 ||
+    !owns(lock.fingerprint) ||
+    (generationKey && !owns(generationKey))
   ) {
     throw new CommandFailedError('Vortex analysis lock is no longer owned by this run.');
   }

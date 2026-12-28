@@ -40,8 +40,9 @@ export const cursorAdapter: StopAgentAdapter = {
       : [];
     return {
       sessionId: p.conversation_id,
-      cwd: undefined,
-      editedTurn: { generationId, workspaceRoots },
+      mode: 'edited-turn',
+      generationId,
+      workspaceRoots,
       skipAnalysisReason: p.status !== 'completed' ? `agent status is ${p.status}` : undefined,
     };
   },
