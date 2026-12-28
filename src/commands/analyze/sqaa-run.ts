@@ -25,7 +25,6 @@ import logger from '@/core/observability/logger.ts';
 import { timed } from '@/core/observability/timed.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
-import type { Console } from '@/core/ui/console.ts';
 import { vortexUnavailableCommandMessage } from '@/core/vortex/availability-messages.ts';
 import { recheckVortexEntitlement } from '@/core/vortex/entitlement.ts';
 
@@ -75,16 +74,14 @@ type ExecutionTally = RunTally & { cancelled?: true };
 export async function runSqaaGroups(
   projects: SqaaProjectFiles[],
   connection: SonarConnection,
-  run: {
+  run: Pick<SqaaPreparedRunOptions, 'console' | 'beforeProject'> & {
     branch: string | undefined;
     /** Edited files can sit in different repositories, so each project reads its own branch. */
     branchPerProject?: boolean;
     wireDepth: SqaaDeepWireDepth | undefined;
     displayDepth: SqaaAnalysisDepth;
-    console: Console;
     silent: boolean;
     isTTY?: boolean;
-    beforeProject?: SqaaPreparedRunOptions['beforeProject'];
   },
 ): Promise<ExecutionTally> {
   const tallies: RunTally[] = [];

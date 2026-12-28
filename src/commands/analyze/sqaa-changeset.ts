@@ -39,6 +39,7 @@ export const SQAA_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 // Leave room for quoting and the executable in the Windows command line.
 const MAX_PATHSPEC_CHARS = 16 * 1024;
+const PATHSPEC_OVERHEAD = 3; // Two quotes and a separating space.
 
 export interface ChangeSetOptions {
   /** Staged files only (`--staged`). */
@@ -105,7 +106,7 @@ function* pathspecBatches(names: string[]): Generator<string[]> {
   let batch: string[] = [];
   let length = 0;
   for (const name of names) {
-    const cost = name.length + 3;
+    const cost = name.length + PATHSPEC_OVERHEAD;
     if (batch.length && length + cost > MAX_PATHSPEC_CHARS) {
       yield batch;
       batch = [];
