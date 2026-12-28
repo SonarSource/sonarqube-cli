@@ -25,7 +25,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { fingerprintEditedWorktrees } from '@/commands/analyze/sqaa-fingerprint.ts';
-import { resolveEditedWorktrees } from '@/commands/hook/agent-stop/edited-worktrees.ts';
+import {
+  isEditedWorktreeStillValid,
+  resolveEditedWorktrees,
+} from '@/commands/hook/agent-stop/edited-worktrees.ts';
 import { clearGitStdoutCache } from '@/core/host/git/worktree.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 
@@ -108,5 +111,35 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     expect(await resolveEditedWorktrees([main, replaced], [unrelatedFile])).toEqual([
       { cwd: replaced, editedFiles: [unrelatedFile], branch: replacedBranch },
     ]);
+  });
+
+  it('revalidates worktree ownership and branch without stale cached Git metadata', async () => {
+    const main = join(root, 'main');
+    const linked = join(root, 'linked');
+    initGitRepo(main);
+    commitFile(main, 'base.ts', 'export const base = 1;\n');
+    git(['worktree', 'add', '-b', 'branch-b', linked], main);
+    const linkedFile = join(linked, 'new.ts');
+    writeFileSync(linkedFile, 'export const linked = 2;\n');
+
+    // Warm gitStdoutCache with the original valid worktree topology.
+    const [initial] = await resolveEditedWorktrees([main], [linkedFile]);
+    expect(initial).toEqual({ cwd: linked, editedFiles: [linkedFile], branch: 'branch-b' });
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(true);
+
+    // Branch change invalidates pre-captured target metadata.
+    git(['checkout', '-b', 'branch-c'], linked);
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
+    git(['checkout', 'branch-b'], linked);
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(true);
+
+    // Replacing the linked worktree with an unrelated repo on the same branch must fail uncached checks.
+    rmSync(linked, { recursive: true, force: true });
+    initGitRepo(linked);
+    git(['checkout', '-b', 'branch-b'], linked);
+    commitFile(linked, 'new.ts', 'export const linked = 2;\n');
+
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
+    expect(await resolveEditedWorktrees([main], [linkedFile], { fresh: true })).toEqual([]);
   });
 });

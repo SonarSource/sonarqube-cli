@@ -27,6 +27,7 @@ import {
 import { runWithConcurrencyLimit } from '@/core/concurrency/concurrency-pool.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import {
+  type GitWorktreeQueryOptions,
   listWorktreeRoots,
   resolveGitCommonDir,
   resolveGitRepoRoot,
@@ -53,12 +54,15 @@ interface AllowedWorktrees {
   commonDirsByKey: Map<string, Set<string>>;
 }
 
-async function resolveAllowedWorktrees(workspaceRoots: string[]): Promise<AllowedWorktrees> {
+async function resolveAllowedWorktrees(
+  workspaceRoots: string[],
+  options?: GitWorktreeQueryOptions,
+): Promise<AllowedWorktrees> {
   const listings = await Promise.all(
     workspaceRoots.map(async (root) => {
       const [worktrees, commonDir] = await Promise.all([
-        listWorktreeRoots(root),
-        resolveGitCommonDir(root),
+        listWorktreeRoots(root, options),
+        resolveGitCommonDir(root, options),
       ]);
       return worktrees && commonDir
         ? { worktrees, commonDirKey: pathComparisonKey(commonDir) }
@@ -83,6 +87,7 @@ async function resolveAllowedWorktrees(workspaceRoots: string[]): Promise<Allowe
 async function groupPathsByWorktree(
   paths: string[],
   allowed: AllowedWorktrees,
+  options?: GitWorktreeQueryOptions,
 ): Promise<Map<string, Set<string>>> {
   const files = new Map<string, string>();
   for (const path of paths) {
@@ -96,7 +101,7 @@ async function groupPathsByWorktree(
 
   const dirs = [...new Set([...files.values()].map((file) => dirname(file)))];
   const resolved = await runWithConcurrencyLimit(dirs, GIT_DISCOVERY_CONCURRENCY, (dir) =>
-    resolveGitRepoRoot(dir),
+    resolveGitRepoRoot(dir, options),
   );
   const rootByDir = new Map<string, string | null>();
   for (const entry of resolved) {
@@ -115,7 +120,7 @@ async function groupPathsByWorktree(
   const commonDirs = await runWithConcurrencyLimit(
     candidateCwds,
     GIT_DISCOVERY_CONCURRENCY,
-    (cwd) => resolveGitCommonDir(cwd),
+    (cwd) => resolveGitCommonDir(cwd, options),
   );
   const verifiedCwds = new Set<string>();
   for (const entry of commonDirs) {
@@ -138,14 +143,35 @@ async function groupPathsByWorktree(
   return groups;
 }
 
+/** Revalidate uncached Git ownership and branch identity right before submitting a worktree. */
+export async function isEditedWorktreeStillValid(
+  workspaceRoots: string[],
+  worktree: EditedWorktree,
+): Promise<boolean> {
+  if (!workspaceRoots.length || canonicalizePath(worktree.cwd) !== worktree.cwd) return false;
+  const fresh: GitWorktreeQueryOptions = { fresh: true };
+  const allowed = await resolveAllowedWorktrees(workspaceRoots, fresh);
+  const expectedCommonDirs = allowed.commonDirsByKey.get(pathComparisonKey(worktree.cwd));
+  if (!expectedCommonDirs) return false;
+  const [repoRoot, commonDir, branch] = await Promise.all([
+    resolveGitRepoRoot(worktree.cwd, fresh),
+    resolveGitCommonDir(worktree.cwd, fresh),
+    resolveSqaaBranchAtRepoRoot(undefined, worktree.cwd),
+  ]);
+  if (!repoRoot || pathComparisonKey(repoRoot) !== pathComparisonKey(worktree.cwd)) return false;
+  if (!commonDir || !expectedCommonDirs.has(pathComparisonKey(commonDir))) return false;
+  return branch === worktree.branch;
+}
+
 export async function resolveEditedWorktrees(
   workspaceRoots: string[],
   paths: string[],
+  options?: GitWorktreeQueryOptions,
 ): Promise<EditedWorktree[]> {
   if (!paths.length || !workspaceRoots.length) return [];
-  const allowed = await resolveAllowedWorktrees(workspaceRoots);
+  const allowed = await resolveAllowedWorktrees(workspaceRoots, options);
   if (!allowed.roots.length) return [];
-  const groups = await groupPathsByWorktree(paths, allowed);
+  const groups = await groupPathsByWorktree(paths, allowed, options);
   if (!groups.size) return [];
 
   const targets = await Promise.all(
