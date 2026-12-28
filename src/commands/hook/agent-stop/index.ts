@@ -290,7 +290,12 @@ async function runPlanTargets(
       logger.debug(`Vortex stop analysis skipped: ${plan.staleReason}`);
       return { kind: 'failed' };
     }
-    const result = await analyzeTarget(ctx, plan.connection, target.options);
+    const result = await analyzeTarget(
+      ctx,
+      plan.connection,
+      target.options,
+      target.validateBeforeRun,
+    );
     if (result.kind === 'failed') return { kind: 'failed' };
     if (result.kind === 'skipped') {
       otherConnection ??= result.otherConnection;
@@ -353,6 +358,7 @@ async function analyzeTarget(
   ctx: CommandInvocationContext,
   connection: SonarConnection,
   options: AnalyzeSqaaOptions,
+  beforeProject?: () => Promise<boolean>,
 ): Promise<TargetAnalysisOutcome> {
   const runOptions: SqaaPreparedRunOptions = {
     console: ctx.console,
@@ -364,6 +370,7 @@ async function analyzeTarget(
     telemetryCtx: ctx,
     telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
     telemetryProcessExitCode: 0,
+    beforeProject,
   };
   const prepared = await prepareSqaaRun(
     { ...options, forcedDepth: 'DEEP', format: 'json' },

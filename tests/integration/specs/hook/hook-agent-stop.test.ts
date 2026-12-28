@@ -800,6 +800,9 @@ describe('agent stop hook', () => {
     get response() {
       return response;
     },
+    get serverUrl() {
+      return server.baseUrl();
+    },
     BAD,
     GOOD,
     cursorEdit,

@@ -24,6 +24,7 @@ import * as sqaaChangeset from '@/commands/analyze/sqaa-changeset.ts';
 import { runPreparedSqaaAnalysis, runSqaaGroups } from '@/commands/analyze/sqaa-run.ts';
 import type { PreparedSqaaRun, SqaaProjectFiles } from '@/commands/analyze/sqaa-types.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
@@ -186,5 +187,29 @@ describe('runSqaaGroups', () => {
     } finally {
       branchSpy.mockRestore();
     }
+  });
+
+  it('aborts before reading or uploading the next project when beforeProject rejects', async () => {
+    succeedPerFile();
+    let calls = 0;
+    let error: unknown;
+
+    try {
+      await runSqaaGroups([groupOf('app-a', 'x.ts'), groupOf('app-b', 'y.ts')], CONNECTION, {
+        ...RUN,
+        silent: true,
+        beforeProject: () => Promise.resolve(++calls === 1),
+      });
+    } catch (err) {
+      error = err;
+    }
+
+    expect(error).toBeInstanceOf(CommandFailedError);
+    expect((error as Error).message).toBe(
+      'Vortex analysis aborted because project inputs changed.',
+    );
+    expect(readSpy).toHaveBeenCalledTimes(1);
+    expect(readSpy).toHaveBeenCalledWith('/repo/app-a/x.ts');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

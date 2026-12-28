@@ -37,6 +37,7 @@ const OVERSIZED_BYTES = 10 * 1024 * 1024 + 1;
 export interface CursorStopTestContext {
   harness: TestHarness;
   response: SqaaResponseConfig;
+  serverUrl: string;
   BAD: string;
   GOOD: string;
   cursorEdit: (file: string, extra?: Record<string, unknown>) => Promise<void>;
@@ -360,6 +361,85 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       expect(message).not.toContain('src/clean.ts');
       expect(message).toContain('2 files analyzed · 1 with issues · 1 issue found');
     }, 15000);
+
+    it('revalidates file eligibility between projects in a monorepo worktree before uploading', async () => {
+      context.harness.cwd.writeFile('packages/app-a/src/a.ts', BAD);
+      context.harness.cwd.writeFile('packages/app-b/src/b.ts', BAD);
+      context.harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          projects: [
+            {
+              path: 'packages/app-a',
+              projectKey: 'app-a',
+              serverUrl: context.serverUrl,
+              organization: 'org',
+            },
+            {
+              path: 'packages/app-b',
+              projectKey: 'app-b',
+              serverUrl: context.serverUrl,
+              organization: 'org',
+            },
+          ],
+        }),
+      );
+      context.harness.cwd.writeFile('.gitignore', 'ignored-secret.ts\n');
+      const secretFile = context.harness.cwd.file('ignored-secret.ts').path;
+      writeFileSync(secretFile, 'export const secret = "do-not-upload";\n');
+      const fileA = context.harness.cwd.file('packages/app-a/src/a.ts').path;
+      const fileB = context.harness.cwd.file('packages/app-b/src/b.ts').path;
+
+      const mutations: Array<{ name: string; mutate: () => void; restore: () => void }> = [
+        {
+          name: 'gitignored',
+          mutate: () =>
+            context.harness.cwd.writeFile(
+              '.gitignore',
+              'ignored-secret.ts\npackages/app-b/src/b.ts\n',
+            ),
+          restore: () => context.harness.cwd.writeFile('.gitignore', 'ignored-secret.ts\n'),
+        },
+        {
+          name: 'binary',
+          mutate: () => writeFileSync(fileB, 'abc\0xyz'),
+          restore: () => writeFileSync(fileB, BAD),
+        },
+        ...(process.platform === 'win32'
+          ? []
+          : [
+              {
+                name: 'symlink',
+                mutate: () => {
+                  rmSync(fileB);
+                  symlinkSync(secretFile, fileB);
+                },
+                restore: () => {
+                  rmSync(fileB);
+                  writeFileSync(fileB, BAD);
+                },
+              },
+            ]),
+      ];
+
+      let expectedAnalyses = 0;
+      for (const { name, mutate, restore } of mutations) {
+        context.harness.cwd.writeFile('packages/app-a/src/a.ts', `${BAD}// ${name}\n`);
+        context.harness.cwd.writeFile('packages/app-b/src/b.ts', BAD);
+        await cursorEdit(fileA, { generation_id: `gen-mono-${name}` });
+        await cursorEdit(fileB, { generation_id: `gen-mono-${name}` });
+        context.response.beforeSqaaResponse = () => {
+          mutate();
+          return Promise.resolve();
+        };
+        expectSilentStop(await invokeCursor({ generation_id: `gen-mono-${name}` }));
+        expectedAnalyses += 1;
+        expect(analyses()).toHaveLength(expectedAnalyses);
+        expect(parseSqaaRequestBody(analyses().at(-1)?.body).projectKey).toBe('app-a');
+        expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
+        restore();
+      }
+    }, 30000);
 
     it('expires abandoned edits and skips malformed or unavailable state', async () => {
       context.harness.cwd.writeFile('src/new.ts', BAD);

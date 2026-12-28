@@ -20,6 +20,7 @@
 
 import { relative } from 'node:path';
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { getSqaaRetry503BaseDelayMs } from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 import { timed } from '@/core/observability/timed.ts';
@@ -81,10 +82,14 @@ export async function runSqaaGroups(
     console: Console;
     silent: boolean;
     isTTY?: boolean;
+    beforeProject?: () => Promise<boolean>;
   },
 ): Promise<RunTally> {
   const tallies: RunTally[] = [];
   for (const [index, { projectKey, files }] of projects.entries()) {
+    if (run.beforeProject && !(await run.beforeProject())) {
+      throw new CommandFailedError('Vortex analysis aborted because project inputs changed.');
+    }
     const progress = new SqaaProgress({
       files: files.map((file) => file.displayPath),
       project: { key: projectKey, index: index + 1, total: projects.length },
@@ -245,6 +250,7 @@ async function executeSqaaRun(
         displayDepth,
         console: options.console,
         silent: options.format === 'json',
+        beforeProject: options.beforeProject,
       });
   }
   const { result: tally, durationMs } = await timed(execute);
