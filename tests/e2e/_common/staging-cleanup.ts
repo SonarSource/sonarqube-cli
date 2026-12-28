@@ -119,15 +119,26 @@ async function listProjects(cfg: StagingConfig): Promise<StagingProject[]> {
   return projects;
 }
 
+async function cleanUpOrganization(cfg: StagingConfig): Promise<void> {
+  const leftovers = selectLeftovers(await listProjects(cfg), Date.now());
+  console.log(`${cfg.org}: ${leftovers.length} leftover project(s)`);
+  for (const projectKey of leftovers) {
+    await deleteProject(cfg, projectKey);
+    console.log(`Deleted ${projectKey}`);
+  }
+}
+
 export async function cleanUpStaging(cfg: StagingConfig): Promise<void> {
+  const errors: unknown[] = [];
   for (const org of [cfg.org, cfg.secondOrg]) {
-    const orgCfg = { ...cfg, org };
-    const leftovers = selectLeftovers(await listProjects(orgCfg), Date.now());
-    console.log(`${org}: ${leftovers.length} leftover project(s)`);
-    for (const projectKey of leftovers) {
-      await deleteProject(orgCfg, projectKey);
-      console.log(`Deleted ${projectKey}`);
+    try {
+      await cleanUpOrganization({ ...cfg, org });
+    } catch (error) {
+      errors.push(error);
     }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(errors, `Cleanup failed: ${errors.map(String).join('; ')}`);
   }
 }
 

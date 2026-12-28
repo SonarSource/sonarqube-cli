@@ -192,18 +192,35 @@ describe('cleanUpStaging', () => {
   it('deletes nothing when the server answers with another organization', async () => {
     organizationKeys['first-org'] = 'other-org';
     expect(await failureOf(cleanUp())).toContain('Organization first-org not found');
-    expect(requests).toEqual([]);
+    expect(requests).toEqual(['list second-org-id']);
   });
 
   it('deletes nothing when the project list is incomplete', async () => {
     missingFromPage = 1;
     expect(await failureOf(cleanUp())).toContain('Listed only 2 of 3 projects');
-    expect(requests).toEqual(['list first-org-id']);
+    expect(requests).toEqual(['list first-org-id', 'list second-org-id']);
   });
 
   it('deletes nothing when a listed project belongs to another organization', async () => {
     projects['first-org-id'][1].organizationId = 'other-org-id';
     expect(await failureOf(cleanUp())).toContain('does not belong to first-org');
-    expect(requests).toEqual(['list first-org-id']);
+    expect(requests).toEqual(['list first-org-id', 'list second-org-id']);
+  });
+
+  it('still cleans up the second organization when the first one fails', async () => {
+    organizationKeys['first-org'] = 'other-org';
+    projects['second-org-id'] = [{ ...project(leftover), organizationId: 'second-org-id' }];
+    expect(await failureOf(cleanUp())).toContain('Organization first-org not found');
+    expect(requests).toEqual([
+      'list second-org-id',
+      `/api/projects/bulk_delete organization=second-org&projects=${leftover}`,
+    ]);
+  });
+
+  it('reports the failures of both organizations', async () => {
+    organizationKeys = { 'first-org': 'other-org', 'second-org': 'other-org' };
+    const failure = await failureOf(cleanUp());
+    expect(failure).toContain('Organization first-org not found');
+    expect(failure).toContain('Organization second-org not found');
   });
 });
