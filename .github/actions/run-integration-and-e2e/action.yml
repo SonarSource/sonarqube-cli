@@ -181,6 +181,16 @@ runs:
         "$bin/codex" --version
         echo "$bin" >> "$GITHUB_PATH"
 
+    # Cancelled runs skip the tests' own teardown. A failed cleanup must not fail the build.
+    - name: Delete staging projects left behind by cancelled runs (Linux)
+      if: ${{ inputs.os == 'linux' && inputs.skip-e2e != 'true' }}
+      shell: bash
+      env:
+        SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
+      run: |
+        timeout 120 bun tests/e2e/_common/staging-cleanup.ts ||
+          echo "::warning::Cleaning up staging projects failed. See the log of this step."
+
     - name: Run e2e tests with coverage (Linux)
       if: ${{ inputs.os == 'linux' && inputs.skip-e2e != 'true' }}
       shell: bash

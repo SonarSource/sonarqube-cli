@@ -26,7 +26,7 @@ import {
   deleteProject,
   STAGING_REGIONS,
   stagingConfig,
-  uniqueProjectKey,
+  temporaryProjectKey,
   waitUntilSearchable,
 } from '../_common/staging';
 
@@ -41,7 +41,7 @@ for (const region of STAGING_REGIONS) {
 
     beforeEach(async () => {
       harness = await TestHarness.create();
-      projectKey = uniqueProjectKey('sonarqube-cli-its-auth');
+      projectKey = temporaryProjectKey('auth');
       await createProject(cfg, projectKey);
       await waitUntilSearchable(cfg, [projectKey]);
     }, HOOK_TIMEOUT_MS);

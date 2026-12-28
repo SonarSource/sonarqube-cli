@@ -26,8 +26,10 @@ import { TestHarness } from '../../integration/harness';
 import {
   createProject,
   deleteProject,
+  randomToken,
   STAGING_REGIONS,
   stagingConfig,
+  temporaryProjectKey,
   waitUntilSearchable,
 } from '../_common/staging';
 
@@ -64,10 +66,10 @@ for (const region of STAGING_REGIONS) {
     }
 
     describe('with a project in each organization', () => {
-      const searchTerm = crypto.randomUUID().replaceAll('-', '');
+      const searchTerm = randomToken();
       const projects = [
-        { config: cfg, key: `sonarqube-cli-its-org-${searchTerm}-first` },
-        { config: secondCfg, key: `sonarqube-cli-its-org-${searchTerm}-second` },
+        { config: cfg, key: temporaryProjectKey('org-first', searchTerm) },
+        { config: secondCfg, key: temporaryProjectKey('org-second', searchTerm) },
       ];
 
       beforeEach(async () => {

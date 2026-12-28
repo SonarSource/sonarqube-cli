@@ -48,7 +48,7 @@ import {
   deleteProject,
   STAGING_REGIONS,
   stagingConfig,
-  uniqueProjectKey,
+  temporaryProjectKey,
 } from '../_common/staging';
 
 const FIXTURE_DIR = join(import.meta.dir, 'fixtures', 'vulnerable-npm-project');
@@ -97,7 +97,7 @@ for (const region of STAGING_REGIONS) {
         // Stage the static npm project (package.json + package-lock.json)
         cpSync(FIXTURE_DIR, harness.cwd.path, { recursive: true });
 
-        projectKey = uniqueProjectKey('sonarqube-cli-its-sca');
+        projectKey = temporaryProjectKey('sca');
         await createProject(cfg, projectKey);
       }, HOOK_TIMEOUT_MS);
 

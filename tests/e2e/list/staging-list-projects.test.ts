@@ -26,8 +26,10 @@ import { TestHarness } from '../../integration/harness';
 import {
   createProject,
   deleteProject,
+  randomToken,
   STAGING_REGIONS,
   stagingConfig,
+  temporaryProjectKey,
   waitUntilSearchable,
 } from '../_common/staging';
 
@@ -38,18 +40,14 @@ interface ListedProjects {
   paging: ProjectsSearchResponse['paging'] & { hasNextPage: boolean };
 }
 
-function randomToken(): string {
-  return crypto.randomUUID().replaceAll('-', '');
-}
-
 for (const region of STAGING_REGIONS) {
   const cfg = stagingConfig(region);
 
   describe.skipIf(!cfg.hasCredentials)(`staging list projects (${region})`, () => {
     // The server's search is fuzzy, so only a random token keeps projects of parallel runs out.
     const searchTerm = randomToken();
-    const projectKeys = ['a', 'b', 'c'].map(
-      (suffix) => `sonarqube-cli-its-list-${searchTerm}-${suffix}`,
+    const projectKeys = ['a', 'b', 'c'].map((label) =>
+      temporaryProjectKey(`list-${label}`, searchTerm),
     );
     let harness: TestHarness;
 

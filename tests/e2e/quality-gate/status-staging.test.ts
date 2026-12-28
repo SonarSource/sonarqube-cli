@@ -26,7 +26,7 @@ import {
   createProject,
   deleteProject,
   stagingConfig,
-  uniqueProjectKey,
+  temporaryProjectKey,
 } from '../_common/staging';
 
 const cfg = stagingConfig('eu');
@@ -55,7 +55,7 @@ describe.skipIf(!cfg.hasCredentials)('quality-gate status against EU staging (e2
   }, 30000);
 
   it('reports NOT_COMPUTED before the first analysis', async () => {
-    const project = uniqueProjectKey('sonarqube-cli-its-gate');
+    const project = temporaryProjectKey('gate');
     await createProject(cfg, project);
     try {
       const result = await status(project);
