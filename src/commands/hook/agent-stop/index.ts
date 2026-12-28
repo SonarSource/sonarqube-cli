@@ -360,15 +360,8 @@ async function analyzeTarget(
   ctx: CommandInvocationContext,
   connection: SonarConnection,
   options: AnalyzeSqaaOptions,
-  validateProjectFiles?: (files: readonly SqaaPath[]) => Promise<boolean>,
+  beforeProject?: (files: readonly SqaaPath[]) => Promise<boolean>,
 ): Promise<TargetAnalysisOutcome> {
-  // validateBeforeRun already verified the full worktree right before prepareSqaaRun, so only
-  // revalidate each subsequent monorepo project's files after earlier project HTTP waits.
-  let projectIndex = 0;
-  const beforeProject = validateProjectFiles
-    ? (files: readonly SqaaPath[]) =>
-        projectIndex++ === 0 ? Promise.resolve(true) : validateProjectFiles(files)
-    : undefined;
   const runOptions: SqaaPreparedRunOptions = {
     console: ctx.console,
     format: 'json',
