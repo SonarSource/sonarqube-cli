@@ -20,7 +20,7 @@
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
@@ -161,14 +161,22 @@ describe('filterEditedFiles', () => {
     }
 
     const batchSizes: number[] = [];
+    const outsideRelative = relative(repoRoot, outsideFile);
     spawnProcessSpy.mockImplementation((_cmd: string, args: string[]) => {
       const pathspecs = args.slice(args.indexOf('--') + 1);
-      expect(pathspecs).not.toContain('outside.ts');
+      expect(pathspecs).not.toContain(outsideRelative);
+      expect(pathspecs.some((path) => path.includes('outside.ts'))).toBe(false);
       batchSizes.push(pathspecs.length);
       return Promise.resolve({ exitCode: 0, stdout: `${pathspecs.join('\0')}\0`, stderr: '' });
     });
 
-    const filtered = await filterEditedFiles(repoRoot, [outsideFile, files[0], ...files]);
+    const staleChildPath = join(files[0], 'child.ts');
+    const filtered = await filterEditedFiles(repoRoot, [
+      outsideFile,
+      staleChildPath,
+      files[0],
+      ...files,
+    ]);
 
     expect(filtered).toEqual(files);
     expect(batchSizes).toEqual([200, 5]);

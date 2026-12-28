@@ -1,0 +1,92 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { fingerprintEditedWorktrees } from '@/commands/analyze/sqaa-fingerprint.ts';
+import { resolveEditedWorktrees } from '@/commands/hook/agent-stop/edited-worktrees.ts';
+import { clearGitStdoutCache } from '@/core/host/git/worktree.ts';
+import { canonicalizePath } from '@/core/io/fs-utils.ts';
+
+import { commitFile, git, initGitRepo } from '../../../integration/specs/hook/git-test-helpers.ts';
+
+describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
+  let root: string;
+
+  beforeEach(() => {
+    clearGitStdoutCache();
+    root = canonicalizePath(mkdtempSync(join(tmpdir(), 'edited-worktrees-')));
+  });
+
+  afterEach(() => {
+    clearGitStdoutCache();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('returns empty for missing inputs or non-git workspace roots', async () => {
+    expect(await resolveEditedWorktrees([], ['/a.ts'])).toEqual([]);
+    expect(await resolveEditedWorktrees([root], [])).toEqual([]);
+    const file = join(root, 'a.ts');
+    writeFileSync(file, 'export const a = 1;\n');
+    expect(await resolveEditedWorktrees([root], [file])).toEqual([]);
+  });
+
+  it('groups valid edits across main and linked worktrees while skipping unborn, outside, and ENOTDIR paths', async () => {
+    const main = join(root, 'main');
+    const linked = join(root, 'linked');
+    const unborn = join(root, 'unborn');
+    const outside = join(root, 'outside');
+    initGitRepo(main);
+    const mainBranch = git(['branch', '--show-current'], main) || undefined;
+    commitFile(main, 'base.ts', 'export const base = 1;\n');
+    git(['worktree', 'add', '-b', 'branch-b', linked], main);
+    initGitRepo(unborn);
+    mkdirSync(outside, { recursive: true });
+
+    const mainFile = join(main, 'base.ts');
+    const linkedFile = join(linked, 'new.ts');
+    const unbornFile = join(unborn, 'u.ts');
+    const outsideFile = join(outside, 'o.ts');
+    writeFileSync(linkedFile, 'export const linked = 2;\n');
+    writeFileSync(unbornFile, 'export const unborn = 3;\n');
+    writeFileSync(outsideFile, 'export const outside = 4;\n');
+
+    const targets = await resolveEditedWorktrees(
+      [main, main, unborn],
+      [mainFile, mainFile, linkedFile, unbornFile, outsideFile, join(mainFile, 'stale.ts')],
+    );
+
+    expect(targets).toEqual([
+      { cwd: linked, editedFiles: [linkedFile], branch: 'branch-b' },
+      { cwd: main, editedFiles: [mainFile], branch: mainBranch },
+    ]);
+
+    const hashA = fingerprintEditedWorktrees(targets);
+    const hashReversed = fingerprintEditedWorktrees([...targets].reverse());
+    expect(hashA).toBe(hashReversed);
+    expect(fingerprintEditedWorktrees([{ ...targets[0], branch: 'other' }, targets[1]])).not.toBe(
+      hashA,
+    );
+  });
+});

@@ -27,6 +27,11 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import * as config from '@/core/config-constants.ts';
 import { withAnalysisState } from '@/core/vortex/deep-analysis/db.ts';
+import {
+  deleteTurnEdits,
+  readTurnEdits,
+  recordTurnEdit,
+} from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 describe('deep analysis database connection lifecycle', () => {
   let directory: string;
@@ -55,5 +60,23 @@ describe('deep analysis database connection lifecycle', () => {
     expect(withAnalysisState((db) => db.query('PRAGMA integrity_check').get())).toEqual({
       integrity_check: 'ok',
     });
+  });
+
+  it('records, reads, expires, and deletes turn edits scoped by path or generation', () => {
+    const session = { agent: 'cursor', session_id: 'chat' };
+    recordTurnEdit(session, 'g1', '/repo/a.ts');
+    recordTurnEdit(session, 'g1', '/repo/a.ts');
+    recordTurnEdit(session, 'g1', '/repo/b.ts');
+    expect(readTurnEdits(session, 'g1').sort()).toEqual(['/repo/a.ts', '/repo/b.ts']);
+
+    deleteTurnEdits(session, 'g1', ['/repo/a.ts']);
+    expect(readTurnEdits(session, 'g1')).toEqual(['/repo/b.ts']);
+
+    deleteTurnEdits(session, 'g1');
+    expect(readTurnEdits(session, 'g1')).toEqual([]);
+
+    recordTurnEdit(session, 'g2', '/repo/old.ts');
+    withAnalysisState((db) => db.run('UPDATE vortex_turn_edits SET updated_at = 0'));
+    expect(readTurnEdits(session, 'g2')).toEqual([]);
   });
 });

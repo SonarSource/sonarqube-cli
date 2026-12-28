@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 export const normalizePath = (p: string): string => p.replaceAll('\\', '/');
@@ -98,4 +98,13 @@ export function toRelativePosixPath(file: string, base: string = process.cwd()):
 export function isAncestorOrSelf(ancestor: string, path: string): boolean {
   const rel = relative(ancestor, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/** True when `path` exists as a regular file (not a symlink or directory), tolerating ENOTDIR/ENOENT. */
+export function isRegularFile(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
 }

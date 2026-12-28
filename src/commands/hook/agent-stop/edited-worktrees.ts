@@ -18,7 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { lstatSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import {
@@ -28,7 +27,12 @@ import {
 import { runWithConcurrencyLimit } from '@/core/concurrency/concurrency-pool.ts';
 import { tryRunGit } from '@/core/host/git/exec.ts';
 import { listWorktreeRoots, resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
-import { canonicalizePath, isAncestorOrSelf, pathComparisonKey } from '@/core/io/fs-utils.ts';
+import {
+  canonicalizePath,
+  isAncestorOrSelf,
+  isRegularFile,
+  pathComparisonKey,
+} from '@/core/io/fs-utils.ts';
 
 const GIT_DISCOVERY_CONCURRENCY = 8;
 
@@ -55,7 +59,7 @@ async function groupPathsByWorktree(
 ): Promise<Map<string, Set<string>>> {
   const files = new Map<string, string>();
   for (const path of paths) {
-    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+    if (!isRegularFile(path)) continue;
     const file = canonicalizePath(path);
     if (allowed.roots.some((root) => isAncestorOrSelf(root, file))) {
       files.set(pathComparisonKey(file), file);

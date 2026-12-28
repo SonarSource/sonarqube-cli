@@ -20,13 +20,18 @@
 
 // Resolves the set of local files to analyze from Git, honouring .gitignore.
 
-import { closeSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { resolveCurrentGitBranch, resolveGitBranchAtRepoRoot } from '@/core/host/git/branch.ts';
 import { resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
-import { canonicalizePath, isAncestorOrSelf, pathComparisonKey } from '@/core/io/fs-utils.ts';
+import {
+  canonicalizePath,
+  isAncestorOrSelf,
+  isRegularFile,
+  pathComparisonKey,
+} from '@/core/io/fs-utils.ts';
 import { spawnProcessWithTimeout } from '@/core/process/process.ts';
 
 /** Maximum byte size per file sent to SQAA. Files exceeding this are skipped. */
@@ -125,7 +130,7 @@ export async function filterEditedFiles(repoRoot: string, files: string[]): Prom
   const canonicalRoot = canonicalizePath(repoRoot);
   const candidatesByKey = new Map<string, string>();
   for (const file of files) {
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    if (!isRegularFile(file)) continue;
     const canonicalFile = canonicalizePath(file);
     if (isAncestorOrSelf(canonicalRoot, canonicalFile)) {
       candidatesByKey.set(pathComparisonKey(canonicalFile), canonicalFile);
