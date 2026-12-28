@@ -58,7 +58,11 @@ import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
-import { type EditedWorktree, resolveEditedWorktrees } from './edited-worktrees.ts';
+import {
+  type EditedWorktree,
+  isEditedWorktreeStillValid,
+  resolveEditedWorktrees,
+} from './edited-worktrees.ts';
 import { resolveTurnChanges } from './turn-changes.ts';
 import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
 
@@ -76,13 +80,14 @@ const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
 interface StopTarget {
   options: AnalyzeSqaaOptions;
   formatReport: (report: SqaaJsonReport) => string | null;
+  validateBeforeRun?: () => Promise<boolean>;
 }
 
 interface StopTurnPlan {
   connection: SonarConnection;
   targets: StopTarget[];
   fingerprint: string;
-  lockKey?: string;
+  scopeLockKey?: string;
   refresh: () => Promise<string>;
   findingsHeader: string;
   staleReason: string;
@@ -198,11 +203,13 @@ async function resolveEditedTurn(
   }
   return analyzeTurn(ctx, session, {
     connection,
-    targets: worktrees.map(toWorktreeTarget),
+    targets: worktrees.map((worktree) => toWorktreeTarget(worktree, workspaceRoots)),
     fingerprint: fingerprintEditedWorktrees(worktrees),
-    lockKey: generationLockKey(session, generationId),
+    scopeLockKey: generationLockKey(session, generationId),
     refresh: async () =>
-      fingerprintEditedWorktrees(await resolveEditedWorktrees(workspaceRoots, paths)),
+      fingerprintEditedWorktrees(
+        await resolveEditedWorktrees(workspaceRoots, paths, { fresh: true }),
+      ),
     findingsHeader:
       'Vortex analysis found issues. Fix only the listed files in their specified worktrees.',
     staleReason: 'edited files changed during analysis',
@@ -280,6 +287,10 @@ async function runPlanTargets(
   let otherConnection: RecordedConnection | undefined;
   const sections: string[] = [];
   for (const target of plan.targets) {
+    if (target.validateBeforeRun && !(await target.validateBeforeRun())) {
+      logger.debug(`Vortex stop analysis skipped: ${plan.staleReason}`);
+      return { kind: 'failed' };
+    }
     const result = await analyzeTarget(ctx, plan.connection, target.options);
     if (result.kind === 'failed') return { kind: 'failed' };
     if (result.kind === 'skipped') {
@@ -301,7 +312,7 @@ async function analyzeTurn(
   const acquired = acquireAnalysisLock({
     ...session,
     fingerprint: plan.fingerprint,
-    lockKey: plan.lockKey,
+    scopeLockKey: plan.scopeLockKey,
     analysisLimit: ANALYSIS_LIMIT,
   });
   if (!acquired) {
@@ -334,7 +345,7 @@ async function analyzeTurn(
     return result.output;
   } finally {
     // Expired ownership rejects late results before continuation can reach the agent.
-    finishAnalysis(acquired.lock, outcome, plan.fingerprint);
+    finishAnalysis(acquired.lock, outcome);
     plan.onAnalysisFinished?.();
   }
 }
@@ -381,9 +392,10 @@ async function analyzeTarget(
   return { kind: 'ok', run };
 }
 
-function toWorktreeTarget(worktree: EditedWorktree): StopTarget {
+function toWorktreeTarget(worktree: EditedWorktree, workspaceRoots: string[]): StopTarget {
   return {
     options: { cwd: worktree.cwd, editedFiles: worktree.editedFiles, branch: worktree.branch },
+    validateBeforeRun: () => isEditedWorktreeStillValid(workspaceRoots, worktree),
     formatReport: (report) => {
       const issueFiles = report.files.filter((file) => file.issues.length > 0);
       const findings = formatSqaaJsonReportForHook(

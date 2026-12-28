@@ -281,7 +281,7 @@ describe('deep analysis input validation', () => {
     state.mockRestore();
   });
 
-  it('rejects a zero analysis limit or empty lock key/result fingerprint before using the database', () => {
+  it('rejects a zero analysis limit or empty scope/extra lock keys before using the database', () => {
     expect(() =>
       acquireAnalysisLock({
         agent: 'claude',
@@ -295,7 +295,7 @@ describe('deep analysis input validation', () => {
         agent: 'cursor',
         session_id: 'session',
         fingerprint: 'fingerprint',
-        lockKey: '',
+        scopeLockKey: '',
         analysisLimit: 3,
       }),
     ).toThrow(CommandFailedError);
@@ -304,12 +304,12 @@ describe('deep analysis input validation', () => {
         {
           agent: 'cursor',
           session_id: 'session',
-          fingerprint: 'generation:lock',
+          fingerprint: 'fingerprint',
           lock_token: 'token',
           lock_expires_at: NOW + 60,
+          extraLockKeys: [''],
         },
         'continue',
-        '',
       ),
     ).toThrow(CommandFailedError);
     expect(state).not.toHaveBeenCalled();

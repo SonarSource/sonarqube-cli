@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -256,6 +256,72 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       await cursorEdit(join(linked, 'src/new.ts'));
       expectCursorContinuation(await invokeCursor());
       expect(analyses()).toHaveLength(3);
+    }, 30000);
+
+    it('deduplicates concurrent stops on identical files across separate conversations', async () => {
+      const file = context.harness.cwd.file('src/new.ts').path;
+      writeFileSync(file, BAD);
+      await cursorEdit(file, { sessionId: 'conv-a', generation_id: 'gen-a' });
+      await cursorEdit(file, { sessionId: 'conv-b', generation_id: 'gen-b' });
+      let release: (() => void) | undefined;
+      let started: (() => void) | undefined;
+      const inFlight = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      context.response.beforeSqaaResponse = () => {
+        started?.();
+        return gate;
+      };
+      const first = invokeCursor({ sessionId: 'conv-a', generation_id: 'gen-a' });
+      await inFlight;
+      expectSilentStop(await invokeCursor({ sessionId: 'conv-b', generation_id: 'gen-b' }));
+      expect(analyses()).toHaveLength(1);
+      release?.();
+      expectCursorContinuation(await first);
+      expect(analyses()).toHaveLength(1);
+      expect(readCursorState('conv-a')).toEqual({ count: 1, locks: 0, successful: 1 });
+    }, 30000);
+
+    it('revalidates worktree ownership without cache before uploading and before emitting findings', async () => {
+      const replaceWithUnrelatedRepo = (dir: string, branch: string, content: string) => {
+        rmSync(dir, { recursive: true, force: true });
+        mkdirSync(dir, { recursive: true });
+        initGitRepo(dir);
+        git(['checkout', '-b', branch], dir);
+        writeFileSync(join(dir, 'sonar-project.properties'), 'sonar.projectKey=replacement\n');
+        mkdirSync(join(dir, 'src'), { recursive: true });
+        writeFileSync(join(dir, 'src/new.ts'), content);
+        git(['add', '.'], dir);
+        git(['commit', '-m', 'replacement'], dir);
+      };
+
+      // Case 1: second worktree is replaced while the first worktree is being analyzed — must not upload it.
+      const secondTree = await editBothWorktrees();
+      context.response.beforeSqaaResponse = () => {
+        replaceWithUnrelatedRepo(secondTree, 'branch-b', `${BAD}// unrelated repo\n`);
+        return Promise.resolve();
+      };
+      expectSilentStop(await invokeCursor());
+      expect(analyses()).toHaveLength(1);
+      expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
+
+      // Case 2: the analyzed linked worktree is replaced mid-request with identical branch and content —
+      // uncached refresh must detect ownership loss and suppress findings.
+      const linked = join(dirname(context.harness.cwd.path), 'third-tree');
+      git(['worktree', 'add', '-b', 'branch-c', linked], context.harness.cwd.path);
+      const linkedFile = join(linked, 'src/new.ts');
+      writeFileSync(linkedFile, BAD);
+      await cursorEdit(linkedFile, { generation_id: 'gen-refresh' });
+      context.response.beforeSqaaResponse = () => {
+        replaceWithUnrelatedRepo(linked, 'branch-c', BAD);
+        return Promise.resolve();
+      };
+      expectSilentStop(await invokeCursor({ generation_id: 'gen-refresh' }));
+      expect(analyses()).toHaveLength(2);
+      expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
     }, 30000);
 
     it('expires abandoned edits and skips malformed or unavailable state', async () => {

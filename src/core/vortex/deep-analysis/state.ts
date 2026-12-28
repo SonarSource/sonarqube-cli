@@ -46,12 +46,17 @@ export type { AnalysisSession, LockRow } from './db.ts';
 
 export interface AcquireAnalysisLockOptions extends AnalysisSession {
   fingerprint: string;
-  /** Lock key in `vortex_analysis_locks`; defaults to `fingerprint`. */
-  lockKey?: string;
+  /** Additional scope lock key (e.g. a turn generation) acquired atomically alongside `fingerprint`. */
+  scopeLockKey?: string;
   analysisLimit: number;
 }
 
-export type AnalysisLockResult = { lock: LockRow } | null;
+export interface AcquiredAnalysisLock extends LockRow {
+  /** Additional lock keys held under the same `lock_token` and released atomically on finish. */
+  extraLockKeys?: readonly string[];
+}
+
+export type AnalysisLockResult = { lock: AcquiredAnalysisLock } | null;
 
 type AnalysisOutcome = 'continue' | 'stop' | 'failed';
 
@@ -61,20 +66,29 @@ function assertSession(session: AnalysisSession): void {
   }
 }
 
-function assertLock(lock: LockRow): void {
+function assertLock(lock: AcquiredAnalysisLock): void {
   assertSession(lock);
-  if (!isNonEmptyString(lock.fingerprint) || !isNonEmptyString(lock.lock_token)) {
+  if (
+    !isNonEmptyString(lock.fingerprint) ||
+    !isNonEmptyString(lock.lock_token) ||
+    lock.extraLockKeys?.some((key) => !isNonEmptyString(key))
+  ) {
     throw new CommandFailedError('Invalid Vortex analysis lock.');
   }
+}
+
+function allLockKeys(lock: AcquiredAnalysisLock): string[] {
+  return lock.extraLockKeys?.length
+    ? [lock.fingerprint, ...lock.extraLockKeys]
+    : [lock.fingerprint];
 }
 
 /** Returns null when cached, in flight, or at the analysis limit. */
 export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): AnalysisLockResult {
   assertSession(options);
-  const lockKey = options.lockKey ?? options.fingerprint;
   if (
     !isNonEmptyString(options.fingerprint) ||
-    !isNonEmptyString(lockKey) ||
+    (options.scopeLockKey !== undefined && !isNonEmptyString(options.scopeLockKey)) ||
     !isNonNegativeSafeInteger(options.analysisLimit) ||
     options.analysisLimit < 1
   ) {
@@ -82,46 +96,53 @@ export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): Analys
       'Vortex analysis requires a fingerprint and a positive analysis limit.',
     );
   }
+  const extraLockKeys =
+    options.scopeLockKey && options.scopeLockKey !== options.fingerprint
+      ? [options.scopeLockKey]
+      : undefined;
+  const lockKeys = extraLockKeys ? [options.fingerprint, ...extraLockKeys] : [options.fingerprint];
   return withAnalysisState((db, now) => {
     expireAnalysisState(db, now);
     const counter = readAnalysisCounter(db, options);
     const successful = readSuccessfulAnalysis(db, options.fingerprint);
-    const existingLock = readAnalysisLock(db, lockKey);
+    const hasExistingLock = lockKeys.some((key) => readAnalysisLock(db, key) !== null);
     if (
       hasRunningAnalysesForSession(db, options, now) &&
       (!counter || counter.analysis_count < 1)
     ) {
       throw new CommandFailedError('Invalid Vortex analysis counter for active analyses.');
     }
-    if (successful || existingLock) return null;
+    if (successful || hasExistingLock) return null;
     const count = counter?.analysis_count ?? 0;
     if (count >= options.analysisLimit) return null;
-    const lock = {
+    const lock: AcquiredAnalysisLock = {
       agent: options.agent,
       session_id: options.session_id,
-      fingerprint: lockKey,
+      fingerprint: options.fingerprint,
       lock_token: randomUUID(),
       lock_expires_at: now + LOCK_LEASE_SECONDS,
+      ...(extraLockKeys ? { extraLockKeys } : {}),
     };
-    insertAnalysisLock(db, lock);
+    for (const key of lockKeys) {
+      insertAnalysisLock(db, { ...lock, fingerprint: key });
+    }
     writeAnalysisCounter(db, options, count + 1, now);
     return { lock };
   });
 }
 
-export function finishAnalysis(
-  lock: LockRow,
-  outcome: AnalysisOutcome,
-  resultFingerprint: string = lock.fingerprint,
-): void {
+export function finishAnalysis(lock: AcquiredAnalysisLock, outcome: AnalysisOutcome): void {
   assertLock(lock);
-  if (!isNonEmptyString(resultFingerprint)) {
-    throw new CommandFailedError('Invalid Vortex analysis fingerprint.');
-  }
+  const lockKeys = allLockKeys(lock);
   withAnalysisState((db, now) => {
-    const counter = validateAnalysisLockOwnership(db, lock, now);
-    if (outcome !== 'failed') recordSuccessfulAnalysis(db, resultFingerprint, now);
-    deleteAnalysisLock(db, lock.fingerprint);
+    let counter = validateAnalysisLockOwnership(db, lock, now);
+    for (const key of lock.extraLockKeys ?? []) {
+      counter = validateAnalysisLockOwnership(db, { ...lock, fingerprint: key }, now);
+    }
+    if (outcome !== 'failed') recordSuccessfulAnalysis(db, lock.fingerprint, now);
+    for (const key of lockKeys) {
+      deleteAnalysisLock(db, key);
+    }
     expireAnalysisState(db, now);
     // Preserve the counter while iterating or while another analysis runs in this session.
     const reset = outcome !== 'continue' && !hasRunningAnalysesForSession(db, lock, now);
