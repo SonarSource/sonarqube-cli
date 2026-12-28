@@ -28,28 +28,33 @@ import {
   deleteAnalysisLock,
   expireAnalysisState,
   hasRunningAnalysesForSession,
-  insertAnalysisLock,
   LOCK_LEASE_SECONDS,
   type LockRow,
   readAnalysisCounter,
-  readAnalysisLock,
   readSuccessfulAnalysis,
   recordSuccessfulAnalysis,
   resetAnalysisCounter,
+  tryInsertAnalysisLock,
   validateAnalysisLockOwnership,
   withAnalysisState,
   writeAnalysisCounter,
 } from './db.ts';
+import { consumeTurnEdits, type TurnEdit, type TurnEditSnapshot } from './turn-edits.ts';
 import { isNonEmptyString, isNonNegativeSafeInteger } from './validation.ts';
 
 export type { AnalysisSession, LockRow } from './db.ts';
 
 export interface AcquireAnalysisLockOptions extends AnalysisSession {
   fingerprint: string;
+  turn?: TurnEditSnapshot;
   analysisLimit: number;
 }
 
-export type AnalysisLockResult = { lock: LockRow } | null;
+export interface AcquiredAnalysisLock extends LockRow {
+  edits: readonly TurnEdit[];
+}
+
+export type AnalysisLockResult = { lock: AcquiredAnalysisLock } | null;
 
 type AnalysisOutcome = 'continue' | 'stop' | 'failed';
 
@@ -59,18 +64,22 @@ function assertSession(session: AnalysisSession): void {
   }
 }
 
-function assertLock(lock: LockRow): void {
+function assertLock(lock: AcquiredAnalysisLock): void {
   assertSession(lock);
-  if (!isNonEmptyString(lock.fingerprint) || !isNonEmptyString(lock.lock_token)) {
+  if (
+    !isNonEmptyString(lock.fingerprint) ||
+    !isNonEmptyString(lock.lock_token) ||
+    (lock.generation_id !== null && !lock.generation_id.trim())
+  ) {
     throw new CommandFailedError('Invalid Vortex analysis lock.');
   }
 }
 
-/** Returns null when cached, in flight, or at the analysis limit. */
-export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): AnalysisLockResult {
+function assertOptions(options: AcquireAnalysisLockOptions): void {
   assertSession(options);
   if (
     !isNonEmptyString(options.fingerprint) ||
+    (options.turn && !options.turn.generationId.trim()) ||
     !isNonNegativeSafeInteger(options.analysisLimit) ||
     options.analysisLimit < 1
   ) {
@@ -78,39 +87,53 @@ export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): Analys
       'Vortex analysis requires a fingerprint and a positive analysis limit.',
     );
   }
+}
+
+/** A rejected stop may consume its edits only if its session was idle at rejection. */
+export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): AnalysisLockResult {
+  assertOptions(options);
+  const { fingerprint, turn } = options;
   return withAnalysisState((db, now) => {
     expireAnalysisState(db, now);
-    const counter = readAnalysisCounter(db, options);
-    const successful = readSuccessfulAnalysis(db, options.fingerprint);
-    const existingLock = readAnalysisLock(db, options.fingerprint);
-    if (
-      hasRunningAnalysesForSession(db, options, now) &&
-      (!counter || counter.analysis_count < 1)
-    ) {
+    const count = readAnalysisCounter(db, options)?.analysis_count ?? 0;
+    const active = hasRunningAnalysesForSession(db, options, now);
+    if (active && count < 1) {
       throw new CommandFailedError('Invalid Vortex analysis counter for active analyses.');
     }
-    if (successful || existingLock) return null;
-    const count = counter?.analysis_count ?? 0;
-    if (count >= options.analysisLimit) return null;
-    const lock = {
+    const lock: AcquiredAnalysisLock = {
       agent: options.agent,
       session_id: options.session_id,
-      fingerprint: options.fingerprint,
+      fingerprint,
       lock_token: randomUUID(),
       lock_expires_at: now + LOCK_LEASE_SECONDS,
+      generation_id: turn?.generationId ?? null,
+      edits: turn?.edits ?? [],
     };
-    insertAnalysisLock(db, lock);
+    if (
+      count >= options.analysisLimit ||
+      readSuccessfulAnalysis(db, fingerprint) ||
+      !tryInsertAnalysisLock(db, lock)
+    ) {
+      if (!active) {
+        resetAnalysisCounter(db, options, now);
+        if (turn) consumeTurnEdits(db, options, turn);
+      }
+      return null;
+    }
     writeAnalysisCounter(db, options, count + 1, now);
     return { lock };
   });
 }
 
-export function finishAnalysis(lock: LockRow, outcome: AnalysisOutcome): void {
+export function finishAnalysis(lock: AcquiredAnalysisLock, outcome: AnalysisOutcome): void {
   assertLock(lock);
   withAnalysisState((db, now) => {
     const counter = validateAnalysisLockOwnership(db, lock, now);
     if (outcome !== 'failed') recordSuccessfulAnalysis(db, lock.fingerprint, now);
     deleteAnalysisLock(db, lock.fingerprint);
+    if (lock.generation_id !== null) {
+      consumeTurnEdits(db, lock, { generationId: lock.generation_id, edits: lock.edits });
+    }
     expireAnalysisState(db, now);
     // Preserve the counter while iterating or while another analysis runs in this session.
     const reset = outcome !== 'continue' && !hasRunningAnalysesForSession(db, lock, now);
@@ -119,10 +142,13 @@ export function finishAnalysis(lock: LockRow, outcome: AnalysisOutcome): void {
 }
 
 /**
- * Call when the hook allows stopping without analysis (no project/changes, cached, or limit).
+ * Call when the hook allows stopping before attempting to acquire a lock.
  * Returns false if another analysis is running or resetting fails.
  */
-export function resetAnalysisCounterIfIdle(session: AnalysisSession): boolean {
+export function resetAnalysisCounterIfIdle(
+  session: AnalysisSession,
+  turn?: TurnEditSnapshot,
+): boolean {
   try {
     assertSession(session);
     return withAnalysisState((db, now) => {
@@ -135,6 +161,7 @@ export function resetAnalysisCounterIfIdle(session: AnalysisSession): boolean {
         return false;
       }
       resetAnalysisCounter(db, session, now);
+      if (turn?.edits.length) consumeTurnEdits(db, session, turn);
       return true;
     });
   } catch (error) {

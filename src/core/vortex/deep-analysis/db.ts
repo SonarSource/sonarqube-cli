@@ -55,6 +55,7 @@ export interface LockRow {
   fingerprint: string;
   lock_token: string;
   lock_expires_at: number;
+  generation_id: string | null;
   agent: string;
   session_id: string;
 }
@@ -192,7 +193,7 @@ export function readAnalysisLock(db: Database, fingerprint: string): LockRow | n
   return validateLock(
     db
       .prepare<LockRow, [string]>(
-        'SELECT fingerprint, lock_token, lock_expires_at, agent, session_id FROM vortex_analysis_locks WHERE fingerprint = ?',
+        'SELECT fingerprint, lock_token, lock_expires_at, agent, session_id, generation_id FROM vortex_analysis_locks WHERE fingerprint = ?',
       )
       .get(fingerprint),
   );
@@ -212,11 +213,24 @@ export function hasRunningAnalysesForSession(
   );
 }
 
-export function insertAnalysisLock(db: Database, lock: LockRow): void {
-  db.prepare<unknown, [string, string, number, string, string]>(
-    `INSERT INTO vortex_analysis_locks
-    (fingerprint, lock_token, lock_expires_at, agent, session_id) VALUES (?, ?, ?, ?, ?)`,
-  ).run(lock.fingerprint, lock.lock_token, lock.lock_expires_at, lock.agent, lock.session_id);
+export function tryInsertAnalysisLock(db: Database, lock: LockRow): boolean {
+  const result = db
+    .prepare(
+      `INSERT INTO vortex_analysis_locks
+    (fingerprint, lock_token, lock_expires_at, agent, session_id, generation_id)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (fingerprint) DO NOTHING
+    ON CONFLICT (agent, session_id, generation_id) WHERE generation_id IS NOT NULL DO NOTHING`,
+    )
+    .run(
+      lock.fingerprint,
+      lock.lock_token,
+      lock.lock_expires_at,
+      lock.agent,
+      lock.session_id,
+      lock.generation_id,
+    );
+  return result.changes === 1;
 }
 
 export function writeAnalysisCounter(
@@ -251,6 +265,7 @@ export function validateAnalysisLockOwnership(
     row?.lock_token !== lock.lock_token ||
     row.agent !== lock.agent ||
     row.session_id !== lock.session_id ||
+    row.generation_id !== lock.generation_id ||
     row.lock_expires_at <= now ||
     !counter ||
     counter.analysis_count < 1

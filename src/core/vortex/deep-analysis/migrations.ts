@@ -63,10 +63,35 @@ export const ANALYSIS_MIGRATIONS: readonly AnalysisMigration[] = [
       ) STRICT`);
     },
   },
+  {
+    version: 3,
+    up: (db) => {
+      db.run(`CREATE TABLE vortex_turn_edits (
+        agent TEXT NOT NULL CHECK (length(agent) > 0),
+        session_id TEXT NOT NULL CHECK (length(session_id) > 0),
+        generation_id TEXT NOT NULL CHECK (length(generation_id) > 0),
+        path TEXT NOT NULL CHECK (length(path) > 0),
+        updated_at INTEGER NOT NULL CHECK (updated_at >= 0),
+        revision TEXT NOT NULL CHECK (length(revision) > 0),
+        PRIMARY KEY (agent, session_id, generation_id, path)
+      ) STRICT`);
+      db.run('ALTER TABLE vortex_analysis_locks ADD COLUMN generation_id TEXT');
+      db.run(`CREATE UNIQUE INDEX vortex_generation_lock
+        ON vortex_analysis_locks (agent, session_id, generation_id) WHERE generation_id IS NOT NULL`);
+    },
+  },
 ];
 
 function validateAnalysisSchema(db: Database): void {
   const requiredColumns = {
+    vortex_turn_edits: [
+      { name: 'agent', type: 'TEXT', notnull: 1, pk: 1 },
+      { name: 'session_id', type: 'TEXT', notnull: 1, pk: 2 },
+      { name: 'generation_id', type: 'TEXT', notnull: 1, pk: 3 },
+      { name: 'path', type: 'TEXT', notnull: 1, pk: 4 },
+      { name: 'updated_at', type: 'INTEGER', notnull: 1, pk: 0 },
+      { name: 'revision', type: 'TEXT', notnull: 1, pk: 0 },
+    ],
     vortex_turn_baselines: [
       { name: 'agent', type: 'TEXT', notnull: 1, pk: 1 },
       { name: 'session_id', type: 'TEXT', notnull: 1, pk: 2 },
@@ -89,6 +114,7 @@ function validateAnalysisSchema(db: Database): void {
       { name: 'lock_expires_at', type: 'INTEGER', notnull: 1, pk: 0 },
       { name: 'agent', type: 'TEXT', notnull: 1, pk: 0 },
       { name: 'session_id', type: 'TEXT', notnull: 1, pk: 0 },
+      { name: 'generation_id', type: 'TEXT', notnull: 0, pk: 0 },
     ],
   };
   for (const [table, required] of Object.entries(requiredColumns)) {

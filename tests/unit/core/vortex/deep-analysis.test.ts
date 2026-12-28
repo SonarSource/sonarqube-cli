@@ -29,6 +29,11 @@ import * as db from '@/core/vortex/deep-analysis/db.ts';
 import * as migrations from '@/core/vortex/deep-analysis/migrations.ts';
 import { acquireAnalysisLock } from '@/core/vortex/deep-analysis/state.ts';
 import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
+import {
+  clearTurnEdits,
+  readTurnEdits,
+  recordTurnEdit,
+} from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 const NOW = 1000;
 const DB_PATH = '/virtual/sonar/deep-analysis.db';
@@ -276,7 +281,7 @@ describe('deep analysis input validation', () => {
     state.mockRestore();
   });
 
-  it('rejects a zero analysis limit before using the database', () => {
+  it('rejects a zero analysis limit or empty generation IDs before using the database', () => {
     expect(() =>
       acquireAnalysisLock({
         agent: 'claude',
@@ -285,6 +290,30 @@ describe('deep analysis input validation', () => {
         analysisLimit: 0,
       }),
     ).toThrow(CommandFailedError);
+    expect(() =>
+      acquireAnalysisLock({
+        agent: 'cursor',
+        session_id: 'session',
+        fingerprint: 'fingerprint',
+        turn: { generationId: '', edits: [] },
+        analysisLimit: 3,
+      }),
+    ).toThrow(CommandFailedError);
     expect(state).not.toHaveBeenCalled();
   });
+
+  it.each(['', '   '])(
+    'rejects blank turn-edit inputs before opening the database: %j',
+    (blank) => {
+      const valid = { agent: 'cursor', session_id: 'chat' };
+      expect(() => recordTurnEdit({ agent: blank, session_id: 'chat' }, 'gen', '/a.ts')).toThrow(
+        CommandFailedError,
+      );
+      expect(() => recordTurnEdit(valid, blank, '/a.ts')).toThrow(CommandFailedError);
+      expect(() => recordTurnEdit(valid, 'gen', blank)).toThrow(CommandFailedError);
+      expect(() => readTurnEdits(valid, blank)).toThrow(CommandFailedError);
+      expect(() => clearTurnEdits(valid, blank)).toThrow(CommandFailedError);
+      expect(state).not.toHaveBeenCalled();
+    },
+  );
 });
