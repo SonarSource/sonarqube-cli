@@ -24,6 +24,7 @@
 import { createHash } from 'node:crypto';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { compareCodeUnits } from '@/core/io/strings.ts';
 
 import type {
   IntendedArchitecture,
@@ -55,7 +56,7 @@ export interface IntendedView {
 function canonicalGroup(group: IntendedGroup, writable = false): unknown {
   return [
     group.label,
-    [...(group.patterns ?? [])].sort(byCodeUnit),
+    [...(group.patterns ?? [])].sort(compareCodeUnits),
     group.interface === true,
     group.interfaceAccess === true,
     writable && group.patternId !== undefined
@@ -73,19 +74,15 @@ function canonical(models: IntendedArchitecture[], writable = false): unknown {
       model.language,
       model.type,
       model.groups.map((group) => canonicalGroup(group, writable)),
-      model.constraints.map(({ from, to }) => JSON.stringify([from, to])).sort(byCodeUnit),
+      model.constraints.map(({ from, to }) => JSON.stringify([from, to])).sort(compareCodeUnits),
       model.label ?? null,
       model.description ?? null,
     ])
     .sort(
-      (a, b) => byCodeUnit(String(a[0]), String(b[0])) || byCodeUnit(String(a[1]), String(b[1])),
+      (a, b) =>
+        compareCodeUnits(String(a[0]), String(b[0])) ||
+        compareCodeUnits(String(a[1]), String(b[1])),
     );
-}
-
-/** Locale-independent, so other clients (the SonarQube MCP server) compute the same revision. */
-function byCodeUnit(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
 }
 
 export function revisionOf(models: IntendedArchitecture[]): string {

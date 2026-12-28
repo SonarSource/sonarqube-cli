@@ -177,7 +177,7 @@ function editedFileTarget(file: string): SqaaTarget | null {
 
 /** One batched run; a file that cannot be analyzed is left out rather than failing the others. */
 async function editedFilesTarget(
-  files: string[],
+  files: readonly string[],
   cwd?: string,
   branch?: string,
 ): Promise<SqaaTarget | null> {

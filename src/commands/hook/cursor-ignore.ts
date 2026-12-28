@@ -21,40 +21,14 @@
 // Append workspace-relative paths to .cursorignore after secret detection blocks a file read.
 
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import { CURSOR_IGNORE_FILE } from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 
+import { workspaceRootToPath } from './cursor-paths.ts';
+
 export const CURSOR_IGNORE_MARKER = '# sonar-secrets: auto-added after secret detection';
-const WIN32_ABSOLUTE_ROOT_RE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/;
-
-/**
- * Cursor reports `workspace_roots` as URI path components, which always start with `/`, so a
- * Windows drive path arrives as `/c:/Users/...`, a form Win32 rejects and Node misreads as
- * "root of the current drive". The drive-letter lookahead leaves POSIX (`/home/...`)
- * roots untouched, since Node already handles those as given.
- */
-export function workspaceRootToPath(workspaceRoot: string): string {
-  return workspaceRoot.replace(/^\/(?=[A-Za-z]:)/, '');
-}
-
-export function absoluteCursorPathForPlatform(
-  value: unknown,
-  platform: NodeJS.Platform,
-): string | undefined {
-  if (typeof value !== 'string' || /[\0\r\n]/.test(value)) return undefined;
-  const candidate = workspaceRootToPath(value);
-  if (candidate.split(/[\\/]/).includes('..')) return undefined;
-  if (platform === 'win32') {
-    return WIN32_ABSOLUTE_ROOT_RE.test(candidate) ? win32.normalize(candidate) : undefined;
-  }
-  return posix.isAbsolute(candidate) ? posix.normalize(candidate) : undefined;
-}
-
-export function absoluteCursorPath(value: unknown): string | undefined {
-  return absoluteCursorPathForPlatform(value, process.platform);
-}
 
 /**
  * Best-effort append of `filePath` to the `.cursorignore` of the workspace.

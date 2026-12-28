@@ -21,7 +21,7 @@
 import logger from '@/core/observability/logger.ts';
 import { recordTurnEdit } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
-import { absoluteCursorPath } from './cursor-ignore.ts';
+import { absoluteCursorPath } from './cursor-paths.ts';
 import type { HookCommandResult } from './hook-command-result.ts';
 import { readStdinJson } from './stdin.ts';
 

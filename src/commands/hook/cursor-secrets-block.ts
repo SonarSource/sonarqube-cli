@@ -31,7 +31,8 @@ import {
   runSecretsBinaryOnText,
   SCAN_TIMEOUT_MS,
 } from '../analyze/secrets.ts';
-import { appendToCursorIgnore, workspaceRootToPath } from './cursor-ignore.ts';
+import { appendToCursorIgnore } from './cursor-ignore.ts';
+import { workspaceRootToPath } from './cursor-paths.ts';
 import type { HookDependencies } from './hook-dependencies.ts';
 
 // Cursor treats exit code 2 as a structured block ("equivalent to returning permission: deny"

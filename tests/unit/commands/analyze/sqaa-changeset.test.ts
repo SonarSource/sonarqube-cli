@@ -146,6 +146,15 @@ describe('resolveChangeSet', () => {
 });
 
 describe('filterEditedFiles', () => {
+  it('names the Git command when a literal pathspec query fails', async () => {
+    tempDir = canonicalizePath(mkdtempSync(join(tmpdir(), 'sqaa-filter-edited-')));
+    const file = join(tempDir, 'file.ts');
+    writeFileSync(file, 'export const value = 1;');
+    spawnProcessSpy.mockResolvedValue({ exitCode: 1, stdout: '', stderr: 'failure' });
+    const failure = await filterEditedFiles(tempDir, [file]).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ message: expect.stringContaining('git ls-files failed') });
+  });
+
   it('excludes out-of-repo paths before invoking git ls-files and batches large lists', async () => {
     tempDir = canonicalizePath(mkdtempSync(join(tmpdir(), 'sqaa-filter-edited-')));
     const repoRoot = join(tempDir, 'repo');

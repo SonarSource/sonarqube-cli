@@ -19,19 +19,16 @@
  */
 
 import { fingerprintEditedWorktrees } from '@/commands/analyze/sqaa-fingerprint.ts';
+import type { EditedWorktree } from '@/commands/analyze/sqaa-types.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import {
   type AnalysisSession,
   resetAnalysisCounterIfIdle,
 } from '@/core/vortex/deep-analysis/state.ts';
-import { deleteTurnEdits, readTurnEdits } from '@/core/vortex/deep-analysis/turn-edits.ts';
+import { clearTurnEdits, readTurnEdits } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 import { formatSqaaJsonReportForHook } from '../format-sqaa-hook-context.ts';
-import {
-  type EditedWorktree,
-  isEditedWorktreeStillValid,
-  resolveEditedWorktrees,
-} from './edited-worktrees.ts';
+import { isEditedWorktreeStillValid, resolveEditedWorktrees } from './edited-worktrees.ts';
 import type { EditedTurnInput, StopTarget, StopTurnPlan } from './types.ts';
 
 export async function resolveEditedTurn(
@@ -40,7 +37,7 @@ export async function resolveEditedTurn(
   { generationId, workspaceRoots, skipAnalysisReason }: EditedTurnInput,
 ): Promise<StopTurnPlan | null> {
   if (!generationId || skipAnalysisReason) {
-    if (generationId) deleteTurnEdits(session, generationId);
+    if (generationId) clearTurnEdits(session, generationId);
     resetAnalysisCounterIfIdle(session);
     return null;
   }
@@ -59,9 +56,7 @@ export async function resolveEditedTurn(
     targets: worktrees.map((worktree) => toWorktreeTarget(worktree, workspaceRoots)),
     fingerprint: fingerprintEditedWorktrees(worktrees),
     refresh: async () =>
-      fingerprintEditedWorktrees(
-        await resolveEditedWorktrees(workspaceRoots, paths, { fresh: true }),
-      ),
+      fingerprintEditedWorktrees(await resolveEditedWorktrees(workspaceRoots, paths)),
     findingsHeader:
       'Vortex analysis found issues. Fix only the listed files in their specified worktrees.',
     staleReason: 'edited files changed during analysis',

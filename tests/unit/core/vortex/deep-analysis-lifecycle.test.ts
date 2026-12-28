@@ -29,6 +29,7 @@ import * as config from '@/core/config-constants.ts';
 import { readAnalysisCounter, withAnalysisState } from '@/core/vortex/deep-analysis/db.ts';
 import { acquireAnalysisLock, finishAnalysis } from '@/core/vortex/deep-analysis/state.ts';
 import {
+  clearTurnEdits,
   deleteTurnEdits,
   readTurnEdits,
   recordTurnEdit,
@@ -110,10 +111,11 @@ describe('deep analysis database connection lifecycle', () => {
     deleteTurnEdits(session, 'g1', [{ path: '/repo/a.ts', revision: 2 }]);
     expect(readTurnEdits(session, 'g1')).toEqual([{ path: '/repo/b.ts', revision: 1 }]);
 
-    deleteTurnEdits(session, 'g1');
-    expect(readTurnEdits(session, 'g1')).toEqual([]);
-
     recordTurnEdit(session, 'g2', '/repo/old.ts');
+    clearTurnEdits(session, 'g1');
+    expect(readTurnEdits(session, 'g1')).toEqual([]);
+    expect(readTurnEdits(session, 'g2')).toEqual([{ path: '/repo/old.ts', revision: 1 }]);
+
     withAnalysisState((db) => db.run('UPDATE vortex_turn_edits SET updated_at = 0'));
     expect(readTurnEdits(session, 'g2')).toEqual([]);
   });

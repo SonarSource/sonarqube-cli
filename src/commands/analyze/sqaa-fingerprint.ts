@@ -20,20 +20,12 @@
 
 import { createHash } from 'node:crypto';
 
+import { compareCodeUnits } from '@/core/io/strings.ts';
+
 import { readSqaaFileContent } from './sqaa-api.ts';
 import { type ChangeSetOptions, resolveChangeSet } from './sqaa-changeset.ts';
 import { toRelativePosixPath } from './sqaa-paths.ts';
-
-export interface EditedWorktreeFingerprintTarget {
-  cwd: string;
-  editedFiles: readonly string[];
-  branch?: string;
-}
-
-function compareCodeUnits(a: string, b: string): number {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
-}
+import type { EditedWorktree } from './sqaa-types.ts';
 
 export async function fingerprintGitChangeSet(
   cwd: string,
@@ -51,9 +43,7 @@ export async function fingerprintGitChangeSet(
     .digest('hex');
 }
 
-export function fingerprintEditedWorktrees(
-  targets: readonly EditedWorktreeFingerprintTarget[],
-): string {
+export function fingerprintEditedWorktrees(targets: readonly EditedWorktree[]): string {
   const entries = [...targets]
     .sort((a, b) => compareCodeUnits(a.cwd, b.cwd))
     .map(({ cwd, editedFiles, branch }) => [

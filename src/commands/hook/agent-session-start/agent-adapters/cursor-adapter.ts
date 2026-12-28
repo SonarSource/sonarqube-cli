@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { workspaceRootToPath } from '../../cursor-ignore.ts';
+import { workspaceRootToPath } from '../../cursor-paths.ts';
 import type { SessionStartAgentAdapter } from '../types.ts';
 
 interface CursorSessionStartPayload {
