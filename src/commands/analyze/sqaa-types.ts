@@ -44,8 +44,8 @@ export interface AnalyzeSqaaRunOptions {
   telemetryProcessExitCode?: number | null;
   /** Invocation context used to record telemetry facts. */
   telemetryCtx?: CommandInvocationContext;
-  /** Optional guard called before reading/uploading each project; returning false aborts the run. */
-  beforeProject?: () => Promise<boolean>;
+  /** Optional guard called with each project's files before reading/uploading; returning false aborts the run. */
+  beforeProject?: (files: readonly SqaaPath[]) => Promise<boolean>;
 }
 
 export interface AnalyzeSqaaOptions {

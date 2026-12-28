@@ -27,6 +27,7 @@ import {
   fingerprintEditedWorktrees,
   fingerprintGitChangeSet,
 } from '@/commands/analyze/sqaa-fingerprint.ts';
+import type { SqaaPath } from '@/commands/analyze/sqaa-paths.ts';
 import {
   buildSqaaRunReport,
   type CompletedSqaaRun,
@@ -80,6 +81,7 @@ interface StopTarget {
   options: AnalyzeSqaaOptions;
   formatReport: (report: SqaaJsonReport) => string | null;
   validateBeforeRun?: () => Promise<boolean>;
+  validateProjectFiles?: (files: readonly SqaaPath[]) => Promise<boolean>;
 }
 
 interface StopTurnPlan {
@@ -294,7 +296,7 @@ async function runPlanTargets(
       ctx,
       plan.connection,
       target.options,
-      target.validateBeforeRun,
+      target.validateProjectFiles,
     );
     if (result.kind === 'failed') return { kind: 'failed' };
     if (result.kind === 'skipped') {
@@ -358,8 +360,15 @@ async function analyzeTarget(
   ctx: CommandInvocationContext,
   connection: SonarConnection,
   options: AnalyzeSqaaOptions,
-  beforeProject?: () => Promise<boolean>,
+  validateProjectFiles?: (files: readonly SqaaPath[]) => Promise<boolean>,
 ): Promise<TargetAnalysisOutcome> {
+  // validateBeforeRun already verified the full worktree right before prepareSqaaRun, so only
+  // revalidate each subsequent monorepo project's files after earlier project HTTP waits.
+  let projectIndex = 0;
+  const beforeProject = validateProjectFiles
+    ? (files: readonly SqaaPath[]) =>
+        projectIndex++ === 0 ? Promise.resolve(true) : validateProjectFiles(files)
+    : undefined;
   const runOptions: SqaaPreparedRunOptions = {
     console: ctx.console,
     format: 'json',
@@ -402,6 +411,11 @@ function toWorktreeTarget(worktree: EditedWorktree, workspaceRoots: string[]): S
   return {
     options: { cwd: worktree.cwd, editedFiles: worktree.editedFiles, branch: worktree.branch },
     validateBeforeRun: () => isEditedWorktreeStillValid(workspaceRoots, worktree),
+    validateProjectFiles: (files) =>
+      isEditedWorktreeStillValid(workspaceRoots, {
+        ...worktree,
+        editedFiles: files.map((file) => file.absolutePath),
+      }),
     formatReport: (report) => {
       if (!report.files.some((file) => file.issues.length > 0)) return null;
       const findings = formatSqaaJsonReportForHook(

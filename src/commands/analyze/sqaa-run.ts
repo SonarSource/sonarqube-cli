@@ -82,12 +82,12 @@ export async function runSqaaGroups(
     console: Console;
     silent: boolean;
     isTTY?: boolean;
-    beforeProject?: () => Promise<boolean>;
+    beforeProject?: (files: readonly SqaaPath[]) => Promise<boolean>;
   },
 ): Promise<RunTally> {
   const tallies: RunTally[] = [];
   for (const [index, { projectKey, files }] of projects.entries()) {
-    if (run.beforeProject && !(await run.beforeProject())) {
+    if (run.beforeProject && !(await run.beforeProject(files))) {
       throw new CommandFailedError('Vortex analysis aborted because project inputs changed.');
     }
     const progress = new SqaaProgress({

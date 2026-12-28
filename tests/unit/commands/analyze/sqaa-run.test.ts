@@ -191,14 +191,17 @@ describe('runSqaaGroups', () => {
 
   it('aborts before reading or uploading the next project when beforeProject rejects', async () => {
     succeedPerFile();
-    let calls = 0;
+    const checkedPaths: string[][] = [];
     let error: unknown;
 
     try {
       await runSqaaGroups([groupOf('app-a', 'x.ts'), groupOf('app-b', 'y.ts')], CONNECTION, {
         ...RUN,
         silent: true,
-        beforeProject: () => Promise.resolve(++calls === 1),
+        beforeProject: (files) => {
+          checkedPaths.push(files.map((file) => file.absolutePath));
+          return Promise.resolve(checkedPaths.length === 1);
+        },
       });
     } catch (err) {
       error = err;
@@ -208,6 +211,7 @@ describe('runSqaaGroups', () => {
     expect((error as Error).message).toBe(
       'Vortex analysis aborted because project inputs changed.',
     );
+    expect(checkedPaths).toEqual([['/repo/app-a/x.ts'], ['/repo/app-b/y.ts']]);
     expect(readSpy).toHaveBeenCalledTimes(1);
     expect(readSpy).toHaveBeenCalledWith('/repo/app-a/x.ts');
     expect(fetchSpy).toHaveBeenCalledTimes(1);
