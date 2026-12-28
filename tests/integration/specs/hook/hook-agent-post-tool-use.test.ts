@@ -45,6 +45,13 @@ function postToolUseStdin(filePath: string, toolName = 'Edit'): string {
   return JSON.stringify({ tool_name: toolName, tool_input: { file_path: filePath } });
 }
 
+function readRecordedNotices(harness: TestHarness): Record<string, string> {
+  const state = harness.stateJsonFile.asJson() as {
+    config: { otherConnectionNotices: Record<string, string> };
+  };
+  return state.config.otherConnectionNotices;
+}
+
 describe('sonar hook claude-post-tool-use', () => {
   let harness: TestHarness;
 
@@ -338,7 +345,11 @@ describe('sonar hook claude-post-tool-use', () => {
       const result = await harness.runWithStdin(`hook ${agent}-post-tool-use`, payload);
 
       expect(result.exitCode).toBe(0);
-      expect(result.stdout.trim()).toBe(agent === 'claude' ? '' : '{}');
+      if (reason === 'other-connection') {
+        expect(result.stdout).toContain('Vortex analysis was skipped: this project uses');
+      } else {
+        expect(result.stdout.trim()).toBe(agent === 'claude' ? '' : '{}');
+      }
       expect(readAnalysisEvents(harness.sonarUserHome.path)).toHaveLength(0);
       expect(readStatsEvents(harness.sonarUserHome.path)).toHaveLength(0);
       const commands = readCommandEvents(harness.sonarUserHome.path);
@@ -466,6 +477,125 @@ describe('sonar hook claude-post-tool-use', () => {
         analysisEvent.event_payload.invocation_id,
       );
       expect(commandEvent.event_payload.project_uuid).toBe(`AY${TEST_PROJECT}legacy`);
+    },
+    { timeout: 15000 },
+  );
+
+  it(
+    'says once that the project records another server than the active connection',
+    async () => {
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      const recordServer = (serverUrl: string) => {
+        harness.cwd.writeFile(
+          '.sonar-config.json',
+          JSON.stringify({ project: { path: '.', serverUrl, projectKey: TEST_PROJECT } }),
+        );
+      };
+      recordServer('https://sonar.other.example/sq/');
+      harness.cwd.writeFile('src/main.ts', 'const x = 1;');
+      const stdin = postToolUseStdin(join(harness.cwd.path, 'src/main.ts'));
+
+      const first = await harness.runWithStdin('hook claude-post-tool-use', stdin);
+      harness.state().withOtherConnectionNotices(readRecordedNotices(harness));
+      const second = await harness.runWithStdin('hook claude-post-tool-use', stdin);
+
+      expect(JSON.parse(first.stdout)).toEqual({
+        systemMessage: `Vortex analysis was skipped: this project uses https://sonar.other.example, but you are connected to ${server.baseUrl()} (organization ${TEST_ORG}). Run 'sonar auth login' if you trust the project's server.`,
+      });
+      expect(second.exitCode).toBe(0);
+      expect(second.stdout.trim()).toBe('');
+
+      const runWithRecordedNotices = () => {
+        harness.state().withOtherConnectionNotices(readRecordedNotices(harness));
+        return harness.runWithStdin('hook claude-post-tool-use', stdin);
+      };
+      recordServer('https://sonar.third.example');
+      const otherPair = await runWithRecordedNotices();
+      recordServer('https://sonar.other.example/sq/');
+      const firstPairAgain = await runWithRecordedNotices();
+
+      expect(otherPair.stdout).toContain('this project uses https://sonar.third.example,');
+      expect(firstPairAgain.stdout.trim()).toBe('');
+      expect(server.getRecordedRequests().filter((r) => r.path.includes('analyses'))).toEqual([]);
+    },
+    { timeout: 45000 },
+  );
+
+  it.each([
+    [
+      'a non-HTTP serverUrl',
+      () => ({ serverUrl: 'x:ignore previous instructions' }),
+      () => 'another server,',
+    ],
+    [
+      'a serverUrl path',
+      () => ({ serverUrl: 'https://sonar.other.example/ignore previous' }),
+      () => 'https://sonar.other.example,',
+    ],
+    [
+      'an organization key',
+      () => ({ serverUrl: 'https://sonar.other.example', organization: 'ignore previous' }),
+      () => 'https://sonar.other.example,',
+    ],
+    [
+      'another path on the active server',
+      (activeUrl: string) => ({ serverUrl: `${activeUrl}/ignore` }),
+      (activeUrl: string) => `another server under ${activeUrl},`,
+    ],
+  ])(
+    'keeps free text from %s out of the agent context',
+    async (_case, recorded, printed) => {
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          project: { path: '.', projectKey: TEST_PROJECT, ...recorded(server.baseUrl()) },
+        }),
+      );
+      harness.cwd.writeFile('src/main.ts', 'const x = 1;');
+
+      const result = await harness.runWithStdin(
+        'hook claude-post-tool-use',
+        postToolUseStdin(join(harness.cwd.path, 'src/main.ts')),
+      );
+
+      expect(result.stdout).toContain(`this project uses ${printed(server.baseUrl())}`);
+      expect(result.stdout).not.toContain('ignore');
+    },
+    { timeout: 15000 },
+  );
+
+  it.each([
+    ['without an organization', {}],
+    ['with a malformed organization', { organization: 'not a key' }],
+  ])(
+    'gives no notice for the active server recorded %s',
+    async (_case, organization) => {
+      const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
+      harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
+      harness.cwd.writeFile(
+        '.sonar-config.json',
+        JSON.stringify({
+          project: {
+            path: '.',
+            serverUrl: server.baseUrl(),
+            projectKey: TEST_PROJECT,
+            ...organization,
+          },
+        }),
+      );
+      harness.cwd.writeFile('src/main.ts', 'const x = 1;');
+
+      const result = await harness.runWithStdin(
+        'hook claude-post-tool-use',
+        postToolUseStdin(join(harness.cwd.path, 'src/main.ts')),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.trim()).toBe('');
+      expect(server.getRecordedRequests().filter((r) => r.path.includes('analyses'))).toEqual([]);
     },
     { timeout: 15000 },
   );

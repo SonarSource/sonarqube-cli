@@ -59,6 +59,7 @@ import {
   assertNoCleartextTokenDowngrade,
   isSameServer,
   persistLoginCredentials,
+  warnIfReplacingConnection,
 } from './persist-login.ts';
 import {
   reportRevokeServerTokenOutcome,
@@ -97,6 +98,8 @@ export async function authLogin(
   const server = resolved.server;
   assertNoCleartextTokenDowngrade(server);
   const isCloud = isSonarQubeCloud(server);
+  // Before the trust question, so the answer is given knowing what it replaces.
+  warnIfReplacingConnection(server, console);
   if (!isCloud) {
     await confirmServerTrust(server, console, resolved.configFile);
   }
@@ -358,6 +361,7 @@ async function authLoginWithToken(options: AuthLoginOptions, console: Console): 
     console.print(`Using organization: ${org}`);
   }
 
+  warnIfReplacingConnection(server, console);
   await persistLoginCredentials(server, isCloud, org, token, { refreshIdentity: true, console });
 
   const displayServer = isCloud ? `${server} (${org})` : server;

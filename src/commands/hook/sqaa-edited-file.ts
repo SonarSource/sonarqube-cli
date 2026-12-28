@@ -27,6 +27,7 @@ import {
 import { makeReport } from '@/commands/analyze/sqaa-display-json.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
 import type { AnalyzeSqaaOptions } from '@/commands/analyze/sqaa-types.ts';
+import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import logger from '@/core/observability/logger.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
@@ -36,9 +37,20 @@ import {
   formatSqaaIssuesForHook,
   formatSqaaJsonReportForHook,
 } from './format-sqaa-hook-context.ts';
+import { takeOtherConnectionNotice } from './other-connection-hook-notice.ts';
 
 type EditedFileResult =
-  { kind: 'context'; context: string } | { kind: 'forbidden'; connection: SonarConnection };
+  | { kind: 'context'; context: string }
+  | { kind: 'notice'; message: string }
+  | { kind: 'forbidden'; connection: SonarConnection };
+
+function otherConnectionResult(
+  recorded: RecordedConnection | undefined,
+  connection: SonarConnection,
+): EditedFileResult | null {
+  const message = recorded && takeOtherConnectionNotice(recorded, connection.auth);
+  return message ? { kind: 'notice', message } : null;
+}
 
 function runEditedSqaaAnalysis(
   target: Pick<AnalyzeSqaaOptions, 'editedFile' | 'editedFiles'>,
@@ -70,7 +82,10 @@ export async function analyzeEditedSqaaFile(
   if (!connection) return null;
   const run = await runEditedSqaaAnalysis({ editedFile: filePath }, connection, ctx, callerCommand);
   if (!run) return null;
-  const { tally } = run;
+  const { prepared, tally } = run;
+  if (prepared.files.displayPaths.length === 0) {
+    return otherConnectionResult(prepared.otherConnection, connection);
+  }
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
   const result = tally.allResults[0];
   if ('failure' in result) {
@@ -104,6 +119,9 @@ export async function analyzeEditedSqaaFiles(
   );
   if (!run) return null;
   const { prepared, tally } = run;
+  if (prepared.files.displayPaths.length === 0) {
+    return otherConnectionResult(prepared.otherConnection, connection);
+  }
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
   const report = buildSqaaRunReport(prepared, tally);
   if (report.files.length === 0) {

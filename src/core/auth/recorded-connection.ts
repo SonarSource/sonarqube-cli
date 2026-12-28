@@ -25,10 +25,16 @@ export function authMatchesRecordedServer(auth: ResolvedAuth, serverUrl: string)
   return normalizeServerUrl(auth.serverUrl) === normalizeServerUrl(serverUrl);
 }
 
+/** The connection a project's configuration names. */
+export interface RecordedConnection {
+  serverUrl: string;
+  organization?: string;
+}
+
 /** Stricter than `authMatchesRecordedServer`: on Cloud the organization must match too, since uploads go to one organization. */
 export function authMatchesRecordedConnection(
   auth: ResolvedAuth,
-  recorded: { serverUrl: string; organization?: string },
+  recorded: RecordedConnection,
 ): boolean {
   if (!authMatchesRecordedServer(auth, recorded.serverUrl)) return false;
   return !isSonarQubeCloud(auth.serverUrl) || recorded.organization === auth.orgKey;

@@ -68,7 +68,7 @@ interface SqaaTarget {
   repoRoot?: string;
   branch?: string;
   ignored: IgnoredFile[];
-  check: (resolved: SqaaResolvedRun) => boolean;
+  check?: (resolved: SqaaResolvedRun) => void;
 }
 
 /**
@@ -94,6 +94,7 @@ export function resolveSqaaContext(
         groups: resolution.groups,
         ignored: resolution.ignored,
         projectRoots: resolution.projectRoots,
+        otherConnection: resolution.groups.length === 0 ? resolution.otherConnection : undefined,
       };
     case 'no-org':
       if (resolution.explicitProject) {
@@ -147,7 +148,6 @@ async function explicitFilesTarget(options: AnalyzeSqaaOptions): Promise<SqaaTar
     ignored: [],
     check: (resolved) => {
       assertExplicitFilesAnalyzable(resolved.ignored, resolved.projectRoots);
-      return true;
     },
   };
 }
@@ -158,7 +158,6 @@ async function changeSetTarget(options: AnalyzeSqaaOptions): Promise<SqaaTarget>
     ...changeSet,
     mode: 'change-set',
     branch: await resolveSqaaBranchAtRepoRoot(options.branch, changeSet.repoRoot),
-    check: () => true,
   };
 }
 
@@ -172,7 +171,6 @@ function editedFileTarget(file: string): SqaaTarget | null {
     mode: 'edited-file',
     files: [canonicalPath],
     ignored: [],
-    check: (resolved) => resolved.groups.length > 0,
   };
 }
 
@@ -186,7 +184,6 @@ function editedFilesTarget(files: string[]): SqaaTarget | null {
     mode: 'edited-files',
     files: paths,
     ignored: [],
-    check: (resolved) => resolved.groups.length > 0,
   };
 }
 
@@ -212,6 +209,7 @@ export async function prepareSqaaRun(
   const displayBase = run.repoRoot ?? process.cwd();
   let groups: SqaaProjectGroup[] = [];
   let ignored = run.ignored;
+  let otherConnection: PreparedSqaaRun['otherConnection'];
   if (inputFiles.length > 0) {
     const resolution = await resolveSqaaConnectionAndProject(
       connection,
@@ -225,9 +223,11 @@ export async function prepareSqaaRun(
       { ...policy, requireProject: policy.requireProject ?? false },
       console,
     );
-    if (!resolved || !check(resolved)) return null;
+    if (!resolved) return null;
+    check?.(resolved);
     connection = resolved.connection;
     groups = resolved.groups;
+    otherConnection = resolved.otherConnection;
     ignored = [...ignored, ...resolved.ignored];
     const fileCount = groups.reduce((count, group) => count + group.files.length, 0);
     if (!(await confirmLargeRunIfNeeded(fileCount, console, options.force, options.format)))
@@ -242,5 +242,6 @@ export async function prepareSqaaRun(
     displayBase,
     ...(wireDepth === undefined ? {} : { wireDepth }),
     displayDepth: files.displayPaths.length === 0 ? 'STANDARD' : labelAnalysisDepth(wireDepth),
+    otherConnection,
   };
 }
