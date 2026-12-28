@@ -27,7 +27,7 @@ import { CommandFailedError } from '@/core/commands/command-error.ts';
 import * as config from '@/core/config-constants.ts';
 import * as db from '@/core/vortex/deep-analysis/db.ts';
 import * as migrations from '@/core/vortex/deep-analysis/migrations.ts';
-import { acquireAnalysisLock } from '@/core/vortex/deep-analysis/state.ts';
+import { acquireAnalysisLock, finishAnalysis } from '@/core/vortex/deep-analysis/state.ts';
 import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 import {
   deleteTurnEdits,
@@ -281,7 +281,7 @@ describe('deep analysis input validation', () => {
     state.mockRestore();
   });
 
-  it('rejects a zero analysis limit before using the database', () => {
+  it('rejects a zero analysis limit or empty lock key/result fingerprint before using the database', () => {
     expect(() =>
       acquireAnalysisLock({
         agent: 'claude',
@@ -289,6 +289,28 @@ describe('deep analysis input validation', () => {
         fingerprint: 'fingerprint',
         analysisLimit: 0,
       }),
+    ).toThrow(CommandFailedError);
+    expect(() =>
+      acquireAnalysisLock({
+        agent: 'cursor',
+        session_id: 'session',
+        fingerprint: 'fingerprint',
+        lockKey: '',
+        analysisLimit: 3,
+      }),
+    ).toThrow(CommandFailedError);
+    expect(() =>
+      finishAnalysis(
+        {
+          agent: 'cursor',
+          session_id: 'session',
+          fingerprint: 'generation:lock',
+          lock_token: 'token',
+          lock_expires_at: NOW + 60,
+        },
+        'continue',
+        '',
+      ),
     ).toThrow(CommandFailedError);
     expect(state).not.toHaveBeenCalled();
   });

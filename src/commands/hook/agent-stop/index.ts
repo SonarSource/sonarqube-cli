@@ -18,6 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { createHash } from 'node:crypto';
+
 import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import { prepareSqaaRun } from '@/commands/analyze/sqaa-context.ts';
 import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
@@ -80,6 +82,7 @@ interface StopTurnPlan {
   connection: SonarConnection;
   targets: StopTarget[];
   fingerprint: string;
+  lockKey?: string;
   refresh: () => Promise<string>;
   findingsHeader: string;
   staleReason: string;
@@ -153,6 +156,14 @@ async function resolveStopAnalysis(
   return resolveChangeSetTurn(ctx, session, input, adapter);
 }
 
+// Prefix keeps generation lock keys disjoint from raw SHA-256 content fingerprints.
+function generationLockKey(session: AnalysisSession, generationId: string): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([session.agent, session.session_id, generationId]))
+    .digest('hex');
+  return `generation:${digest}`;
+}
+
 async function resolveEditedTurn(
   ctx: CommandInvocationContext,
   session: AnalysisSession,
@@ -167,11 +178,12 @@ async function resolveEditedTurn(
     deleteTurnEdits(session, generationId);
     return skipStopAnalysis(session, input.skipAnalysisReason);
   }
-  const paths = readTurnEdits(session, generationId);
-  if (!paths.length) return skipStopAnalysis(session, 'no edited files');
+  const edits = readTurnEdits(session, generationId);
+  if (!edits.length) return skipStopAnalysis(session, 'no edited files');
+  const paths = edits.map(({ path }) => path);
   const cleanup = () => {
     tryCleanup('Turn edits cleanup failed', () => {
-      deleteTurnEdits(session, generationId, paths);
+      deleteTurnEdits(session, generationId, edits);
     });
   };
   const worktrees = await resolveEditedWorktrees(workspaceRoots, paths);
@@ -188,6 +200,7 @@ async function resolveEditedTurn(
     connection,
     targets: worktrees.map(toWorktreeTarget),
     fingerprint: fingerprintEditedWorktrees(worktrees),
+    lockKey: generationLockKey(session, generationId),
     refresh: async () =>
       fingerprintEditedWorktrees(await resolveEditedWorktrees(workspaceRoots, paths)),
     findingsHeader:
@@ -288,6 +301,7 @@ async function analyzeTurn(
   const acquired = acquireAnalysisLock({
     ...session,
     fingerprint: plan.fingerprint,
+    lockKey: plan.lockKey,
     analysisLimit: ANALYSIS_LIMIT,
   });
   if (!acquired) {
@@ -320,7 +334,7 @@ async function analyzeTurn(
     return result.output;
   } finally {
     // Expired ownership rejects late results before continuation can reach the agent.
-    finishAnalysis(acquired.lock, outcome);
+    finishAnalysis(acquired.lock, outcome, plan.fingerprint);
     plan.onAnalysisFinished?.();
   }
 }

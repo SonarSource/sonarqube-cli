@@ -157,15 +157,10 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
     it('deduplicates edits, isolates sessions, and preserves retry counts and late edits across concurrent stops', async () => {
       const file = context.harness.cwd.file('src/new.ts').path;
       const lateFile = context.harness.cwd.file('src/late.ts').path;
-      for (const attempt of [1, 2]) {
-        context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt ${attempt}\n`);
-        await cursorEdit(file, { generation_id: `gen-${attempt}` });
-        expectCursorContinuation(await invokeCursor({ generation_id: `gen-${attempt}` }));
-      }
-      context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt 3\n`);
+      context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt 1\n`);
       context.harness.cwd.writeFile('src/late.ts', BAD);
-      await cursorEdit(file, { generation_id: 'gen-3' });
-      await cursorEdit(file, { generation_id: 'gen-3' });
+      await cursorEdit(file, { generation_id: 'gen-1' });
+      await cursorEdit(file, { generation_id: 'gen-1' });
       await cursorEdit(context.harness.cwd.file('src/tracked.ts').path, { sessionId: 'other' });
       let release: (() => void) | undefined;
       let started: (() => void) | undefined;
@@ -179,25 +174,32 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
         started?.();
         return gate;
       };
-      const first = invokeCursor({ generation_id: 'gen-3' });
+      // Start at analysis_count = 0 so the overlapping stop is blocked by the generation lock,
+      // not by ANALYSIS_LIMIT, even after a late edit changes the fingerprint.
+      const first = invokeCursor({ generation_id: 'gen-1' });
       await inFlight;
-      // Record a new edit while first holds the lock, then run a second stop that reads both
-      // paths and loses the lock — it must not delete the unanalyzed late edit.
-      await cursorEdit(lateFile, { generation_id: 'gen-3' });
-      expectSilentStop(await invokeCursor({ generation_id: 'gen-3' }));
+      await cursorEdit(lateFile, { generation_id: 'gen-1' });
+      expectSilentStop(await invokeCursor({ generation_id: 'gen-1' }));
+      expect(analyses()).toHaveLength(1);
       release?.();
       expectCursorContinuation(await first);
-      expect(readCursorState()).toEqual({ count: 3, locks: 0, successful: 3 });
+      expect(readCursorState()).toEqual({ count: 1, locks: 0, successful: 1 });
       expect(
         withDb((db) =>
           db
             .query<{ path: string }, [string]>(
               'SELECT path FROM vortex_turn_edits WHERE generation_id = ?',
             )
-            .all('gen-3'),
+            .all('gen-1'),
         ),
       ).toEqual([{ path: lateFile }]);
       context.response.beforeSqaaResponse = undefined;
+      for (const attempt of [2, 3]) {
+        context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt ${attempt}\n`);
+        await cursorEdit(file, { generation_id: `gen-${attempt}` });
+        expectCursorContinuation(await invokeCursor({ generation_id: `gen-${attempt}` }));
+      }
+      expect(readCursorState()).toEqual({ count: 3, locks: 0, successful: 3 });
       context.harness.cwd.writeFile('src/new.ts', `${BAD}// attempt 4\n`);
       await cursorEdit(file, { generation_id: 'gen-4' });
       expectSilentStop(await invokeCursor({ generation_id: 'gen-4' }));
@@ -232,16 +234,19 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       expect(analyses()).toHaveLength(0);
     }, 30000);
 
-    it('discards stale findings, ignores unrelated changes and caches by worktree', async () => {
+    it('discards stale findings, preserves in-flight re-edits, ignores unrelated changes and caches by worktree', async () => {
       const file = context.harness.cwd.file('src/new.ts').path;
       writeFileSync(file, GOOD);
       await cursorEdit(file);
-      context.response.beforeSqaaResponse = () => writeFile(file, BAD);
+      context.response.beforeSqaaResponse = async () => {
+        await writeFile(file, BAD);
+        await cursorEdit(file);
+      };
       expectSilentStop(await invokeCursor());
       expect(readCursorState().successful).toBe(0);
       context.response.beforeSqaaResponse = () =>
         writeFile(context.harness.cwd.file('other.ts').path, BAD);
-      await cursorEdit(file);
+      // The in-flight second afterFileEdit bumped the row revision, so cleanup kept it for retry.
       expectCursorContinuation(await invokeCursor());
       await cursorEdit(file);
       expectSilentStop(await invokeCursor());

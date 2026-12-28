@@ -46,6 +46,8 @@ export type { AnalysisSession, LockRow } from './db.ts';
 
 export interface AcquireAnalysisLockOptions extends AnalysisSession {
   fingerprint: string;
+  /** Lock key in `vortex_analysis_locks`; defaults to `fingerprint`. */
+  lockKey?: string;
   analysisLimit: number;
 }
 
@@ -69,8 +71,10 @@ function assertLock(lock: LockRow): void {
 /** Returns null when cached, in flight, or at the analysis limit. */
 export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): AnalysisLockResult {
   assertSession(options);
+  const lockKey = options.lockKey ?? options.fingerprint;
   if (
     !isNonEmptyString(options.fingerprint) ||
+    !isNonEmptyString(lockKey) ||
     !isNonNegativeSafeInteger(options.analysisLimit) ||
     options.analysisLimit < 1
   ) {
@@ -82,7 +86,7 @@ export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): Analys
     expireAnalysisState(db, now);
     const counter = readAnalysisCounter(db, options);
     const successful = readSuccessfulAnalysis(db, options.fingerprint);
-    const existingLock = readAnalysisLock(db, options.fingerprint);
+    const existingLock = readAnalysisLock(db, lockKey);
     if (
       hasRunningAnalysesForSession(db, options, now) &&
       (!counter || counter.analysis_count < 1)
@@ -95,7 +99,7 @@ export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): Analys
     const lock = {
       agent: options.agent,
       session_id: options.session_id,
-      fingerprint: options.fingerprint,
+      fingerprint: lockKey,
       lock_token: randomUUID(),
       lock_expires_at: now + LOCK_LEASE_SECONDS,
     };
@@ -105,11 +109,18 @@ export function acquireAnalysisLock(options: AcquireAnalysisLockOptions): Analys
   });
 }
 
-export function finishAnalysis(lock: LockRow, outcome: AnalysisOutcome): void {
+export function finishAnalysis(
+  lock: LockRow,
+  outcome: AnalysisOutcome,
+  resultFingerprint: string = lock.fingerprint,
+): void {
   assertLock(lock);
+  if (!isNonEmptyString(resultFingerprint)) {
+    throw new CommandFailedError('Invalid Vortex analysis fingerprint.');
+  }
   withAnalysisState((db, now) => {
     const counter = validateAnalysisLockOwnership(db, lock, now);
-    if (outcome !== 'failed') recordSuccessfulAnalysis(db, lock.fingerprint, now);
+    if (outcome !== 'failed') recordSuccessfulAnalysis(db, resultFingerprint, now);
     deleteAnalysisLock(db, lock.fingerprint);
     expireAnalysisState(db, now);
     // Preserve the counter while iterating or while another analysis runs in this session.
