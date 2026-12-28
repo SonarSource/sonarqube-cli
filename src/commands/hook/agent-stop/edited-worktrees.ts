@@ -84,22 +84,23 @@ async function resolveAllowedWorktrees(
   return { roots: [...rootsByKey.values()], commonDirsByKey };
 }
 
-async function groupPathsByWorktree(
-  paths: string[],
-  allowed: AllowedWorktrees,
-  options?: GitWorktreeQueryOptions,
-): Promise<Map<string, Set<string>>> {
+function collectCandidateFiles(paths: string[], allowedRoots: string[]): Map<string, string> {
   const files = new Map<string, string>();
   for (const path of paths) {
     if (!isRegularFile(path)) continue;
     const file = canonicalizePath(path);
-    if (allowed.roots.some((root) => isAncestorOrSelf(root, file))) {
+    if (allowedRoots.some((root) => isAncestorOrSelf(root, file))) {
       files.set(pathComparisonKey(file), file);
     }
   }
-  if (!files.size) return new Map();
+  return files;
+}
 
-  const dirs = [...new Set([...files.values()].map((file) => dirname(file)))];
+async function resolveRepoRootsByDir(
+  files: Iterable<string>,
+  options?: GitWorktreeQueryOptions,
+): Promise<Map<string, string | null>> {
+  const dirs = [...new Set([...files].map((file) => dirname(file)))];
   const resolved = await runWithConcurrencyLimit(dirs, GIT_DISCOVERY_CONCURRENCY, (dir) =>
     resolveGitRepoRoot(dir, options),
   );
@@ -108,12 +109,19 @@ async function groupPathsByWorktree(
     if (entry.status === 'rejected') throw entry.reason;
     rootByDir.set(entry.item, entry.value ?? null);
   }
+  return rootByDir;
+}
 
+async function verifyAllowedWorktreeCwds(
+  rootByDir: Map<string, string | null>,
+  commonDirsByKey: Map<string, Set<string>>,
+  options?: GitWorktreeQueryOptions,
+): Promise<Set<string>> {
   // Verify common-dir identity so an unpruned worktree path replaced by an unrelated repo is rejected.
   const candidateCwds = [
     ...new Set(
       [...rootByDir.values()].filter(
-        (cwd): cwd is string => cwd !== null && allowed.commonDirsByKey.has(pathComparisonKey(cwd)),
+        (cwd): cwd is string => cwd !== null && commonDirsByKey.has(pathComparisonKey(cwd)),
       ),
     ),
   ];
@@ -126,11 +134,24 @@ async function groupPathsByWorktree(
   for (const entry of commonDirs) {
     if (entry.status === 'rejected') throw entry.reason;
     if (!entry.value) continue;
-    const expected = allowed.commonDirsByKey.get(pathComparisonKey(entry.item));
+    const expected = commonDirsByKey.get(pathComparisonKey(entry.item));
     if (expected?.has(pathComparisonKey(entry.value))) {
       verifiedCwds.add(entry.item);
     }
   }
+  return verifiedCwds;
+}
+
+async function groupPathsByWorktree(
+  paths: string[],
+  allowed: AllowedWorktrees,
+  options?: GitWorktreeQueryOptions,
+): Promise<Map<string, Set<string>>> {
+  const files = collectCandidateFiles(paths, allowed.roots);
+  if (!files.size) return new Map();
+
+  const rootByDir = await resolveRepoRootsByDir(files.values(), options);
+  const verifiedCwds = await verifyAllowedWorktreeCwds(rootByDir, allowed.commonDirsByKey, options);
 
   const groups = new Map<string, Set<string>>();
   for (const file of files.values()) {
