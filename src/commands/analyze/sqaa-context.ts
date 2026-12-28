@@ -184,17 +184,19 @@ async function editedFilesTarget(
   branch?: string,
 ): Promise<SqaaTarget | null> {
   if (cwd !== undefined && !isAbsolute(cwd)) return null;
-  const paths = cwd
-    ? await filterEditedFiles(cwd, files)
+  // Keep filtering, branch detection and discovery on the same worktree if a symlink moves.
+  const repoRoot = cwd && canonicalizePath(cwd);
+  const paths = repoRoot
+    ? await filterEditedFiles(repoRoot, files)
     : [...new Set(files.filter((file) => existsSync(file)).map(canonicalizePath))].filter(
         (path) => toRelativePosixPath(path) !== null,
       );
   if (paths.length === 0) return null;
   return {
     mode: 'edited-files',
-    repoRoot: cwd,
-    branch: cwd ? await resolveSqaaBranchAtRepoRoot(branch, cwd) : branch,
-    branchPerProject: cwd === undefined && branch === undefined,
+    repoRoot,
+    branch: repoRoot ? await resolveSqaaBranchAtRepoRoot(branch, repoRoot) : branch,
+    branchPerProject: repoRoot === undefined && branch === undefined,
     files: paths,
     ignored: [],
   };
@@ -208,9 +210,11 @@ export async function prepareSqaaRun(
 ): Promise<PreparedSqaaRun | null> {
   const explicitDepth =
     options.depth === undefined ? undefined : parseSqaaDepthOption(options.depth);
+  let startDir = options.cwd;
   let target: SqaaTarget | null;
   if (options.editedFiles !== undefined) {
-    target = await editedFilesTarget(options.editedFiles, options.cwd, options.branch);
+    target = await editedFilesTarget(options.editedFiles, startDir, options.branch);
+    startDir = target?.repoRoot;
   } else if (options.editedFile !== undefined) {
     target = editedFileTarget(options.editedFile);
   } else {
@@ -229,7 +233,7 @@ export async function prepareSqaaRun(
       options.project,
       console,
       inputFiles,
-      { startDir: options.cwd, noteFocusedProject: policy.noteFocusedProject },
+      { startDir, noteFocusedProject: policy.noteFocusedProject },
     );
     const resolved = resolveSqaaContext(
       resolution,

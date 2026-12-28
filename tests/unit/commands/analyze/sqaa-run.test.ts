@@ -212,14 +212,20 @@ describe('runSqaaGroups', () => {
         succeedPerFile();
         readSpy.mockImplementation((file: string) => fs.readFileSync(file, 'utf8'));
         const editedFiles = [outside, tracked, fresh, tracked, ...excluded];
-        const run = await runSqaaAnalysis(
-          { cwd, editedFiles, branch: override, forcedDepth: 'DEEP' },
+        const alias = process.platform === 'win32' || override ? undefined : join(root, 'alias');
+        if (alias) fs.symlinkSync(cwd, alias);
+        const pending = runSqaaAnalysis(
+          { cwd: alias ?? cwd, editedFiles, branch: override, forcedDepth: 'DEEP' },
           CONNECTION,
-          {
-            console: RUN.console,
-            format: 'json',
-          },
+          { console: RUN.console, format: 'json' },
         );
+        // Retarget the alias while Git is listing files in the original worktree.
+        if (alias) {
+          fs.symlinkSync(main, join(root, 'replacement'));
+          fs.renameSync(join(root, 'replacement'), alias);
+        }
+        const run = await pending;
+        expect(run?.prepared.repoRoot).toBe(cwd);
         expect(discover.mock.calls[0][0]).toBe(cwd);
         expect(run?.prepared.files.displayPaths).toEqual(['app/tracked.ts', 'app/file[1].ts']);
         expect(fetchSpy).toHaveBeenCalledTimes(1);
