@@ -155,4 +155,33 @@ describe('formatSqaaJsonReportForHook', () => {
       expect(text?.includes('Do not treat this as a clean result')).toBe(warns);
     }
   });
+
+  it('omits clean files while preserving the full analyzed-file count when findingsOnly is set', () => {
+    const text = formatSqaaJsonReportForHook(
+      emptyReport({
+        analysisDepth: 'DEEP',
+        files: [
+          {
+            path: 'src/bad.ts',
+            issues: [
+              {
+                id: 'issue-1',
+                rule: 'typescript:S2688',
+                message: 'Use Number.isNaN.',
+                textRange: { startLine: 2, endLine: 2, startOffset: 0, endOffset: 10 },
+              },
+            ],
+            errors: null,
+          },
+          { path: 'src/clean.ts', issues: [], errors: null },
+        ],
+        summary: { totalIssues: 1, totalErrors: 0, totalFailures: 0, totalSkipped: 0 },
+      }),
+      { findingsOnly: true },
+    );
+
+    expect(text).toContain('src/bad.ts');
+    expect(text).not.toContain('src/clean.ts');
+    expect(text).toContain('2 files analyzed · 1 with issues · 1 issue found');
+  });
 });

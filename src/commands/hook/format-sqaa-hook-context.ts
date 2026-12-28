@@ -110,11 +110,21 @@ function formatNoAnalyzedContent(report: SqaaJsonReport): string {
   return lines.join('\n');
 }
 
-function renderFileList(report: SqaaJsonReport, lines: string[]): void {
-  const processableCount = report.files.length + report.failures.length + report.skipped.length;
-  const collapseClean = processableCount > SQAA_COLLAPSE_CLEAN_THRESHOLD;
+export interface FormatSqaaHookReportOptions {
+  /** Render only files with findings while preserving the full analyzed-file count in the summary. */
+  findingsOnly?: boolean;
+}
 
-  if (collapseClean) {
+function renderFileList(report: SqaaJsonReport, lines: string[], findingsOnly = false): void {
+  const processableCount = report.files.length + report.failures.length + report.skipped.length;
+  const collapseClean = !findingsOnly && processableCount > SQAA_COLLAPSE_CLEAN_THRESHOLD;
+
+  if (findingsOnly) {
+    for (const file of report.files) {
+      if (!sqaaFileHasFindings(file.issues, file.errors)) continue;
+      lines.push(...renderPlainAnalyzedFileLines(file.path, file.issues, file.errors));
+    }
+  } else if (collapseClean) {
     const cleanCount = report.files.filter((f) => !sqaaFileHasFindings(f.issues, f.errors)).length;
     if (cleanCount > 0) {
       lines.push(formatPlainCleanCollapsedRow(cleanCount));
@@ -134,7 +144,10 @@ function renderFileList(report: SqaaJsonReport, lines: string[]): void {
  * Format a change-set SQAA JSON report for hook additionalContext.
  * Returns null when there is nothing useful to surface (empty change set).
  */
-export function formatSqaaJsonReportForHook(report: SqaaJsonReport): string | null {
+export function formatSqaaJsonReportForHook(
+  report: SqaaJsonReport,
+  options?: FormatSqaaHookReportOptions,
+): string | null {
   if (
     report.files.length === 0 &&
     report.ignored.length === 0 &&
@@ -153,7 +166,7 @@ export function formatSqaaJsonReportForHook(report: SqaaJsonReport): string | nu
   }
 
   const lines: string[] = [];
-  renderFileList(report, lines);
+  renderFileList(report, lines, options?.findingsOnly === true);
 
   if (report.failures.length > 0) {
     lines.push('Vortex analysis failures:');

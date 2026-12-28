@@ -322,7 +322,44 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
       expectSilentStop(await invokeCursor({ generation_id: 'gen-refresh' }));
       expect(analyses()).toHaveLength(2);
       expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
+
+      // Case 3: an edited file in the second worktree becomes ineligible (symlink to ignored file
+      // on POSIX, or newly gitignored on Windows) while the first worktree is in flight — must not upload it.
+      const fourthTree = join(dirname(context.harness.cwd.path), 'fourth-tree');
+      git(['worktree', 'add', '-b', 'branch-d', fourthTree], context.harness.cwd.path);
+      writeFileSync(join(fourthTree, '.gitignore'), 'ignored-secret.ts\n');
+      const secretFile = join(fourthTree, 'ignored-secret.ts');
+      writeFileSync(secretFile, 'export const secret = "do-not-upload";\n');
+      const fourthFile = join(fourthTree, 'src/new.ts');
+      writeFileSync(fourthFile, BAD);
+      context.harness.cwd.writeFile('src/new.ts', `${BAD}// case 3\n`);
+      await cursorEdit(context.harness.cwd.file('src/new.ts').path, { generation_id: 'gen-sym' });
+      await cursorEdit(fourthFile, { generation_id: 'gen-sym' });
+      context.response.beforeSqaaResponse = () => {
+        if (process.platform === 'win32') {
+          writeFileSync(join(fourthTree, '.gitignore'), 'ignored-secret.ts\nsrc/new.ts\n');
+        } else {
+          rmSync(fourthFile);
+          symlinkSync(secretFile, fourthFile);
+        }
+        return Promise.resolve();
+      };
+      expectSilentStop(await invokeCursor({ generation_id: 'gen-sym' }));
+      expect(analyses()).toHaveLength(3);
+      expect(readCursorState()).toEqual({ count: 0, locks: 0, successful: 0 });
     }, 30000);
+
+    it('preserves the full analyzed-file count while listing only files with issues', async () => {
+      context.harness.cwd.writeFile('src/bad.ts', BAD);
+      context.harness.cwd.writeFile('src/clean.ts', GOOD);
+      await cursorEdit(context.harness.cwd.file('src/bad.ts').path);
+      await cursorEdit(context.harness.cwd.file('src/clean.ts').path);
+      const result = await invokeCursor();
+      const message = JSON.parse(result.stdout).followup_message;
+      expect(message).toContain('src/bad.ts');
+      expect(message).not.toContain('src/clean.ts');
+      expect(message).toContain('2 files analyzed · 1 with issues · 1 issue found');
+    }, 15000);
 
     it('expires abandoned edits and skips malformed or unavailable state', async () => {
       context.harness.cwd.writeFile('src/new.ts', BAD);

@@ -23,7 +23,6 @@ import { createHash } from 'node:crypto';
 import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import { prepareSqaaRun } from '@/commands/analyze/sqaa-context.ts';
 import type { SqaaJsonReport } from '@/commands/analyze/sqaa-display.ts';
-import { makeReport } from '@/commands/analyze/sqaa-display-json.ts';
 import {
   fingerprintEditedWorktrees,
   fingerprintGitChangeSet,
@@ -397,9 +396,10 @@ function toWorktreeTarget(worktree: EditedWorktree, workspaceRoots: string[]): S
     options: { cwd: worktree.cwd, editedFiles: worktree.editedFiles, branch: worktree.branch },
     validateBeforeRun: () => isEditedWorktreeStillValid(workspaceRoots, worktree),
     formatReport: (report) => {
-      const issueFiles = report.files.filter((file) => file.issues.length > 0);
+      if (!report.files.some((file) => file.issues.length > 0)) return null;
       const findings = formatSqaaJsonReportForHook(
-        makeReport(issueFiles, [], [], report.analysisDepth),
+        { ...report, ignored: [], failures: [], skipped: [] },
+        { findingsOnly: true },
       );
       if (!findings) return null;
       const branch = worktree.branch ? ` (branch ${worktree.branch})` : '';
