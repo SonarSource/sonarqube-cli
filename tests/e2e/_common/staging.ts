@@ -28,6 +28,7 @@ const SEARCH_INDEX_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_INDEX_POLL_MS = 500;
 const SEARCH_MAX_BACKOFF_MS = 5_000;
+const SEARCH_CONSECUTIVE_HITS = 5;
 
 export type StagingRegion = 'eu';
 
@@ -221,10 +222,12 @@ async function waitForProject(
   deadline: number,
 ): Promise<void> {
   let backoffMs = SEARCH_INDEX_POLL_MS;
+  let consecutiveHits = 0;
   for (;;) {
     const remainingMs = Math.max(deadline - Date.now(), 1);
     const attempt = await searchProject(cfg, projectKey, Math.min(remainingMs, REQUEST_TIMEOUT_MS));
-    if (attempt.found) {
+    consecutiveHits = attempt.found ? consecutiveHits + 1 : 0;
+    if (consecutiveHits === SEARCH_CONSECUTIVE_HITS) {
       return;
     }
 
@@ -234,7 +237,9 @@ async function waitForProject(
     const delayMs = Math.max(backoffMs, attempt.retryAfterMs ?? 0);
     const isPermanent = attempt.failure !== undefined && !attempt.retryable;
     if (isPermanent || Date.now() + delayMs >= deadline) {
-      const reason = attempt.failure ?? 'not found';
+      const reason =
+        attempt.failure ??
+        `found by the last ${consecutiveHits} searches, need ${SEARCH_CONSECUTIVE_HITS} in a row`;
       throw new Error(`Staging project ${projectKey} did not become searchable: ${reason}`);
     }
     await Bun.sleep(delayMs);
@@ -243,6 +248,7 @@ async function waitForProject(
 
 /**
  * Waits until search finds the new projects: staging indexes them about a second after creation.
+ * Until then a search can find a project and the next one miss it, so several hits in a row count.
  * Timeouts, network errors, HTTP 429 and 5xx are retried with backoff within the same time budget.
  */
 export async function waitUntilSearchable(
@@ -250,9 +256,7 @@ export async function waitUntilSearchable(
   projectKeys: string[],
 ): Promise<void> {
   const deadline = Date.now() + SEARCH_INDEX_TIMEOUT_MS;
-  for (const projectKey of projectKeys) {
-    await waitForProject(cfg, projectKey, deadline);
-  }
+  await Promise.all(projectKeys.map((projectKey) => waitForProject(cfg, projectKey, deadline)));
 }
 
 const TOKEN_LIFETIME_MS = 2 * 60 * 60 * 1000;
