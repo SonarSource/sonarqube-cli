@@ -180,14 +180,14 @@ export function registerCursorTurnEditTests(context: CursorStopTestContext): voi
         return gate;
       };
       const first = invokeCursor({ generation_id: 'gen-3' });
-      const second = invokeCursor({ generation_id: 'gen-3' });
       await inFlight;
+      // Record a new edit while first holds the lock, then run a second stop that reads both
+      // paths and loses the lock — it must not delete the unanalyzed late edit.
       await cursorEdit(lateFile, { generation_id: 'gen-3' });
-      expectSilentStop(await Promise.race([first, second]));
+      expectSilentStop(await invokeCursor({ generation_id: 'gen-3' }));
       release?.();
-      expect((await Promise.all([first, second])).filter((r) => r.stdout)).toHaveLength(1);
+      expectCursorContinuation(await first);
       expect(readCursorState()).toEqual({ count: 3, locks: 0, successful: 3 });
-      // Late edit recorded after readTurnEdits survives cleanup while retry limit blocks gen-4.
       expect(
         withDb((db) =>
           db

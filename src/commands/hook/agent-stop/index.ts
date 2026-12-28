@@ -85,6 +85,7 @@ interface StopTurnPlan {
   staleReason: string;
   supportsSystemMessage: boolean;
   notice?: string;
+  onAnalysisFinished?: () => void;
 }
 
 type TargetAnalysisOutcome =
@@ -168,27 +169,33 @@ async function resolveEditedTurn(
   }
   const paths = readTurnEdits(session, generationId);
   if (!paths.length) return skipStopAnalysis(session, 'no edited files');
-  try {
-    const worktrees = await resolveEditedWorktrees(workspaceRoots, paths);
-    if (!worktrees.length) return skipStopAnalysis(session, 'no edited files');
-    const connection = await ctx.resolveConnection();
-    if (!connection) return skipStopAnalysis(session, 'no connection');
-    return await analyzeTurn(ctx, session, {
-      connection,
-      targets: worktrees.map(toWorktreeTarget),
-      fingerprint: fingerprintEditedWorktrees(worktrees),
-      refresh: async () =>
-        fingerprintEditedWorktrees(await resolveEditedWorktrees(workspaceRoots, paths)),
-      findingsHeader:
-        'Vortex analysis found issues. Fix only the listed files in their specified worktrees.',
-      staleReason: 'edited files changed during analysis',
-      supportsSystemMessage,
-    });
-  } finally {
+  const cleanup = () => {
     tryCleanup('Turn edits cleanup failed', () => {
       deleteTurnEdits(session, generationId, paths);
     });
+  };
+  const worktrees = await resolveEditedWorktrees(workspaceRoots, paths);
+  if (!worktrees.length) {
+    cleanup();
+    return skipStopAnalysis(session, 'no edited files');
   }
+  const connection = await ctx.resolveConnection();
+  if (!connection) {
+    cleanup();
+    return skipStopAnalysis(session, 'no connection');
+  }
+  return analyzeTurn(ctx, session, {
+    connection,
+    targets: worktrees.map(toWorktreeTarget),
+    fingerprint: fingerprintEditedWorktrees(worktrees),
+    refresh: async () =>
+      fingerprintEditedWorktrees(await resolveEditedWorktrees(workspaceRoots, paths)),
+    findingsHeader:
+      'Vortex analysis found issues. Fix only the listed files in their specified worktrees.',
+    staleReason: 'edited files changed during analysis',
+    supportsSystemMessage,
+    onAnalysisFinished: cleanup,
+  });
 }
 
 async function resolveChangeSetTurn(
@@ -284,10 +291,12 @@ async function analyzeTurn(
     analysisLimit: ANALYSIS_LIMIT,
   });
   if (!acquired) {
-    return skipStopAnalysis(
-      session,
-      'the result is cached, analysis is already running, or the analysis limit was reached',
+    logger.debug(
+      'Vortex stop analysis skipped: the result is cached, analysis is already running, or the analysis limit was reached',
     );
+    // Keep unread/unanalyzed paths intact while another analysis owns the session lock.
+    if (resetAnalysisCounterIfIdle(session)) plan.onAnalysisFinished?.();
+    return null;
   }
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {
@@ -312,6 +321,7 @@ async function analyzeTurn(
   } finally {
     // Expired ownership rejects late results before continuation can reach the agent.
     finishAnalysis(acquired.lock, outcome);
+    plan.onAnalysisFinished?.();
   }
 }
 
