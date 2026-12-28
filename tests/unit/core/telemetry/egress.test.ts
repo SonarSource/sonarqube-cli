@@ -72,13 +72,16 @@ describe('resolveTelemetryEgress()', () => {
     expect(resolveTelemetryEgress()).toEqual({ kind: 'sentry-loopback', port: 4321 });
   });
 
-  it.each([['sentry-loopback'], ['sentry-loopback:'], ['sentry-loopback:1@evil.example']])(
-    'is off for the malformed value %p',
-    (value) => {
-      process.env[ENV_TELEMETRY_EGRESS] = value;
-      expect(resolveTelemetryEgress().kind).toBe('off');
-    },
-  );
+  it.each([
+    ['sentry-loopback'],
+    ['sentry-loopback:'],
+    ['sentry-loopback:1@evil.example'],
+    ['sentry-loopback:0'],
+    ['sentry-loopback:65536'],
+  ])('is off for the malformed value %p', (value) => {
+    process.env[ENV_TELEMETRY_EGRESS] = value;
+    expect(resolveTelemetryEgress().kind).toBe('off');
+  });
 
   it('is not memoized across calls', () => {
     delete process.env[ENV_TELEMETRY_EGRESS];

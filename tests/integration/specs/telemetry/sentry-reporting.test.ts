@@ -92,9 +92,9 @@ describe('Sentry reporting', () => {
     await harness.run('config set telemetry.enabled false');
     sentry.sessionStatuses.length = 0;
 
-    const result = await runWithFault('command');
+    const result = await runWithFault('timer');
 
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(sentry.sessionStatuses).toEqual([]);
     expect(sentry.events).toEqual([]);
   });

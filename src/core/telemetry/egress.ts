@@ -29,6 +29,7 @@ export const ENV_TELEMETRY_EGRESS = '__SQ_CLI_TELEMETRY_EGRESS';
 
 export const TELEMETRY_EGRESS_OFF = 'off';
 
+const MAX_PORT = 65_535;
 const SENTRY_LOOPBACK_PATTERN = /^sentry-loopback:(\d{1,5})$/;
 
 export type TelemetryEgress =
@@ -48,6 +49,6 @@ const OFF: TelemetryEgress = { kind: 'off' };
 export function resolveTelemetryEgress(raw = process.env[ENV_TELEMETRY_EGRESS]): TelemetryEgress {
   const value = raw?.trim() ?? '';
   if (value === '') return PRODUCTION;
-  const port = SENTRY_LOOPBACK_PATTERN.exec(value)?.[1];
-  return port === undefined ? OFF : { kind: 'sentry-loopback', port: Number(port) };
+  const port = Number(SENTRY_LOOPBACK_PATTERN.exec(value)?.[1]);
+  return port > 0 && port <= MAX_PORT ? { kind: 'sentry-loopback', port } : OFF;
 }
