@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -141,5 +141,37 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
 
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
     expect(await resolveEditedWorktrees([main], [linkedFile], { fresh: true })).toEqual([]);
+  });
+
+  it('rejects revalidation when an edited file becomes a symlink, gitignored, or binary', async () => {
+    const main = join(root, 'main');
+    initGitRepo(main);
+    commitFile(main, 'base.ts', 'export const base = 1;\n');
+    writeFileSync(join(main, '.gitignore'), 'secret.ts\n');
+    const secretFile = join(main, 'secret.ts');
+    writeFileSync(secretFile, 'export const secret = 1;\n');
+
+    const editedFile = join(main, 'new.ts');
+    writeFileSync(editedFile, 'export const ok = 1;\n');
+    const [initial] = await resolveEditedWorktrees([main], [editedFile]);
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(true);
+
+    // Replacing the edited file with a symlink to an untouched ignored file must fail validation.
+    if (process.platform !== 'win32') {
+      rmSync(editedFile);
+      symlinkSync(secretFile, editedFile);
+      expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
+      rmSync(editedFile);
+      writeFileSync(editedFile, 'export const ok = 1;\n');
+    }
+
+    // Newly ignored regular file must fail validation.
+    writeFileSync(join(main, '.gitignore'), 'secret.ts\nnew.ts\n');
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
+
+    // Overwriting with binary content must fail validation.
+    writeFileSync(join(main, '.gitignore'), 'secret.ts\n');
+    writeFileSync(editedFile, 'abc\0xyz');
+    expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
   });
 });

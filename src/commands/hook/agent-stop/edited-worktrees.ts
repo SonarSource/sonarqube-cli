@@ -143,24 +143,24 @@ async function groupPathsByWorktree(
   return groups;
 }
 
-/** Revalidate uncached Git ownership and branch identity right before submitting a worktree. */
+/** Revalidate uncached Git ownership, branch, and per-file eligibility right before submitting a worktree. */
 export async function isEditedWorktreeStillValid(
   workspaceRoots: string[],
   worktree: EditedWorktree,
 ): Promise<boolean> {
-  if (!workspaceRoots.length || canonicalizePath(worktree.cwd) !== worktree.cwd) return false;
-  const fresh: GitWorktreeQueryOptions = { fresh: true };
-  const allowed = await resolveAllowedWorktrees(workspaceRoots, fresh);
-  const expectedCommonDirs = allowed.commonDirsByKey.get(pathComparisonKey(worktree.cwd));
-  if (!expectedCommonDirs) return false;
-  const [repoRoot, commonDir, branch] = await Promise.all([
-    resolveGitRepoRoot(worktree.cwd, fresh),
-    resolveGitCommonDir(worktree.cwd, fresh),
-    resolveSqaaBranchAtRepoRoot(undefined, worktree.cwd),
-  ]);
-  if (!repoRoot || pathComparisonKey(repoRoot) !== pathComparisonKey(worktree.cwd)) return false;
-  if (!commonDir || !expectedCommonDirs.has(pathComparisonKey(commonDir))) return false;
-  return branch === worktree.branch;
+  if (!worktree.editedFiles.length || canonicalizePath(worktree.cwd) !== worktree.cwd) {
+    return false;
+  }
+  const fresh = await resolveEditedWorktrees(workspaceRoots, worktree.editedFiles, { fresh: true });
+  if (fresh.length !== 1) return false;
+  const [current] = fresh;
+  const expectedFiles = [...worktree.editedFiles].sort(byCodeUnit);
+  return (
+    current.cwd === worktree.cwd &&
+    current.branch === worktree.branch &&
+    current.editedFiles.length === expectedFiles.length &&
+    current.editedFiles.every((file, index) => file === expectedFiles[index])
+  );
 }
 
 export async function resolveEditedWorktrees(
