@@ -97,9 +97,10 @@ describe('sonar hook opencode-post-tool-use', () => {
     { timeout: 15000 },
   );
 
-  it(
-    'returns the other-server notice as context, leaving the reporting instruction to the plugin',
-    async () => {
+  it.each(['edit', 'patch'])(
+    'returns the other-server notice as context for the %s tool',
+    async (tool) => {
+      harness.cwd.writeFile('src/other.ts', 'const y = 1;');
       const server = await harness.newFakeServer().withAuthToken(VALID_TOKEN).start();
       harness.withAuth(server.baseUrl(), VALID_TOKEN, TEST_ORG);
       harness.cwd.writeFile(
@@ -115,7 +116,7 @@ describe('sonar hook opencode-post-tool-use', () => {
 
       const result = await harness.runWithStdin(
         'hook opencode-post-tool-use',
-        toolPayload(editedFilePath),
+        tool === 'patch' ? patchPayload(EDITED_FILE, 'src/other.ts') : toolPayload(editedFilePath),
       );
 
       expect(JSON.parse(result.stdout).context).toStartWith(

@@ -21,7 +21,10 @@
 import { createHash } from 'node:crypto';
 
 import { ENV_ORG, ENV_SERVER, ENV_TOKEN, type ResolvedAuth } from '@/core/auth/auth-resolver.ts';
-import type { RecordedConnection } from '@/core/auth/recorded-connection.ts';
+import {
+  authMatchesRecordedServer,
+  type RecordedConnection,
+} from '@/core/auth/recorded-connection.ts';
 import { normalizeServerUrl } from '@/core/host/keychain.ts';
 import logger from '@/core/observability/logger.ts';
 import { isValidServerUrl } from '@/core/server/server-url-validation.ts';
@@ -42,6 +45,7 @@ const DNS_LABEL_MAX_LENGTH = 63;
 function fitsDns(hostname: string): boolean {
   return (
     hostname.length <= DNS_NAME_MAX_LENGTH &&
+    /^[a-z0-9.-]+$/i.test(hostname) &&
     hostname.split('.').every((label) => label.length <= DNS_LABEL_MAX_LENGTH)
   );
 }
@@ -101,7 +105,7 @@ export function takeOtherConnectionNotice(
   auth: ResolvedAuth,
 ): string | undefined {
   const activeUrl = normalizeServerUrl(auth.serverUrl);
-  const sameServer = normalizeServerUrl(recorded.serverUrl) === activeUrl;
+  const sameServer = authMatchesRecordedServer(auth, recorded.serverUrl);
   const organization = sameServer ? plainOrganization(recorded.organization) : undefined;
   // The same server with no usable organization recorded is incomplete config, not another connection.
   if (sameServer && !organization) {

@@ -151,6 +151,7 @@ describe('takeOtherConnectionNotice', () => {
   );
 
   it.each([
+    ['hostname punctuation', 'https://x!,run(`id`)'],
     ['embedded credentials', 'https://user:secret@sonar.other.example'],
     ['a control character', 'https://sonar\n.other.example'],
     ['a label over 63 characters', `https://${'a'.repeat(64)}.example`],
