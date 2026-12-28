@@ -29,16 +29,25 @@ export const ENV_TELEMETRY_EGRESS = '__SQ_CLI_TELEMETRY_EGRESS';
 
 export const TELEMETRY_EGRESS_OFF = 'off';
 
-export type TelemetryEgress = { kind: 'production' } | { kind: 'off' };
+const SENTRY_LOOPBACK_PATTERN = /^sentry-loopback:(\d{1,5})$/;
+
+export type TelemetryEgress =
+  | { kind: 'production' }
+  | { kind: 'off' }
+  /** Tests only: errors go to a fake Sentry on this machine and telemetry stays off. */
+  | { kind: 'sentry-loopback'; port: number };
 
 const PRODUCTION: TelemetryEgress = { kind: 'production' };
 const OFF: TelemetryEgress = { kind: 'off' };
 
 /**
- * Unset or empty resolves to production; **any** other value resolves to off, so a
- * misspelled or truncated override fails closed instead of transmitting.
+ * Unset or empty resolves to production, `sentry-loopback:<port>` to a local fake Sentry;
+ * **any** other value resolves to off, so a misspelled or truncated override fails closed
+ * instead of transmitting.
  */
-export function resolveTelemetryEgress(): TelemetryEgress {
-  const raw = process.env[ENV_TELEMETRY_EGRESS]?.trim();
-  return raw === undefined || raw === '' ? PRODUCTION : OFF;
+export function resolveTelemetryEgress(raw = process.env[ENV_TELEMETRY_EGRESS]): TelemetryEgress {
+  const value = raw?.trim() ?? '';
+  if (value === '') return PRODUCTION;
+  const port = SENTRY_LOOPBACK_PATTERN.exec(value)?.[1];
+  return port === undefined ? OFF : { kind: 'sentry-loopback', port: Number(port) };
 }

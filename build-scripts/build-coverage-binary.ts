@@ -35,6 +35,8 @@ import { join } from 'node:path';
 import type { BunPlugin } from 'bun';
 import { createInstrumenter } from 'istanbul-lib-instrument';
 
+import packageJson from '../package.json';
+
 const PROJECT_ROOT = join(import.meta.dir, '..');
 const SRC_DIR = join(PROJECT_ROOT, 'src') + '/';
 
@@ -75,6 +77,11 @@ const result = await Bun.build({
   target: 'bun',
   compile: { outfile, autoloadDotenv: false, autoloadBunfig: false },
   plugins: [istanbulPlugin],
+  define: {
+    'process.env.SONARQUBE_CLI_VERSION': JSON.stringify(
+      process.env.PROJECT_VERSION ?? packageJson.version,
+    ),
+  },
 });
 
 if (!result.success) {
