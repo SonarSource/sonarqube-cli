@@ -141,9 +141,9 @@ export async function resolveProjectUuids(
       fetchProjectUuid(projects[index], deadline),
     );
     let cacheChanged = false;
-    for (const [position, result] of fetched.entries()) {
-      const index = missingIndices[position];
-      const uuid = result.value ?? null;
+    for (const result of fetched) {
+      const index = result.item;
+      const uuid = result.status === 'fulfilled' ? result.value : null;
       uuids[index] = uuid;
       // Only a resolved id is cached. `Ok(null)` is a 404: the project doesn't exist *yet*, and
       // a later analysis commonly provisions it. So it retries on the next command instead of

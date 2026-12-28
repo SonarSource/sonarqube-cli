@@ -29,7 +29,11 @@ import {
   isEditedWorktreeStillValid,
   resolveEditedWorktrees,
 } from '@/commands/hook/agent-stop/edited-worktrees.ts';
-import { clearGitStdoutCache } from '@/core/host/git/worktree.ts';
+import {
+  clearGitStdoutCache,
+  resolveGitWorktreeIdentity,
+  resolveMainWorktreeRoot,
+} from '@/core/host/git/worktree.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 
 import { commitFile, git, initGitRepo } from '../../../integration/specs/hook/git-test-helpers.ts';
@@ -93,6 +97,32 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     );
   });
 
+  it('matches files in subdirectories of a main checkout and a worktree linked to a bare root', async () => {
+    const main = join(root, 'main');
+    const bare = join(root, 'bare.git');
+    const linked = join(root, 'linked');
+    initGitRepo(main);
+    mkdirSync(join(main, 'src'));
+    commitFile(main, 'src/base.ts', 'export const base = 1;\n');
+    git(['clone', '--bare', main, bare], root);
+    git(['worktree', 'add', '-b', 'branch-b', linked], bare);
+
+    const file = join(main, 'src', 'base.ts');
+    expect(await resolveGitWorktreeIdentity(file)).toEqual({
+      repoRoot: main,
+      commonDir: join(main, '.git'),
+    });
+    const linkedFile = join(linked, 'src', 'base.ts');
+    const [target] = await resolveEditedWorktrees([bare, bare], [linkedFile, linkedFile]);
+    expect(target).toEqual({ cwd: linked, editedFiles: [linkedFile], branch: 'branch-b' });
+    expect(
+      await isEditedWorktreeStillValid([bare], {
+        ...target,
+        editedFiles: [linkedFile, linkedFile],
+      }),
+    ).toBe(true);
+  });
+
   it('rejects a stale worktree path replaced by an unrelated repository unless explicitly listed as a workspace root', async () => {
     const main = join(root, 'main');
     const replaced = join(root, 'replaced');
@@ -122,7 +152,7 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     const linkedFile = join(linked, 'new.ts');
     writeFileSync(linkedFile, 'export const linked = 2;\n');
 
-    // Warm gitStdoutCache with the original valid worktree topology.
+    expect(await resolveMainWorktreeRoot(linked)).toBe(main);
     const [initial] = await resolveEditedWorktrees([main], [linkedFile]);
     expect(initial).toEqual({ cwd: linked, editedFiles: [linkedFile], branch: 'branch-b' });
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(true);
@@ -140,7 +170,8 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     commitFile(linked, 'new.ts', 'export const linked = 2;\n');
 
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
-    expect(await resolveEditedWorktrees([main], [linkedFile], { fresh: true })).toEqual([]);
+    expect(await resolveMainWorktreeRoot(linked)).toBe(linked);
+    expect(await resolveEditedWorktrees([main], [linkedFile])).toEqual([]);
   });
 
   it('rejects revalidation when an edited file becomes a symlink, gitignored, or binary', async () => {

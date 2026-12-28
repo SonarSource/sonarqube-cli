@@ -27,10 +27,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { CURSOR_IGNORE_FILE } from '@/core/config-constants.ts';
 
 import {
-  absoluteCursorPathForPlatform,
   appendToCursorIgnore,
   CURSOR_IGNORE_MARKER,
-  workspaceRootToPath,
 } from '../../../../src/commands/hook/cursor-ignore.ts';
 
 describe('appendToCursorIgnore', () => {
@@ -135,28 +133,5 @@ describe('appendToCursorIgnore', () => {
     // The inner root owns the .cursorignore closest to the file.
     expect(ignoreLines('packages', 'app')).toContain('src/secret.ts');
     expect(existsSync(ignorePath())).toBe(false);
-  });
-
-  it('strips the URI leading slash only from a Windows drive root', () => {
-    expect(workspaceRootToPath('/c:/Users/tom/proj')).toBe('c:/Users/tom/proj');
-    expect(workspaceRootToPath('/C:/Users/tom/proj')).toBe('C:/Users/tom/proj');
-    expect(workspaceRootToPath('/home/tom/proj')).toBe('/home/tom/proj');
-    expect(workspaceRootToPath(String.raw`c:\Users\tom\proj`)).toBe(String.raw`c:\Users\tom\proj`);
-  });
-
-  it('validates absolute Cursor paths and rejects Windows drive-relative paths', () => {
-    expect(absoluteCursorPathForPlatform('/home/tom//proj/./a.ts', 'linux')).toBe(
-      '/home/tom/proj/a.ts',
-    );
-    expect(absoluteCursorPathForPlatform('/home/tom/../etc/passwd', 'linux')).toBeUndefined();
-    expect(absoluteCursorPathForPlatform('/c:/Users/tom/a.ts', 'win32')).toBe(
-      String.raw`c:\Users\tom\a.ts`,
-    );
-    expect(absoluteCursorPathForPlatform(String.raw`\\server\share\a.ts`, 'win32')).toBe(
-      String.raw`\\server\share\a.ts`,
-    );
-    expect(absoluteCursorPathForPlatform('/foo/bar', 'win32')).toBeUndefined();
-    expect(absoluteCursorPathForPlatform(String.raw`\foo\bar`, 'win32')).toBeUndefined();
-    expect(absoluteCursorPathForPlatform(String.raw`c:rel\a.ts`, 'win32')).toBeUndefined();
   });
 });

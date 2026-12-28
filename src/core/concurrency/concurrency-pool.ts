@@ -18,12 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-export interface PooledResult<TItem, TValue> {
-  item: TItem;
-  status: 'fulfilled' | 'rejected';
-  value?: TValue;
-  reason?: unknown;
-}
+export type PooledResult<TItem, TValue> =
+  | { item: TItem; status: 'fulfilled'; value: TValue }
+  | { item: TItem; status: 'rejected'; reason: unknown };
 
 /**
  * Runs `task` over `items` with at most `limit` concurrently in flight. Never rejects: each
@@ -31,28 +28,51 @@ export interface PooledResult<TItem, TValue> {
  * never aborts or blocks the others. Results are returned in the same order as `items`.
  */
 export async function runWithConcurrencyLimit<TItem, TValue>(
-  items: TItem[],
+  items: readonly TItem[],
   limit: number,
   task: (item: TItem, index: number) => Promise<TValue>,
 ): Promise<PooledResult<TItem, TValue>[]> {
-  const results = new Array<PooledResult<TItem, TValue>>(items.length);
+  return mapWithConcurrencyLimit(
+    items,
+    limit,
+    async (item, index): Promise<PooledResult<TItem, TValue>> => {
+      try {
+        return { item, status: 'fulfilled', value: await task(item, index) };
+      } catch (reason) {
+        return { item, status: 'rejected', reason };
+      }
+    },
+  );
+}
+
+/** Stop scheduling on failure, then propagate the first error in input order once in-flight tasks settle. */
+export async function mapWithConcurrencyLimit<TItem, TValue>(
+  items: readonly TItem[],
+  limit: number,
+  task: (item: TItem, index: number) => Promise<TValue>,
+): Promise<TValue[]> {
+  const results = new Array<TValue>(items.length);
   let nextIndex = 0;
+  let failure: { index: number; reason: unknown } | undefined;
+
+  function recordFailure(index: number, reason: unknown): void {
+    if (!failure || index < failure.index) failure = { index, reason };
+  }
 
   async function worker(): Promise<void> {
-    for (;;) {
+    while (nextIndex < items.length) {
+      if (failure) return;
       const index = nextIndex++;
-      if (index >= items.length) return;
-      const item = items[index];
       try {
-        const value = await task(item, index);
-        results[index] = { item, status: 'fulfilled', value };
+        results[index] = await task(items[index], index);
       } catch (reason) {
-        results[index] = { item, status: 'rejected', reason };
+        recordFailure(index, reason);
       }
     }
   }
 
   const workerCount = Math.min(limit, items.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  await Promise.all(Array.from({ length: workerCount }, worker));
+  if (failure) throw failure.reason;
   return results;
 }

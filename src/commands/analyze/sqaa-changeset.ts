@@ -28,8 +28,8 @@ import { resolveCurrentGitBranch, resolveGitBranchAtRepoRoot } from '@/core/host
 import { resolveGitRepoRoot } from '@/core/host/git/worktree.ts';
 import {
   canonicalizePath,
+  collectRegularFilesUnderRoots,
   isAncestorOrSelf,
-  isRegularFile,
   pathComparisonKey,
 } from '@/core/io/fs-utils.ts';
 import { spawnProcessWithTimeout } from '@/core/process/process.ts';
@@ -128,19 +128,14 @@ async function listGitAllowedFileKeys(repoRoot: string, names: string[]): Promis
 export async function filterEditedFiles(repoRoot: string, files: string[]): Promise<string[]> {
   if (!files.length) return [];
   const canonicalRoot = canonicalizePath(repoRoot);
-  const candidatesByKey = new Map<string, string>();
-  for (const file of files) {
-    if (!isRegularFile(file)) continue;
-    const canonicalFile = canonicalizePath(file);
-    if (isAncestorOrSelf(canonicalRoot, canonicalFile)) {
-      candidatesByKey.set(pathComparisonKey(canonicalFile), canonicalFile);
-    }
-  }
-  const candidates = [...candidatesByKey.values()];
-  if (!candidates.length) return [];
-  const names = candidates.map((file) => relative(canonicalRoot, file));
+  const candidates = collectRegularFilesUnderRoots(files, [canonicalRoot]);
+  if (!candidates.size) return [];
+  const names = Array.from(candidates.values(), (file) => relative(canonicalRoot, file));
   const allowed = await listGitAllowedFileKeys(canonicalRoot, names);
-  const matched = candidates.filter((file) => allowed.has(pathComparisonKey(file)));
+  const matched: string[] = [];
+  for (const [key, file] of candidates) {
+    if (allowed.has(key)) matched.push(file);
+  }
   return partitionBinary(partitionBySize(matched).files).files;
 }
 
@@ -208,6 +203,7 @@ async function runGit(
   cwd: string,
   acceptedExitCodes: number[] = [0],
 ): Promise<string> {
+  const command = args.find((arg) => !arg.startsWith('-')) ?? 'command';
   let result;
   try {
     result = await spawnProcessWithTimeout(
@@ -215,7 +211,7 @@ async function runGit(
       args,
       { cwd },
       GIT_COMMAND_TIMEOUT_MS,
-      `git ${args[0] ?? 'command'} timed out`,
+      `git ${command} timed out`,
     );
   } catch (err) {
     throw new CommandFailedError(`Failed to run git: ${(err as Error).message}`, {
@@ -225,7 +221,7 @@ async function runGit(
   }
   if (result.exitCode === null || !acceptedExitCodes.includes(result.exitCode)) {
     throw new CommandFailedError(
-      `git ${args[0]} failed (exit ${result.exitCode}): ${result.stderr}`,
+      `git ${command} failed (exit ${result.exitCode}): ${result.stderr}`,
       {
         remediationHint:
           'Ensure git is installed and available on PATH, then retry from a git repository.',

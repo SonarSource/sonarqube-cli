@@ -22,27 +22,16 @@
 // directory (see also the worktree-aware climb in `lookup-path-resolver.ts`).
 
 import { statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 
 import { canonicalizePath } from '../../io/fs-utils.ts';
 import { tryRunGit } from './exec.ts';
 
-export interface GitWorktreeQueryOptions {
-  /** Bypass the per-process stdout cache when revalidating mutable Git topology. */
-  fresh?: boolean;
-}
-
-// Per-process cache of `git` stdout keyed by (cwd, args). A single CLI invocation can
-// resolve worktree topology for the same directory more than once (e.g. the lookup-path
-// climb checks both the current and main worktree), and that topology cannot change
-// mid-invocation — so we spawn `git` at most once per distinct command. Each CLI run is
-// a fresh process, so the cache never outlives a single invocation.
+// Cache in-flight and completed lookups within a pass. Long-running hooks invalidate
+// this cache before checking topology again, including for downstream project discovery.
 const gitStdoutCache = new Map<string, Promise<string | null>>();
 
-function runGitStdout(args: string[], cwd: string, fresh = false): Promise<string | null> {
-  if (fresh) {
-    return tryRunGit(args, cwd).then((stdout) => stdout ?? null);
-  }
+function runGitStdout(args: string[], cwd: string): Promise<string | null> {
   const cacheKey = `${cwd} ${args.join(' ')}`;
   const cached = gitStdoutCache.get(cacheKey);
   if (cached !== undefined) {
@@ -53,7 +42,7 @@ function runGitStdout(args: string[], cwd: string, fresh = false): Promise<strin
   return pending;
 }
 
-/** Test-only: clear the per-process git stdout cache so mocked `git` calls aren't served stale results across test cases. */
+/** Start a new worktree discovery pass after the repository layout may have changed. */
 export function clearGitStdoutCache(): void {
   gitStdoutCache.clear();
 }
@@ -75,15 +64,8 @@ function gitSpawnCwd(contextPath: string): string {
  * (short vs long paths, slash direction, extended `\\?\` prefixes). Returns
  * `null` when git is unavailable or `contextPath` is not inside a repository.
  */
-export async function resolveGitRepoRoot(
-  contextPath: string,
-  options?: GitWorktreeQueryOptions,
-): Promise<string | null> {
-  const topLevel = await runGitStdout(
-    ['rev-parse', '--show-toplevel'],
-    gitSpawnCwd(contextPath),
-    options?.fresh,
-  );
+export async function resolveGitRepoRoot(contextPath: string): Promise<string | null> {
+  const topLevel = await runGitStdout(['rev-parse', '--show-toplevel'], gitSpawnCwd(contextPath));
   if (topLevel === null) {
     return null;
   }
@@ -91,17 +73,27 @@ export async function resolveGitRepoRoot(
   return trimmed.length > 0 ? canonicalizePath(resolve(trimmed)) : null;
 }
 
+// Resolve both paths together so an unpruned worktree replaced by another repo can be rejected.
+export async function resolveGitWorktreeIdentity(
+  contextPath: string,
+): Promise<{ repoRoot: string; commonDir: string } | null> {
+  const cwd = gitSpawnCwd(contextPath);
+  const output = await runGitStdout(['rev-parse', '--show-toplevel', '--git-common-dir'], cwd);
+  if (!output) return null;
+  const lines = output.replace(/\r?\n$/, '').split(/\r?\n/);
+  const [root, commonDir] = lines;
+  if (lines.length !== 2 || !isAbsolute(root) || !commonDir) return null;
+  return { repoRoot: canonicalizePath(root), commonDir: canonicalizePath(resolve(cwd, commonDir)) };
+}
+
 /**
  * Resolve the canonical shared Git common directory (`--git-common-dir`) for
  * `contextPath`, which is identical across a repository's main and linked
  * worktrees and distinct from any unrelated repository.
  */
-export async function resolveGitCommonDir(
-  contextPath: string,
-  options?: GitWorktreeQueryOptions,
-): Promise<string | null> {
+export async function resolveGitCommonDir(contextPath: string): Promise<string | null> {
   const cwd = gitSpawnCwd(contextPath);
-  const commonDir = await runGitStdout(['rev-parse', '--git-common-dir'], cwd, options?.fresh);
+  const commonDir = await runGitStdout(['rev-parse', '--git-common-dir'], cwd);
   if (commonDir === null) {
     return null;
   }
@@ -116,11 +108,8 @@ export async function resolveGitCommonDir(
  * worktree resolution below needs just this one git invocation. Returns null
  * when git is unavailable or `dir` is not inside a repository.
  */
-export async function listWorktreeRoots(
-  dir: string,
-  options?: GitWorktreeQueryOptions,
-): Promise<string[] | null> {
-  const listing = await runGitStdout(['worktree', 'list', '--porcelain'], dir, options?.fresh);
+export async function listWorktreeRoots(dir: string): Promise<string[] | null> {
+  const listing = await runGitStdout(['worktree', 'list', '--porcelain'], dir);
   if (listing === null) {
     return null;
   }

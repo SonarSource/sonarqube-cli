@@ -77,7 +77,10 @@ export function canonicalizePath(p: string): string {
  * call `canonicalizePath` when you need the real path.
  */
 export function pathComparisonKey(p: string): string {
-  const canonical = canonicalizePath(p);
+  return canonicalPathKey(canonicalizePath(p));
+}
+
+function canonicalPathKey(canonical: string): string {
   return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
 }
 
@@ -101,10 +104,26 @@ export function isAncestorOrSelf(ancestor: string, path: string): boolean {
 }
 
 /** True when `path` exists as a regular file (not a symlink or directory), tolerating ENOTDIR/ENOENT. */
-export function isRegularFile(path: string): boolean {
+function isRegularFile(path: string): boolean {
   try {
     return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
   } catch {
     return false;
   }
+}
+
+/** Deduplicate regular files by canonical path and exclude paths escaping the canonical roots. */
+export function collectRegularFilesUnderRoots(
+  paths: readonly string[],
+  canonicalRoots: readonly string[],
+): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const path of paths) {
+    if (!isRegularFile(path)) continue;
+    const file = canonicalizePath(path);
+    if (canonicalRoots.some((root) => isAncestorOrSelf(root, file))) {
+      files.set(canonicalPathKey(file), file);
+    }
+  }
+  return files;
 }

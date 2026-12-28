@@ -70,21 +70,27 @@ export function readTurnEdits(session: AnalysisSession, generationId: string): T
   });
 }
 
-/** Delete only read `(path, revision)` rows so newer edits survive; omit `edits` to drain the generation. */
-export function deleteTurnEdits(
-  session: AnalysisSession,
-  generationId: string,
-  edits?: readonly TurnEdit[],
-): void {
+/** Discard the entire generation when a turn is aborted. */
+export function clearTurnEdits(session: AnalysisSession, generationId: string): void {
   assertTurnEditKey(session, generationId);
   withAnalysisState((db, now) => {
     expireTurnEdits(db, now);
-    if (!edits) {
-      db.prepare(
-        'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ?',
-      ).run(session.agent, session.session_id, generationId);
-      return;
-    }
+    db.prepare(
+      'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ?',
+    ).run(session.agent, session.session_id, generationId);
+  });
+}
+
+/** Delete only the revisions read by this stop, preserving any later edits. */
+export function deleteTurnEdits(
+  session: AnalysisSession,
+  generationId: string,
+  edits: readonly TurnEdit[],
+): void {
+  assertTurnEditKey(session, generationId);
+  if (!edits.length) return;
+  withAnalysisState((db, now) => {
+    expireTurnEdits(db, now);
     const stmt = db.prepare(
       'DELETE FROM vortex_turn_edits WHERE agent = ? AND session_id = ? AND generation_id = ? AND path = ? AND revision = ?',
     );

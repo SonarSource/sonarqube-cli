@@ -30,6 +30,7 @@ import * as migrations from '@/core/vortex/deep-analysis/migrations.ts';
 import { acquireAnalysisLock } from '@/core/vortex/deep-analysis/state.ts';
 import { openTurnBaseline } from '@/core/vortex/deep-analysis/turn-baseline.ts';
 import {
+  clearTurnEdits,
   deleteTurnEdits,
   readTurnEdits,
   recordTurnEdit,
@@ -293,6 +294,11 @@ describe('deep analysis input validation', () => {
     expect(state).not.toHaveBeenCalled();
   });
 
+  it('skips the database entirely for an empty edit snapshot', () => {
+    deleteTurnEdits({ agent: 'cursor', session_id: 'chat' }, 'gen', []);
+    expect(state).not.toHaveBeenCalled();
+  });
+
   it.each(['', '   '])(
     'rejects blank turn-edit inputs before opening the database: %j',
     (blank) => {
@@ -303,7 +309,8 @@ describe('deep analysis input validation', () => {
       expect(() => recordTurnEdit(valid, blank, '/a.ts')).toThrow(CommandFailedError);
       expect(() => recordTurnEdit(valid, 'gen', blank)).toThrow(CommandFailedError);
       expect(() => readTurnEdits(valid, blank)).toThrow(CommandFailedError);
-      expect(() => deleteTurnEdits(valid, blank)).toThrow(CommandFailedError);
+      expect(() => deleteTurnEdits(valid, blank, [])).toThrow(CommandFailedError);
+      expect(() => clearTurnEdits(valid, blank)).toThrow(CommandFailedError);
       expect(state).not.toHaveBeenCalled();
     },
   );
