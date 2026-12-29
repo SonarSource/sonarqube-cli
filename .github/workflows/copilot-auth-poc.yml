@@ -18,7 +18,7 @@ jobs:
           package-manager-cache: false
       - name: Install pinned Copilot CLI
         run: |
-          NODE_USE_SYSTEM_CA=1 npm install --fetch-retries=0 --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @github/copilot@1.0.129
+          NODE_USE_SYSTEM_CA=1 npm install --registry=https://repox.jfrog.io/artifactory/api/npm/npm/ --fetch-retries=0 --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @github/copilot@1.0.129
           "$RUNNER_TEMP/cli/node_modules/.bin/copilot" --version
       - name: Verify headless inference with the repository secret alone
         shell: bash
