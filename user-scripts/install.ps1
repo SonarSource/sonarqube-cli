@@ -92,10 +92,22 @@ try {
         New-Item -ItemType Directory -Path $InstallDir | Out-Null
     }
 
+    $Updating = Test-Path -LiteralPath $Dest -PathType Leaf
     Copy-Item -Path $TmpBin -Destination $Dest -Force
     Write-Host "Installed sonar to: $Dest"
 
     Add-ToUserPath -Dir $InstallDir
+
+    if ($Updating) {
+        try {
+            & $Dest update --post-update
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning 'Could not run post-update actions.'
+            }
+        } catch {
+            Write-Warning "Could not run post-update actions: $_"
+        }
+    }
 
     Show-Completion
 }
