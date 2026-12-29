@@ -174,6 +174,7 @@ describe('initSentry', () => {
 
       expect(names).not.toContain('Express');
       expect(names).not.toContain('Hono');
+      expect(names).not.toContain('Console');
       expect(names.every((name) => ENABLED_INTEGRATIONS.has(name))).toBe(true);
       // Guards against a typo in the allowlist silently dropping an integration.
       expect(names).toContain('OnUncaughtException');

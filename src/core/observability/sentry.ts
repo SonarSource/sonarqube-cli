@@ -40,7 +40,6 @@ export const ENABLED_INTEGRATIONS = new Set([
   'RequestData',
   'NodeSystemError',
   'ConversationId',
-  'Console',
   'Http',
   'Fetch',
   'OnUncaughtException',
