@@ -142,11 +142,11 @@ export async function flushSentry(): Promise<void> {
 /**
  * Strip what can identify the user before the event is transmitted: the host name, the home
  * directory, which becomes '~', requested URLs, of which only SonarQube endpoints are kept, and
- * error messages that can quote paths or input.
+ * error messages and thrown objects, which can quote paths or input.
  */
 function scrubPii(event: ErrorEvent, hint: EventHint): ErrorEvent {
   delete event.server_name;
-  scrubErrorDetails(event, withCauses(hint.originalException));
+  scrubErrorDetails(event, hint.originalException);
   for (const { data } of event.breadcrumbs ?? []) {
     if (data) scrubRequestUrl(data);
   }
@@ -163,27 +163,21 @@ function withCauses(error: unknown): Error[] {
   return errors;
 }
 
-function scrubErrorDetails(event: ErrorEvent, errors: Error[]): void {
-  const safeMessages = new Set(errors.filter(hasSafeMessage).map(({ message }) => message));
+function scrubErrorDetails(event: ErrorEvent, error: unknown): void {
   for (const exception of event.exception?.values ?? []) {
-    if (exception.value !== undefined && !safeMessages.has(exception.value)) {
-      delete exception.value;
-    }
+    delete exception.value;
   }
-
+  // Sentry copies thrown objects that are not errors here.
+  delete event.extra;
   // Sentry copies every property of a system error here, including the arguments of a failed process.
   delete event.contexts?.node_system_error;
-  const code = errors.map(errorCode).find((code) => code !== undefined);
+
+  const code = withCauses(error)
+    .map(errorCode)
+    .find((code) => code !== undefined);
   if (code !== undefined) {
     event.tags = { ...event.tags, error_code: code };
   }
-}
-
-const ENGINE_ERRORS = [TypeError, RangeError, ReferenceError];
-
-/** The engine's own messages name only code, except those with a `code`, such as ERR_INVALID_URL. */
-function hasSafeMessage(error: Error): boolean {
-  return ENGINE_ERRORS.some((type) => error instanceof type) && !('code' in error);
 }
 
 function errorCode(error: Error): string | undefined {

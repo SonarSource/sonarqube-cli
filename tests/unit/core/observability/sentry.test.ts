@@ -461,12 +461,11 @@ describe('scrubPii', () => {
       const home = homedir();
       const event: ErrorEvent = {
         type: undefined,
-        extra: { cwd: `${home}/project`, note: 'no path here' },
+        contexts: { app: { cwd: `${home}/project`, note: 'no path here' } },
       };
       const result = beforeSend(event, {});
 
-      expect((result.extra as Record<string, string>).cwd).toBe('~/project');
-      expect((result.extra as Record<string, string>).note).toBe('no path here');
+      expect(result.contexts!.app).toEqual({ cwd: '~/project', note: 'no path here' });
     });
 
     it('scrubs strings inside arrays', () => {
@@ -476,11 +475,11 @@ describe('scrubPii', () => {
       const home = homedir();
       const event: ErrorEvent = {
         type: undefined,
-        extra: { paths: [`${home}/a`, `${home}/b`, 'unrelated'] },
+        contexts: { app: { paths: [`${home}/a`, `${home}/b`, 'unrelated'] } },
       };
       const result = beforeSend(event, {});
 
-      expect((result.extra as Record<string, string[]>).paths).toEqual(['~/a', '~/b', 'unrelated']);
+      expect(result.contexts!.app).toEqual({ paths: ['~/a', '~/b', 'unrelated'] });
     });
 
     it('scrubs a realistic production event across all string fields', () => {
@@ -500,7 +499,7 @@ describe('scrubPii', () => {
           ],
         },
         breadcrumbs: [{ message: `loading config from ${home}/.sonar` }],
-        extra: { configPath: `${home}/.sonar/state.json` },
+        contexts: { app: { configPath: `${home}/.sonar/state.json` } },
       };
       const result = beforeSend(event, {});
 
@@ -508,7 +507,7 @@ describe('scrubPii', () => {
         '~/project/src/core/state/state-manager.ts',
       );
       expect(result.breadcrumbs![0].message).toBe('loading config from ~/.sonar');
-      expect((result.extra as Record<string, string>).configPath).toBe('~/.sonar/state.json');
+      expect(result.contexts!.app).toEqual({ configPath: '~/.sonar/state.json' });
     });
   });
 
@@ -522,17 +521,9 @@ describe('scrubPii', () => {
       );
     }
 
-    it.each([new TypeError('x is undefined'), new RangeError('too deep'), new ReferenceError('y')])(
-      'keeps the message of %p',
-      (error) => {
-        expect(scrubError(error).exception!.values).toEqual([
-          { type: error.name, value: error.message },
-        ]);
-      },
-    );
-
     it.each([
       new Error('project key "secret" is invalid'),
+      new TypeError("Invalid header name: 'secret name'"),
       new SyntaxError('Unexpected identifier "secret"'),
       Object.assign(new TypeError('"secret" cannot be parsed as a URL'), {
         code: 'ERR_INVALID_URL',
@@ -550,10 +541,7 @@ describe('scrubPii', () => {
 
       const result = scrubError(new TypeError('bug', { cause }), { exception: { values } });
 
-      expect(result.exception!.values).toEqual([
-        { type: 'Error' },
-        { type: 'TypeError', value: 'bug' },
-      ]);
+      expect(result.exception!.values).toEqual([{ type: 'Error' }, { type: 'TypeError' }]);
       expect(result.tags).toEqual({ error_code: 'EACCES' });
     });
 
@@ -561,7 +549,19 @@ describe('scrubPii', () => {
       const error = new TypeError('bug');
       error.cause = error;
 
-      expect(scrubError(error).exception!.values).toEqual([{ type: 'TypeError', value: 'bug' }]);
+      expect(scrubError(error).exception!.values).toEqual([{ type: 'TypeError' }]);
+    });
+
+    it('drops a thrown object that is not an error', () => {
+      initSentry();
+      const originalException = { token: 'secret' };
+
+      const result = captureBeforeSend()(
+        { type: undefined, extra: { __serialized__: originalException } },
+        { originalException },
+      );
+
+      expect(JSON.stringify(result)).not.toContain('secret');
     });
 
     it('drops the command line of a failed process', () => {
