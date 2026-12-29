@@ -25,6 +25,7 @@ import { IS_WINDOWS } from '../../integration/harness';
 
 const CLAUDE_CODE_API_KEY = process.env.CLAUDE_CODE_API_KEY;
 const CLAUDE_INSTALL_TIMEOUT_MS = 60_000;
+const CLAUDE_VERSION_TIMEOUT_MS = 30_000;
 
 export interface SetupOptions {
   env: Record<string, string>;
@@ -52,6 +53,8 @@ export function setupClaude(options: SetupOptions): Claude {
     ANTHROPIC_API_KEY: apiKey,
   };
   const claudeBinary = installClaudeCode({ ...options, env });
+  const version = spawnSyncText([claudeBinary, '--version'], env, CLAUDE_VERSION_TIMEOUT_MS);
+  console.log(`Claude Code version: ${version.stdout.trim()}`);
   return new Claude(claudeBinary, { ANTHROPIC_API_KEY: apiKey });
 }
 

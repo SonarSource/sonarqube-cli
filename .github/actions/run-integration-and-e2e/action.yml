@@ -177,6 +177,8 @@ runs:
         SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
       run: |
         : "${HB_CODEX_API_KEY:?Missing Harbor Codex key}"
+        : "${CLAUDE_CODE_API_KEY:?Missing Claude Code key}"
+        : "${SONARQUBE_CLI_E2E_TOKEN:?Missing staging token}"
         bun run test:e2e
 
     - name: Install latest Codex for hook compatibility tests (Linux)
@@ -214,6 +216,8 @@ runs:
         SONARQUBE_CLI_E2E_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).SONARQUBE_CLI_E2E_TOKEN }}
       run: |
         : "${HB_CODEX_API_KEY:?Missing Harbor Codex key}"
+        : "${CLAUDE_CODE_API_KEY:?Missing Claude Code key}"
+        : "${SONARQUBE_CLI_E2E_TOKEN:?Missing staging token}"
         SONARQUBE_CLI_USE_COVERAGE=1 bun run test:e2e
 
     - name: Merge integration coverage (Linux)

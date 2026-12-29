@@ -37,6 +37,14 @@ import {
   POST_UPDATE_TRIGGER_COMMAND,
 } from '../../_common/isolated-cli-env.js';
 import { IS_WINDOWS, TestHarness } from '../../integration/harness';
+import { startModelProxy } from '../_common/model-proxy';
+import {
+  CODE_WITH_ISSUE,
+  EDITED_FILE,
+  EXPECTED_FINDING,
+  integrateWithVortex,
+  vortexStaging,
+} from '../_common/vortex-edit';
 import {
   ALLOWLISTED_CAG_ORG_KEY,
   buildCompressibleGradleStdout,
@@ -80,6 +88,7 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
 
     testSuite();
     contextAugmentationHookSuite();
+    vortexAnalysisSuite();
 
     function testSuite() {
       describe(`Claude Code should consider hooks installed via 'sonar integrate claude'`, () => {
@@ -262,6 +271,64 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
           },
           { timeout: 180_000 },
         );
+      });
+    }
+
+    function vortexAnalysisSuite() {
+      describe.skipIf(!vortexStaging.hasCredentials)(
+        'Vortex analysis of a real Claude edit',
+        () => {
+          let harness: TestHarness;
+
+          beforeAll(async () => {
+            harness = await TestHarness.create();
+            await integrateWithVortex(harness, 'claude');
+          });
+
+          afterAll(async () => {
+            await harness.dispose();
+          });
+
+          it('delivers the finding for a Write edit to the model', async () => {
+            const proxy = anthropicProxy();
+            try {
+              const { diagnostic } = await claude.run(
+                `Use the Write tool exactly once to create ${join(harness.cwd.path, EDITED_FILE)} with exactly this content, then stop. ` +
+                  `The unreachable code is intentional, so do not fix it.\n\n${CODE_WITH_ISSUE}`,
+                {
+                  args: ['--tools', 'Write', '--allowedTools', 'Write', '--max-turns', '5'],
+                  cwd: harness.cwd.path,
+                  env: harness.env({
+                    extraEnv: {
+                      ...vortexStaging.cliEnv,
+                      DISABLE_AUTOUPDATER: '1',
+                      ANTHROPIC_BASE_URL: proxy.url,
+                    },
+                  }),
+                },
+              );
+
+              expect(harness.cwd.exists(EDITED_FILE), diagnostic).toBe(true);
+              expect(proxy.requests.join('\n'), diagnostic).toMatch(EXPECTED_FINDING);
+            } finally {
+              await proxy.stop();
+            }
+          });
+        },
+      );
+    }
+
+    function anthropicProxy() {
+      return startModelProxy({
+        path: '/v1/messages',
+        upstreamUrl: 'https://api.anthropic.com/v1/messages?beta=true',
+        upstreamHeaders: ({ headers }) =>
+          Object.fromEntries(
+            ['x-api-key', 'anthropic-version', 'anthropic-beta'].map((name) => [
+              name,
+              headers.get(name) ?? '',
+            ]),
+          ),
       });
     }
 
