@@ -18,16 +18,19 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { CliErrorBase, NetworkConfigError } from '@/core/errors.ts';
+import { HTTP_STATUS_FORBIDDEN } from '@/core/server/http-constants.ts';
+
+/** A failed request to SonarQube. */
+export abstract class CliHttpError extends CliErrorBase {}
+
 /**
  * Wraps a failure that happened before a response was received at all: the request
  * never reached the server, or never came back (DNS/TLS/proxy failure, connection
  * refused, timeout, abort). Distinct from every other error in this file, which is
  * built from an actual HTTP response.
  */
-import { NetworkConfigError } from '@/core/errors.ts';
-import { HTTP_STATUS_FORBIDDEN } from '@/core/server/http-constants.ts';
-
-export class TransportError extends Error {
+export class TransportError extends CliHttpError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'TransportError';
@@ -35,7 +38,7 @@ export class TransportError extends Error {
 }
 
 /** Thrown by the API client on HTTP 429 (Too Many Requests). */
-export class RateLimitError extends Error {
+export class RateLimitError extends CliHttpError {
   constructor(message = 'Rate limit reached (429). Wait a moment and try again.') {
     super(message);
     this.name = 'RateLimitError';
@@ -43,7 +46,7 @@ export class RateLimitError extends Error {
 }
 
 /** Thrown by the API client on HTTP 503 (Service Unavailable). */
-export class ServiceUnavailableError extends Error {
+export class ServiceUnavailableError extends CliHttpError {
   constructor(message = 'Server busy (503). The service is temporarily unavailable.') {
     super(message);
     this.name = 'ServiceUnavailableError';
@@ -51,7 +54,7 @@ export class ServiceUnavailableError extends Error {
 }
 
 /** Thrown by the API client on HTTP 400 (Bad Request) for structured SQAA/API errors. */
-export class BadRequestError extends Error {
+export class BadRequestError extends CliHttpError {
   readonly code?: string;
   readonly meta?: Record<string, unknown>;
   /** Every `errors[].msg` of the response body, in order; `message` carries only one of them. */
@@ -72,7 +75,7 @@ export class BadRequestError extends Error {
 }
 
 /** Thrown by the API client on any 5xx response other than 503 (Service Unavailable). */
-export class ServerError extends Error {
+export class ServerError extends CliHttpError {
   readonly status: number;
 
   constructor(status: number, message: string) {
@@ -83,7 +86,7 @@ export class ServerError extends Error {
 }
 
 /** Thrown by the API client on a GET HTTP 403 or 404 response. */
-export class AccessDeniedError extends Error {
+export class AccessDeniedError extends CliHttpError {
   readonly status: number;
 
   constructor(status: number) {
@@ -104,7 +107,7 @@ export function isForbiddenRead(error: unknown): error is AccessDeniedError {
 }
 
 /** Thrown by the API client on any response status not classified by one of the above. */
-export class UnexpectedApiError extends Error {
+export class UnexpectedApiError extends CliHttpError {
   readonly status: number;
 
   constructor(status: number, message: string) {
@@ -122,7 +125,7 @@ export interface RequestPayloadTooLargeMeta {
 }
 
 /** Thrown by the API client on any HTTP 403 (Forbidden) POST, PATCH or DELETE response. */
-export class ForbiddenApiError extends Error {
+export class ForbiddenApiError extends CliHttpError {
   constructor(body: string) {
     super(body);
     this.name = 'ForbiddenApiError';
@@ -130,7 +133,7 @@ export class ForbiddenApiError extends Error {
 }
 
 /** Thrown when the SQAA analysis endpoint returns 403 — Agentic Pack entitlement revoked. */
-export class SqaaForbiddenError extends Error {
+export class SqaaForbiddenError extends CliHttpError {
   constructor() {
     super('Vortex analysis is not available on this connection (403 Forbidden).');
     this.name = 'SqaaForbiddenError';
@@ -138,7 +141,7 @@ export class SqaaForbiddenError extends Error {
 }
 
 /** Thrown by the API client on HTTP 413 (Payload Too Large) for SQAA requests. */
-export class RequestPayloadTooLargeError extends Error {
+export class RequestPayloadTooLargeError extends CliHttpError {
   readonly code?: RequestPayloadTooLargeCode;
   readonly meta?: RequestPayloadTooLargeMeta;
 

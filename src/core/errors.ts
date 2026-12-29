@@ -18,21 +18,24 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-export class ApiCallError extends Error {
+/** An expected failure. Every error a command throws that is not one is reported to Sentry. */
+export abstract class CliErrorBase extends Error {}
+
+export class ApiCallError extends CliErrorBase {
   constructor(message: string) {
     super(message);
     this.name = 'ApiCallError';
   }
 }
 
-export class NetworkConfigError extends Error {
+export class NetworkConfigError extends CliErrorBase {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'NetworkConfigError';
   }
 }
 
-export class ProjectOrganizationError extends Error {
+export class ProjectOrganizationError extends CliErrorBase {
   constructor(
     readonly projectKey: string,
     readonly expectedOrganization: string,
@@ -47,7 +50,7 @@ export class ProjectOrganizationError extends Error {
   }
 }
 
-export class CryptographicError extends Error {
+export class CryptographicError extends CliErrorBase {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'CryptographicError';

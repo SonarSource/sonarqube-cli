@@ -75,7 +75,7 @@ export async function readTokenFromStdin(
       if (settled) return;
       settled = true;
       cleanup();
-      reject(new Error(message));
+      reject(new CommandFailedError(message));
     };
     const onData = (chunk: string | Buffer) => {
       if (settled) return;
@@ -93,7 +93,7 @@ export async function readTokenFromStdin(
       cleanup();
       const token = Buffer.concat(chunks).toString('utf-8').trim();
       if (!token) {
-        reject(new Error('No token was provided on standard input.'));
+        reject(new CommandFailedError('No token was provided on standard input.'));
         return;
       }
       resolve(token);

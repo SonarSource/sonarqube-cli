@@ -20,10 +20,12 @@
 
 // Fails on purpose, so tests can check what reaches Sentry.
 
+import { readFileSync } from 'node:fs';
+
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import { ProjectsClient } from '@/core/server/projects.ts';
 
-export const CRASH_KINDS = ['command', 'timer', 'rejection'] as const;
+export const CRASH_KINDS = ['command', 'file', 'timer', 'rejection'] as const;
 export type CrashKind = (typeof CRASH_KINDS)[number];
 
 export async function crash(ctx: CommandInvocationContext, kind: CrashKind): Promise<void> {
@@ -41,6 +43,9 @@ export async function crash(ctx: CommandInvocationContext, kind: CrashKind): Pro
   switch (kind) {
     case 'command':
       throw bug;
+    case 'file':
+      readFileSync('private-project/missing-file');
+      break;
     case 'timer':
       setTimeout(() => {
         throw bug;

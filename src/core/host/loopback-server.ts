@@ -22,6 +22,7 @@
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 
+import { CommandFailedError } from '../commands/command-error.ts';
 import { AUTH_PORT_COUNT, AUTH_PORT_START } from '../config-constants.ts';
 import logger from '../observability/logger.ts';
 
@@ -198,7 +199,7 @@ export async function startLoopbackServer(
   }
 
   if (bound === null) {
-    throw new Error(
+    throw new CommandFailedError(
       `No available port in SonarLint range ${AUTH_PORT_START}-${AUTH_PORT_START + AUTH_PORT_COUNT - 1}`,
     );
   }

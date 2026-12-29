@@ -26,6 +26,8 @@ import type { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
 
+import { CliErrorBase } from '@/core/errors.ts';
+
 export type StdioMode = 'pipe' | 'ignore' | 'inherit';
 
 export interface SpawnOptions {
@@ -69,7 +71,7 @@ interface InternalSpawnOptions extends SpawnOptions {
 }
 
 /** A child did not finish before its deadline. Distinct from "the program is not installed". */
-export class ProcessTimedOutError extends Error {
+export class ProcessTimedOutError extends CliErrorBase {
   constructor(message: string) {
     super(message);
     this.name = 'ProcessTimedOutError';
