@@ -33,6 +33,11 @@ jobs:
             "$RUNNER_TEMP/copilot" --no-auto-update --no-ask-user \
             --disable-builtin-mcps --deny-tool='*' --silent \
             -p 'Reply with exactly READY and nothing else. Do not use tools.' >reply 2>errors; then
+            for indicator in '401' '403' '404' '429' 'expired' 'revoked' 'invalid' 'authenticate' 'login' 'not logged' 'unauthorized' 'permission' 'access denied' 'bad credentials' 'certificate' 'fetch failed' 'network' 'unknown option' 'required argument' 'not allowed' 'no models' 'quota' 'billing' 'subscription' 'not authorized' 'unsupported' 'failed to get' 'ENOENT' 'ECONN' 'unable to verify' 'proxy' 'trust this folder' 'token is' 'no access' 'not enabled' 'not found' 'sign in' 'not authenticated'; do
+              if grep -riFq "$indicator" errors reply .copilot/logs 2>/dev/null; then
+                echo "Diagnostic category matched: $indicator"
+              fi
+            done
             if grep -Eqi '401|bad credentials|invalid token|authentication failed' errors reply; then
               echo '::error::Copilot reported an authentication error'
             elif grep -Eqi '403|forbidden|entitlement|subscription' errors reply; then
