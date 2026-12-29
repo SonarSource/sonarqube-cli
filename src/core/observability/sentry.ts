@@ -52,17 +52,18 @@ export const ENABLED_INTEGRATIONS = new Set([
 ]);
 
 /**
- * Initialize Sentry if the user has opted in and egress is production.
+ * Initialize Sentry if the user has opted in and egress is not off.
  *
  * Error reporting has no switch of its own: `telemetry.enabled` governs both.
  */
 export function initSentry(): void {
-  if (!isTelemetryEnabled() || resolveTelemetryEgress().kind !== 'production') return;
+  const egress = resolveTelemetryEgress();
+  if (!isTelemetryEnabled() || egress.kind === 'off') return;
 
   const environment = process.env.SONARSOURCE_DOGFOODING === '1' ? 'dogfood' : 'production';
 
   Sentry.init({
-    dsn: SENTRY_DSN,
+    dsn: egress.kind === 'production' ? SENTRY_DSN : `http://test@127.0.0.1:${egress.port}/1`,
     environment,
     release: process.env.SONARQUBE_CLI_VERSION,
     integrations: (integrations) =>

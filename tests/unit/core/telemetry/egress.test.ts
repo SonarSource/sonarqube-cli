@@ -67,6 +67,22 @@ describe('resolveTelemetryEgress()', () => {
     },
   );
 
+  it('sends errors to a local port for sentry-loopback', () => {
+    process.env[ENV_TELEMETRY_EGRESS] = 'sentry-loopback:4321';
+    expect(resolveTelemetryEgress()).toEqual({ kind: 'sentry-loopback', port: 4321 });
+  });
+
+  it.each([
+    ['sentry-loopback'],
+    ['sentry-loopback:'],
+    ['sentry-loopback:1@evil.example'],
+    ['sentry-loopback:0'],
+    ['sentry-loopback:65536'],
+  ])('is off for the malformed value %p', (value) => {
+    process.env[ENV_TELEMETRY_EGRESS] = value;
+    expect(resolveTelemetryEgress().kind).toBe('off');
+  });
+
   it('is not memoized across calls', () => {
     delete process.env[ENV_TELEMETRY_EGRESS];
     expect(resolveTelemetryEgress().kind).toBe('production');
@@ -85,6 +101,12 @@ describe('test isolation defaults', () => {
 
     expect(env[ENV_DO_NOT_TRACK]).toBe('0');
     expect(env[ENV_TELEMETRY_EGRESS]).toBe(TELEMETRY_EGRESS_OFF);
+  });
+
+  it('lets a test point Sentry at a local fake server', () => {
+    const env = applyIsolatedSpawnEnv({ [ENV_TELEMETRY_EGRESS]: 'sentry-loopback:4321' });
+
+    expect(env[ENV_TELEMETRY_EGRESS]).toBe('sentry-loopback:4321');
   });
 
   it('refuses a caller-supplied egress override', () => {

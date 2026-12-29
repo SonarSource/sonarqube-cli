@@ -40,6 +40,7 @@ import { commitStatsFacts } from '@/core/stats/facts.ts';
 import { commitTelemetryFacts, flushTelemetry, TELEMETRY_FLUSH_MODE_ENV } from '@/core/telemetry';
 import { resolveAgentSessionId } from '@/core/telemetry/agent-session.ts';
 import { buildCommandFacts } from '@/core/telemetry/command-executed.ts';
+import { resolveTelemetryEgress } from '@/core/telemetry/egress.ts';
 import { resolveInvocationAuthForTelemetry } from '@/core/telemetry/identity.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
@@ -86,6 +87,7 @@ import {
 } from './config/list.ts';
 import { setConfig } from './config/set.ts';
 import { unsetConfig } from './config/unset.ts';
+import { crash, CRASH_KINDS, type CrashKind } from './crash.ts';
 import type { HookCommandResult } from './hook/hook-command-result.ts';
 import { registerHookCommands } from './hook-commands.ts';
 import { supportedIntegrations } from './integrate';
@@ -457,6 +459,13 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     COMMAND_TREE.command('flush-telemetry', { hidden: true }).anonymousAction((_ctx) =>
       flushTelemetry(),
     );
+  }
+
+  // Hidden crash command — only registered when tests send Sentry events to a local fake server.
+  if (resolveTelemetryEgress().kind === 'sentry-loopback') {
+    COMMAND_TREE.command('crash', { hidden: true })
+      .addArgument(new Argument('<kind>').choices(CRASH_KINDS))
+      .anonymousAction((ctx, kind: CrashKind) => crash(ctx, kind));
   }
 
   COMMAND_TREE.hook('preAction', async (_thisCommand, actionCommand) => {
