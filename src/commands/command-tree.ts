@@ -461,8 +461,8 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     );
   }
 
-  // Hidden crash command — only registered when tests send Sentry events to a local fake server.
-  if (resolveTelemetryEgress().kind === 'sentry-loopback') {
+  // Hidden crash command — only registered when tests use a local fake server.
+  if (resolveTelemetryEgress().kind === 'loopback') {
     COMMAND_TREE.command('crash', { hidden: true })
       .addArgument(new Argument('<kind>').choices(CRASH_KINDS))
       .anonymousAction((ctx, kind: CrashKind) => crash(ctx, kind));

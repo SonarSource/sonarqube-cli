@@ -18,20 +18,20 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// Runs the production Sentry setup of the compiled binary against a fake Sentry server.
+// Runs the production Sentry setup of the compiled binary against a fake server.
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { TestHarness } from '../../harness';
-import type { FakeSentryServer } from '../../harness/fake-sentry-server.ts';
+import type { FakeObservabilityServer } from '../../harness/fake-observability-server.ts';
 
 describe('Sentry reporting', () => {
   let harness: TestHarness;
-  let sentry: FakeSentryServer;
+  let backend: FakeObservabilityServer;
 
   beforeEach(async () => {
     harness = await TestHarness.create();
-    sentry = harness.newFakeSentryServer();
+    backend = harness.newFakeObservabilityServer();
   });
 
   afterEach(async () => {
@@ -43,8 +43,8 @@ describe('Sentry reporting', () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr.trim()).toBe('❌ deliberate crash');
-    expect(sentry.events).toHaveLength(1);
-    const exception = sentry.events[0].exception?.values?.[0];
+    expect(backend.sentryEvents).toHaveLength(1);
+    const exception = backend.sentryEvents[0].exception?.values?.[0];
     expect(exception?.type).toBe('TypeError');
     expect(exception?.value).toBeUndefined();
     expect(exception?.stacktrace?.frames).not.toBeEmpty();
@@ -54,8 +54,8 @@ describe('Sentry reporting', () => {
     const result = await harness.run('crash file');
 
     expect(result.stderr).toContain('missing-file');
-    expect(sentry.events).toHaveLength(1);
-    const [event] = sentry.events;
+    expect(backend.sentryEvents).toHaveLength(1);
+    const [event] = backend.sentryEvents;
     expect(event.tags?.error_code).toBe('ENOENT');
     expect(event.exception?.values?.[0].stacktrace?.frames).not.toBeEmpty();
     expect(JSON.stringify(event)).not.toContain('missing-file');
@@ -69,10 +69,10 @@ describe('Sentry reporting', () => {
 
     expect(result.stderr).toContain('deliberate crash');
     expect(result.stderr).not.toMatch(/sentry/i);
-    expect(sentry.events).toHaveLength(1);
-    expect(sentry.events[0].level).toBe(level as 'fatal' | 'error');
-    expect(sentry.events[0].release).toMatch(/^\d+\.\d+\.\d+/);
-    const exception = sentry.events[0].exception?.values?.[0];
+    expect(backend.sentryEvents).toHaveLength(1);
+    expect(backend.sentryEvents[0].level).toBe(level as 'fatal' | 'error');
+    expect(backend.sentryEvents[0].release).toMatch(/^\d+\.\d+\.\d+/);
+    const exception = backend.sentryEvents[0].exception?.values?.[0];
     expect(exception?.type).toBe('TypeError');
     expect(exception?.value).toBeUndefined();
     expect(exception?.stacktrace?.frames).not.toBeEmpty();
@@ -84,8 +84,8 @@ describe('Sentry reporting', () => {
 
     await harness.run('crash rejection');
 
-    expect(sentry.events).toHaveLength(1);
-    const [event] = sentry.events;
+    expect(backend.sentryEvents).toHaveLength(1);
+    const [event] = backend.sentryEvents;
     expect(event.server_name).toBeUndefined();
     const request = event.breadcrumbs?.find(({ data }) => data?.url === '/api/components/search');
     expect(request?.data).toMatchObject({ method: 'GET', status_code: 200 });
@@ -100,8 +100,8 @@ describe('Sentry reporting', () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('Not authenticated');
     expect(result.stderr).not.toMatch(/sentry/i);
-    expect(sentry.sessionStatuses).toContain('exited');
-    expect(sentry.events).toEqual([]);
+    expect(backend.sentrySessionStatuses).toContain('exited');
+    expect(backend.sentryEvents).toEqual([]);
   });
 
   it('writes nothing to stderr when the command succeeds', async () => {
@@ -109,22 +109,22 @@ describe('Sentry reporting', () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toBe('');
-    expect(sentry.sessionStatuses).toContain('exited');
-    expect(sentry.events).toEqual([]);
+    expect(backend.sentrySessionStatuses).toContain('exited');
+    expect(backend.sentryEvents).toEqual([]);
   });
 
   it.each(['command', 'timer', 'rejection'])(
     'sends nothing about a %s crash when the user opted out',
     async (kind) => {
       await harness.run('config set telemetry.enabled false');
-      sentry.sessionStatuses.length = 0;
+      backend.sentrySessionStatuses.length = 0;
 
       const result = await harness.run(`crash ${kind}`);
 
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain('deliberate crash');
-      expect(sentry.sessionStatuses).toEqual([]);
-      expect(sentry.events).toEqual([]);
+      expect(backend.sentrySessionStatuses).toEqual([]);
+      expect(backend.sentryEvents).toEqual([]);
     },
   );
 });

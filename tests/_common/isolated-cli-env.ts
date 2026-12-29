@@ -48,7 +48,7 @@ export const ISOLATED_CLI_SPAWN_ENV: Record<string, string> = {
 /**
  * Overlay the isolation defaults on a spawn environment. Isolation wins over caller-supplied
  * values, except that a test may set DO_NOT_TRACK=0 to exercise the telemetry pipeline, or
- * point Sentry at a fake server on this machine.
+ * point telemetry and Sentry at a fake server on this machine.
  */
 export function applyIsolatedSpawnEnv(env: Record<string, string>): Record<string, string> {
   const spawnEnv: Record<string, string> = { ...env, ...ISOLATED_CLI_SPAWN_ENV };
@@ -57,7 +57,7 @@ export function applyIsolatedSpawnEnv(env: Record<string, string>): Record<strin
     spawnEnv[ENV_DO_NOT_TRACK] = '0';
   }
 
-  if (resolveTelemetryEgress(env[ENV_TELEMETRY_EGRESS] ?? '').kind === 'sentry-loopback') {
+  if (resolveTelemetryEgress(env[ENV_TELEMETRY_EGRESS] ?? '').kind === 'loopback') {
     spawnEnv[ENV_TELEMETRY_EGRESS] = env[ENV_TELEMETRY_EGRESS];
   }
 
