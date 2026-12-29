@@ -451,6 +451,20 @@ describe('global-integrations migration', () => {
   );
 
   it(
+    'does not retry a project migration on update --post-update when the CLI version is current',
+    async () => {
+      await authenticateAgainstFakeServer();
+      seedProjectScopedInstall(claudeIntegration);
+
+      const result = await harness.run('update --post-update');
+
+      expect(result.exitCode).toBe(0);
+      expect(recordedScopes('claude-code')).toEqual(['project']);
+    },
+    { timeout: TEST_TIMEOUT },
+  );
+
+  it(
     'does not migrate during sonar update status',
     async () => {
       // The `update status` subcommand only reports a version; it must not rewrite integrations.

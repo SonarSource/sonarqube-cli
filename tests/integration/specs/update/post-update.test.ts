@@ -50,6 +50,7 @@ import { getDefaultState } from '@/core/state/state.ts';
 
 import { version as CURRENT_VERSION } from '../../../../package.json';
 import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.js';
+import { readCommandEvents } from '../../../_common/telemetry-helpers.ts';
 import { hookScriptName, IS_WINDOWS, TestHarness } from '../../harness';
 import { expectVortexHookInstalled, readCagInvocations } from '../../harness/cag-helpers';
 import type { Dir } from '../../harness/dir';
@@ -151,6 +152,31 @@ describe('post-update migration', () => {
 
   afterEach(async () => {
     await harness.dispose();
+  });
+
+  it('runs migrations without starting another update', async () => {
+    harness.state().withCliVersion('0.5.0');
+
+    const result = await harness.run('update --post-update');
+
+    expect(result.exitCode).toBe(0);
+    expect((harness.stateJsonFile.asJson() as CliState).config.cliVersion).toBe(CURRENT_VERSION);
+  });
+
+  it('records no command event for update --post-update', async () => {
+    harness.state().withTelemetryEnabled().withCliVersion('0.5.0');
+
+    const result = await harness.run('update --post-update');
+
+    expect(result.exitCode).toBe(0);
+    expect(readCommandEvents(harness.sonarUserHome.path)).toHaveLength(0);
+  });
+
+  it('hides --post-update from update help', async () => {
+    const result = await harness.run('update --help');
+
+    expect(result.stdout).toContain('--force');
+    expect(result.stdout).not.toContain('--post-update');
   });
 
   it.each([false, true])(

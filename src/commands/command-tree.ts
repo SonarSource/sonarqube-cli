@@ -309,7 +309,11 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       thisCommand: Command,
       actionCommand: Command,
     ): Promise<void> => {
-      if (thisCommand.opts().status || actionCommand.name() === 'status') {
+      if (
+        thisCommand.opts().postUpdate ||
+        thisCommand.opts().status ||
+        actionCommand.name() === 'status'
+      ) {
         return;
       }
       await migrateAgentIntegrationsToGlobalScopeSafely(postUpdateDeps);
@@ -325,7 +329,12 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       .enablePositionalOptions()
       .rejectUnknownSubcommands()
       .option('--force', 'Install the latest version even if already up to date')
-      .anonymousAction((ctx, options: UpdateVersionOptions) => updateVersion(options, ctx))
+      .addOption(new SonarOption('--post-update').hideHelp())
+      .anonymousAction((ctx, options: UpdateVersionOptions) => {
+        // The root preAction hook already ran the migrations.
+        if (options.postUpdate) return;
+        return updateVersion(options, ctx);
+      })
       .hook('preAction', retryGlobalIntegrationsMigration);
 
     updateCommand
@@ -493,6 +502,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
 
   COMMAND_TREE.hook('postAction', async (_thisCommand, actionCommand) => {
     const command = actionCommand as SonarCommand;
+    if (command.opts().postUpdate) return;
     commitStatsFacts(command.invocationContext?.statsFacts() ?? []);
     const handlerFacts = command.invocationContext?.telemetryFacts() ?? [];
     await commitTelemetryFacts([...handlerFacts, ...(await buildCommandFacts(command))], {
