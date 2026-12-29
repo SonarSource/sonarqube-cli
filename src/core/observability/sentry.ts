@@ -24,6 +24,7 @@ import type { ErrorEvent, EventHint } from '@sentry/bun';
 import * as Sentry from '@sentry/bun';
 
 import { buildRequest, fetchAuthenticated } from '@/core/server/fetch.ts';
+import { sonarEndpointOf } from '@/core/server/sonar-base-urls.ts';
 import { resolveTelemetryEgress } from '@/core/telemetry/egress.ts';
 import { isTelemetryEnabled } from '@/core/telemetry/enabled.ts';
 import { getOrCreateUserId } from '@/core/telemetry/user.ts';
@@ -133,12 +134,24 @@ export async function flushSentry(): Promise<void> {
 }
 
 /**
- * Strip the user's home directory from all stack frame filenames before
- * the event is transmitted, replacing it with '~'.
+ * Strip what can identify the user before the event is transmitted: the host name, the home
+ * directory, which becomes '~', and requested URLs, of which only SonarQube endpoints are kept.
  */
 function scrubPii(event: ErrorEvent, _hint: EventHint): ErrorEvent {
+  delete event.server_name;
+  for (const { data } of event.breadcrumbs ?? []) {
+    if (data) scrubRequestUrl(data);
+  }
   scrubStrings(event, (s) => s.replaceAll(homedir(), '~'));
   return event;
+}
+
+function scrubRequestUrl(data: Record<string, unknown>): void {
+  delete data['url.query'];
+  delete data['url.fragment'];
+  if (typeof data.url === 'string') {
+    data.url = sonarEndpointOf(data.url);
+  }
 }
 
 /**

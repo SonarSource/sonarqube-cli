@@ -55,6 +55,22 @@ describe('Sentry reporting', () => {
     });
   });
 
+  it('keeps the host name, server address and query out of the report', async () => {
+    const server = await harness.newFakeServer().withAuthToken('token').start();
+    harness.withAuth(server.baseUrl(), 'token');
+
+    await harness.run('crash rejection');
+
+    expect(sentry.events).toHaveLength(1);
+    const [event] = sentry.events;
+    expect(event.server_name).toBeUndefined();
+    const request = event.breadcrumbs?.find(({ data }) => data?.url === '/api/components/search');
+    expect(request?.data).toMatchObject({ method: 'GET', status_code: 200 });
+    const report = JSON.stringify(event);
+    expect(report).not.toContain(new URL(server.baseUrl()).host);
+    expect(report).not.toContain('qualifiers=');
+  });
+
   it('does not report a mistake of the user', async () => {
     const result = await harness.run('list projects');
 

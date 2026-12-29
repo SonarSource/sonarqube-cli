@@ -27,8 +27,10 @@ import * as Sentry from '@sentry/bun';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { ENV_DO_NOT_TRACK, ENV_SONAR_USER_HOME } from '@/core/config-constants.ts';
+import { GitHubClient } from '@/core/github/client.ts';
 import { ENABLED_INTEGRATIONS, flushSentry, initSentry } from '@/core/observability/sentry.ts';
 import * as fetchModule from '@/core/server/fetch.ts';
+import { SonarHttpClient } from '@/core/server/http-client.ts';
 import { ENV_TELEMETRY_EGRESS } from '@/core/telemetry/egress.ts';
 import * as userModule from '@/core/telemetry/user.ts';
 
@@ -293,6 +295,61 @@ describe('flushSentry', () => {
 });
 
 describe('scrubPii', () => {
+  it('removes the host name', () => {
+    initSentry();
+
+    const result = captureBeforeSend()({ type: undefined, server_name: 'my-laptop' }, {});
+
+    expect(result.server_name).toBeUndefined();
+  });
+
+  describe('requested URLs', () => {
+    function scrubRequest(url: string) {
+      initSentry();
+      const data = { method: 'GET', status_code: 200, url, 'url.query': 'projects=secret' };
+      return captureBeforeSend()({ type: undefined, breadcrumbs: [{ data }] }, {}).breadcrumbs![0]
+        .data;
+    }
+
+    const requestedUrl = () => fetchAuthenticatedSpy.mock.calls[0][0] as string;
+
+    it.each([
+      ['https://sonar.example:9000', '/api/issues/search'],
+      ['https://intranet.example/team-x/', '/api/issues/search'],
+      ['https://sonarcloud.io', '/api/issues/search'],
+      ['https://sonarcloud.io', '/sca/feature-enabled'],
+    ])('keeps only the endpoint of a request to %s%s', async (serverUrl, endpoint) => {
+      await new SonarHttpClient(serverUrl, 'token').get(endpoint, { projects: 'secret' });
+
+      expect(scrubRequest(`${requestedUrl()}#top`)).toEqual({
+        method: 'GET',
+        status_code: 200,
+        url: endpoint,
+      });
+    });
+
+    it('drops the URL of a GitHub request', async () => {
+      await new GitHubClient('token')
+        .getFileContent('my-company/private-repo', 'internal-file', 'main')
+        .catch(() => undefined);
+      expect(requestedUrl()).toContain('/repos/my-company/private-repo/contents/internal-file');
+
+      expect(scrubRequest(requestedUrl())).toEqual({ method: 'GET', status_code: 200 });
+    });
+
+    it.each([
+      'not a url',
+      'https://intranet.example/team-x-private/api/issues/search',
+      'https://intranet.example/other/api/issues/search',
+    ])('drops %s, which is not below a SonarQube base URL', async (url) => {
+      await new SonarHttpClient('https://intranet.example/team-x', 'token').get(
+        '/api/issues/search',
+      );
+
+      expect(scrubRequest(url)).toEqual({ method: 'GET', status_code: 200 });
+    });
+  });
+
   it('replaces the home directory with ~ in a frame filename', () => {
     initSentry();
     const beforeSend = captureBeforeSend();
