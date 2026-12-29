@@ -87,7 +87,9 @@ export async function analyzeEditedSqaaFile(
     return otherConnectionResult(prepared.otherConnection, connection);
   }
   if (tally.globalError instanceof SqaaForbiddenError) return { kind: 'forbidden', connection };
-  const result = tally.allResults[0];
+  const result = tally.allResults.at(0);
+  // A run that threw is recorded without any file result.
+  if (!result) return null;
   if ('failure' in result) {
     logger.debug(`PostToolUse SQAA analysis failed: ${result.failure.message}`);
     return null;
