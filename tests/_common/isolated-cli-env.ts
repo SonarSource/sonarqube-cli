@@ -21,7 +21,11 @@
 /** Defaults for spawning the CLI in tests: isolation env, plus shared invocation constants. */
 
 import { ENV_DO_NOT_TRACK } from '@/core/config-constants.ts';
-import { ENV_TELEMETRY_EGRESS, TELEMETRY_EGRESS_OFF } from '@/core/telemetry/egress.ts';
+import {
+  ENV_TELEMETRY_EGRESS,
+  resolveTelemetryEgress,
+  TELEMETRY_EGRESS_OFF,
+} from '@/core/telemetry/egress.ts';
 
 /**
  * Cheapest invocation that still reaches a command action, so the root `preAction`
@@ -43,7 +47,8 @@ export const ISOLATED_CLI_SPAWN_ENV: Record<string, string> = {
 
 /**
  * Overlay the isolation defaults on a spawn environment. Isolation wins over caller-supplied
- * values, except that a test may set DO_NOT_TRACK=0 to exercise the telemetry pipeline.
+ * values, except that a test may set DO_NOT_TRACK=0 to exercise the telemetry pipeline, or
+ * point telemetry at a fake server on this machine.
  */
 export function applyIsolatedSpawnEnv(env: Record<string, string>): Record<string, string> {
   const spawnEnv: Record<string, string> = { ...env, ...ISOLATED_CLI_SPAWN_ENV };
@@ -52,9 +57,13 @@ export function applyIsolatedSpawnEnv(env: Record<string, string>): Record<strin
     spawnEnv[ENV_DO_NOT_TRACK] = '0';
   }
 
-  if (spawnEnv[ENV_TELEMETRY_EGRESS] !== TELEMETRY_EGRESS_OFF) {
+  if (resolveTelemetryEgress(env[ENV_TELEMETRY_EGRESS] ?? '').kind === 'telemetry-loopback') {
+    spawnEnv[ENV_TELEMETRY_EGRESS] = env[ENV_TELEMETRY_EGRESS];
+  }
+
+  if (resolveTelemetryEgress(spawnEnv[ENV_TELEMETRY_EGRESS] ?? '').kind === 'production') {
     throw new Error(
-      `Test isolation broken: ${ENV_TELEMETRY_EGRESS} must be "${TELEMETRY_EGRESS_OFF}" for ` +
+      `Test isolation broken: ${ENV_TELEMETRY_EGRESS} must not allow production for ` +
         `spawned CLIs, got "${spawnEnv[ENV_TELEMETRY_EGRESS] ?? '<unset>'}".`,
     );
   }

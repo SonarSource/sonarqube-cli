@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { ENV_ORG, ENV_SERVER, ENV_TOKEN } from '@/core/auth/auth-resolver.ts';
 import { ENV_DO_NOT_TRACK, ENV_SQAA_RETRY_BASE_DELAY_MS } from '@/core/config-constants.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
+import { ENV_TELEMETRY_EGRESS } from '@/core/telemetry/egress.ts';
 
 import { applyIsolatedSpawnEnv } from '../../_common/isolated-cli-env.js';
 import { getCliBinaryPath, runCliWithRealTty, type TtyResponse } from './cli-runner.js';
@@ -38,6 +39,7 @@ import { FakeBinariesServer, FakeBinariesServerBuilder } from './fake-binaries-s
 import { FakeGitHubServer, FakeGitHubServerBuilder } from './fake-github-server.js';
 import { FakeGitLabServer, FakeGitLabServerBuilder } from './fake-gitlab-server.js';
 import { FakeSonarQubeServer, FakeSonarQubeServerBuilder } from './fake-sonarqube-server.js';
+import { FakeTelemetryServer } from './fake-telemetry-server.ts';
 import { FakeUpdateScriptServer } from './fake-update-script-server.js';
 import { File } from './file';
 import { type InteractiveSession, startInteractiveSession } from './interactive-session.js';
@@ -89,6 +91,7 @@ export class TestHarness {
   private readonly gitlabServers: FakeGitLabServer[] = [];
   private readonly githubServers: FakeGitHubServer[] = [];
   private readonly updateScriptServers: FakeUpdateScriptServer[] = [];
+  private readonly telemetryServers: FakeTelemetryServer[] = [];
   private _envBuilder?: EnvironmentBuilder;
   private systemEnvVars: Record<string, string> = {};
   private readonly sessions: InteractiveSession[] = [];
@@ -276,6 +279,14 @@ export class TestHarness {
     return server;
   }
 
+  /** Starts a fake backend that receives the telemetry of every later run. Stopped on dispose(). */
+  newFakeTelemetryServer(): FakeTelemetryServer {
+    const server = new FakeTelemetryServer();
+    this.telemetryServers.push(server);
+    this.state().withTelemetryEnabled();
+    return server;
+  }
+
   /**
    * Runs the CLI to completion with no stdin.
    *
@@ -372,12 +383,18 @@ export class TestHarness {
       ? { SONARQUBE_CLI_UPDATE_SCRIPT_BASE_URL: activeUpdateServer.baseUrl() }
       : {};
 
+    const activeTelemetryServer = this.telemetryServers.at(-1);
+    const fakeTelemetryEnv: Record<string, string> = activeTelemetryServer
+      ? { [ENV_TELEMETRY_EGRESS]: activeTelemetryServer.egress() }
+      : {};
+
     const composed: Record<string, string> = {
       ...this.systemEnvVars,
       ...builderExtraEnv,
       ...fakeBinariesEnv,
       ...fakeSonarcloudEnv,
       ...fakeUpdateScriptEnv,
+      ...fakeTelemetryEnv,
       SONARQUBE_CLI_KEYCHAIN_FILE: this.keychainJsonFile,
       CI: 'true',
       SONARQUBE_CLI_DISABLE_BROWSER: 'true',
@@ -394,7 +411,7 @@ export class TestHarness {
     }
 
     // withTelemetryEnabled() re-enables consent so the events sink is written. Egress stays
-    // severed either way: applyIsolatedSpawnEnv pins the egress mode to off for every spawn.
+    // severed either way: applyIsolatedSpawnEnv never lets a spawn reach production.
     if (this._envBuilder?.telemetryEnabled) {
       composed[ENV_DO_NOT_TRACK] = '0';
     }
@@ -437,7 +454,9 @@ export class TestHarness {
           }),
       ),
     );
-    await Promise.all(this.updateScriptServers.map((s) => s.stop().catch(() => {})));
+    await Promise.all(
+      [...this.updateScriptServers, ...this.telemetryServers].map((s) => s.stop().catch(() => {})),
+    );
 
     await this.removeTempDir();
   }

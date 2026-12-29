@@ -38,6 +38,7 @@ import type {
 } from '../state/state.ts';
 import { getActiveConnection, tryLoadState } from '../state/state-manager.ts';
 import { resolveAgentSessionIdFromHookOrEnv } from './agent-session.ts';
+import { resolveTelemetryEgress } from './egress.ts';
 import { isTelemetryEnabled } from './enabled.ts';
 import {
   type CommandTelemetryIdentity,
@@ -179,6 +180,13 @@ function parseValidEvents(content: string, now: number): StoredTelemetryEvent[] 
 /** What happened to one event. What to do about it is the caller's decision. */
 type SendOutcome = 'success' | 'send_error' | 'config_error';
 
+function resolveDestination(): { url: string; apiKey: string } {
+  const egress = resolveTelemetryEgress();
+  return egress.kind === 'telemetry-loopback'
+    ? { url: `http://127.0.0.1:${egress.port}/cli`, apiKey: 'loopback' }
+    : { url: TELEMETRY_ENDPOINT, apiKey: TELEMETRY_API_KEY };
+}
+
 /**
  * POSTs one event. The failure is logged here because the caller only sees the outcome,
  * and the detached flush worker discards stdout and stderr: the log file is the only
@@ -189,11 +197,12 @@ async function sendTelemetryEvent(
   timeoutMs: number,
 ): Promise<SendOutcome> {
   try {
+    const { url, apiKey } = resolveDestination();
     await fetchAuthenticated(
-      TELEMETRY_ENDPOINT,
+      url,
       buildRequest(
         'POST',
-        { 'Content-Type': 'application/json', 'x-api-key': TELEMETRY_API_KEY },
+        { 'Content-Type': 'application/json', 'x-api-key': apiKey },
         timeoutMs,
         JSON.stringify(event, (_key, value) => (value === null ? undefined : value)),
       ),
