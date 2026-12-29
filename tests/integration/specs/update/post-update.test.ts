@@ -153,6 +153,22 @@ describe('post-update migration', () => {
     await harness.dispose();
   });
 
+  it('runs migrations without starting another update', async () => {
+    harness.state().withCliVersion('0.5.0');
+
+    const result = await harness.run('update --post-update');
+
+    expect(result.exitCode).toBe(0);
+    expect((harness.stateJsonFile.asJson() as CliState).config.cliVersion).toBe(CURRENT_VERSION);
+  });
+
+  it('hides --post-update from update help', async () => {
+    const result = await harness.run('update --help');
+
+    expect(result.stdout).toContain('--force');
+    expect(result.stdout).not.toContain('--post-update');
+  });
+
   it.each([false, true])(
     'outputs only the hook JSON when the hook triggers post-update migrations (migration fails: %j)',
     async (migrationFails) => {
