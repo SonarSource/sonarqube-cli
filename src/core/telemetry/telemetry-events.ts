@@ -182,7 +182,7 @@ type SendOutcome = 'success' | 'send_error' | 'config_error';
 
 function resolveDestination(): { url: string; apiKey: string } {
   const egress = resolveTelemetryEgress();
-  return egress.kind === 'telemetry-loopback'
+  return egress.kind === 'loopback'
     ? { url: `http://127.0.0.1:${egress.port}/cli`, apiKey: 'loopback' }
     : { url: TELEMETRY_ENDPOINT, apiKey: TELEMETRY_API_KEY };
 }

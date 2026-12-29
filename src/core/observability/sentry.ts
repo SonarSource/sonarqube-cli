@@ -53,14 +53,13 @@ export const ENABLED_INTEGRATIONS = new Set([
 ]);
 
 /**
- * Initialize Sentry if the user has opted in and egress allows error reporting.
+ * Initialize Sentry if the user has opted in and egress is not off.
  *
  * Error reporting has no switch of its own: `telemetry.enabled` governs both.
  */
 export function initSentry(): void {
   const egress = resolveTelemetryEgress();
-  if (!isTelemetryEnabled()) return;
-  if (egress.kind !== 'production' && egress.kind !== 'sentry-loopback') return;
+  if (!isTelemetryEnabled() || egress.kind === 'off') return;
 
   const environment = process.env.SONARSOURCE_DOGFOODING === '1' ? 'dogfood' : 'production';
 

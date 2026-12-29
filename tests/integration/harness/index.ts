@@ -38,9 +38,8 @@ import { EnvironmentBuilder } from './environment-builder.js';
 import { FakeBinariesServer, FakeBinariesServerBuilder } from './fake-binaries-server.js';
 import { FakeGitHubServer, FakeGitHubServerBuilder } from './fake-github-server.js';
 import { FakeGitLabServer, FakeGitLabServerBuilder } from './fake-gitlab-server.js';
-import { FakeSentryServer } from './fake-sentry-server.ts';
+import { FakeObservabilityServer } from './fake-observability-server.ts';
 import { FakeSonarQubeServer, FakeSonarQubeServerBuilder } from './fake-sonarqube-server.js';
-import { FakeTelemetryServer } from './fake-telemetry-server.ts';
 import { FakeUpdateScriptServer } from './fake-update-script-server.js';
 import { File } from './file';
 import { type InteractiveSession, startInteractiveSession } from './interactive-session.js';
@@ -92,8 +91,7 @@ export class TestHarness {
   private readonly gitlabServers: FakeGitLabServer[] = [];
   private readonly githubServers: FakeGitHubServer[] = [];
   private readonly updateScriptServers: FakeUpdateScriptServer[] = [];
-  private readonly sentryServers: FakeSentryServer[] = [];
-  private readonly telemetryServers: FakeTelemetryServer[] = [];
+  private readonly observabilityServers: FakeObservabilityServer[] = [];
   private _envBuilder?: EnvironmentBuilder;
   private systemEnvVars: Record<string, string> = {};
   private readonly sessions: InteractiveSession[] = [];
@@ -281,18 +279,10 @@ export class TestHarness {
     return server;
   }
 
-  /** Starts a fake Sentry that receives the errors of every later run. Stopped on dispose(). */
-  newFakeSentryServer(): FakeSentryServer {
-    const server = new FakeSentryServer();
-    this.sentryServers.push(server);
-    this.state().withTelemetryEnabled();
-    return server;
-  }
-
-  /** Starts a fake backend that receives the telemetry of every later run. Stopped on dispose(). */
-  newFakeTelemetryServer(): FakeTelemetryServer {
-    const server = new FakeTelemetryServer();
-    this.telemetryServers.push(server);
+  /** Starts a fake server that receives the telemetry and errors of every later run. Stopped on dispose(). */
+  newFakeObservabilityServer(): FakeObservabilityServer {
+    const server = new FakeObservabilityServer();
+    this.observabilityServers.push(server);
     this.state().withTelemetryEnabled();
     return server;
   }
@@ -393,14 +383,9 @@ export class TestHarness {
       ? { SONARQUBE_CLI_UPDATE_SCRIPT_BASE_URL: activeUpdateServer.baseUrl() }
       : {};
 
-    const activeSentryServer = this.sentryServers.at(-1);
-    const fakeSentryEnv: Record<string, string> = activeSentryServer
-      ? { [ENV_TELEMETRY_EGRESS]: activeSentryServer.egress() }
-      : {};
-
-    const activeTelemetryServer = this.telemetryServers.at(-1);
-    const fakeTelemetryEnv: Record<string, string> = activeTelemetryServer
-      ? { [ENV_TELEMETRY_EGRESS]: activeTelemetryServer.egress() }
+    const activeObservabilityServer = this.observabilityServers.at(-1);
+    const fakeObservabilityEnv: Record<string, string> = activeObservabilityServer
+      ? { [ENV_TELEMETRY_EGRESS]: activeObservabilityServer.egress() }
       : {};
 
     const composed: Record<string, string> = {
@@ -409,8 +394,7 @@ export class TestHarness {
       ...fakeBinariesEnv,
       ...fakeSonarcloudEnv,
       ...fakeUpdateScriptEnv,
-      ...fakeSentryEnv,
-      ...fakeTelemetryEnv,
+      ...fakeObservabilityEnv,
       SONARQUBE_CLI_KEYCHAIN_FILE: this.keychainJsonFile,
       CI: 'true',
       SONARQUBE_CLI_DISABLE_BROWSER: 'true',
@@ -471,7 +455,7 @@ export class TestHarness {
       ),
     );
     await Promise.all(
-      [...this.updateScriptServers, ...this.sentryServers, ...this.telemetryServers].map((s) =>
+      [...this.updateScriptServers, ...this.observabilityServers].map((s) =>
         s.stop().catch(() => {}),
       ),
     );

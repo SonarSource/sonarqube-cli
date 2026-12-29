@@ -120,15 +120,6 @@ afterEach(() => {
 });
 
 describe('initSentry', () => {
-  it('does not call Sentry.init when only telemetry goes to a local fake server', () => {
-    process.env[ENV_DO_NOT_TRACK] = '0';
-    process.env[ENV_TELEMETRY_EGRESS] = 'telemetry-loopback:4321';
-
-    initSentry();
-
-    expect(initSpy).not.toHaveBeenCalled();
-  });
-
   describe('when telemetry is disabled', () => {
     it('does not call Sentry.init', () => {
       disableTelemetryInConfigFile();

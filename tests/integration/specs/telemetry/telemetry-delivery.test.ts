@@ -19,7 +19,7 @@
  */
 
 // Runs the production delivery path of the compiled binary, from the detached flush worker to
-// the HTTP request, against a fake telemetry backend.
+// the HTTP request, against a fake server.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,7 +30,7 @@ import { TELEMETRY_FLUSH_MODE_ENV } from '@/core/telemetry';
 
 import { readCommandEvents, telemetryEventsPath } from '../../../_common/telemetry-helpers.ts';
 import { TestHarness } from '../../harness';
-import type { FakeTelemetryServer } from '../../harness/fake-telemetry-server.ts';
+import type { FakeObservabilityServer } from '../../harness/fake-observability-server.ts';
 
 const COMMAND_EXECUTED = 'Analytics.Cli.CliCommandExecuted';
 const WAIT_MS = 15_000;
@@ -46,11 +46,11 @@ async function waitUntil(description: string, condition: () => boolean): Promise
 
 describe('telemetry delivery', () => {
   let harness: TestHarness;
-  let backend: FakeTelemetryServer;
+  let backend: FakeObservabilityServer;
 
   beforeEach(async () => {
     harness = await TestHarness.create();
-    backend = harness.newFakeTelemetryServer();
+    backend = harness.newFakeObservabilityServer();
   });
 
   afterEach(async () => {
@@ -87,9 +87,8 @@ describe('telemetry delivery', () => {
       const result = await harness.run('config list');
       expect(result.exitCode).toBe(0);
 
-      const [request] = await backend.waitForEvents(COMMAND_EXECUTED);
+      const [request] = await backend.waitForTelemetry(COMMAND_EXECUTED);
       expect(request.method).toBe('POST');
-      expect(request.path).toBe('/cli');
       expect(request.headers.get('content-type')).toBe('application/json');
       expect(request.headers.get('x-api-key')).toBe('loopback');
       expect(request.event.event_payload).toMatchObject({
@@ -99,7 +98,7 @@ describe('telemetry delivery', () => {
       });
 
       await waitUntil('the queue is empty', () => queueFiles().length === 0);
-      expect(backend.requests).toHaveLength(1);
+      expect(backend.telemetryRequests).toHaveLength(1);
     },
     TEST_OPTIONS,
   );
@@ -109,10 +108,10 @@ describe('telemetry delivery', () => {
     async () => {
       await runWithUnreachableBackend('config list');
 
-      const recovered = harness.newFakeTelemetryServer();
+      const recovered = harness.newFakeObservabilityServer();
       await harness.run('system status');
 
-      const delivered = await recovered.waitForEvents(COMMAND_EXECUTED, 2);
+      const delivered = await recovered.waitForTelemetry(COMMAND_EXECUTED, 2);
       expect(delivered.map(({ event }) => event.event_payload.command)).toEqual([
         'config',
         'system',
@@ -131,7 +130,7 @@ describe('telemetry delivery', () => {
       );
       expect(result.exitCode).toBe(0);
 
-      const [request] = await backend.waitForEvents(COMMAND_EXECUTED);
+      const [request] = await backend.waitForTelemetry(COMMAND_EXECUTED);
       expect(request.event.event_payload).toMatchObject({
         command: 'hook',
         subcommand: 'agent-turn-start',
@@ -146,7 +145,7 @@ describe('telemetry delivery', () => {
     async () => {
       await runWithUnreachableBackend('config list');
 
-      const reachable = harness.newFakeTelemetryServer();
+      const reachable = harness.newFakeObservabilityServer();
       await harness.run('config set telemetry.enabled false');
       await harness.run('config list');
       const flush = await harness.run('flush-telemetry', {
@@ -154,7 +153,7 @@ describe('telemetry delivery', () => {
       });
 
       expect(flush.exitCode).toBe(0);
-      expect(reachable.requests).toEqual([]);
+      expect(reachable.telemetryRequests).toEqual([]);
       expect(readCommandEvents(harness.sonarUserHome.path)).toHaveLength(1);
     },
     TEST_OPTIONS,

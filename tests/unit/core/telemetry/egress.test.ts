@@ -67,27 +67,17 @@ describe('resolveTelemetryEgress()', () => {
     },
   );
 
-  it('sends errors to a local port for sentry-loopback', () => {
-    process.env[ENV_TELEMETRY_EGRESS] = 'sentry-loopback:4321';
-    expect(resolveTelemetryEgress()).toEqual({ kind: 'sentry-loopback', port: 4321 });
-  });
-
-  it('sends telemetry to a local port for telemetry-loopback', () => {
-    process.env[ENV_TELEMETRY_EGRESS] = 'telemetry-loopback:4321';
-    expect(resolveTelemetryEgress()).toEqual({ kind: 'telemetry-loopback', port: 4321 });
+  it('uses a local port for loopback', () => {
+    process.env[ENV_TELEMETRY_EGRESS] = 'loopback:4321';
+    expect(resolveTelemetryEgress()).toEqual({ kind: 'loopback', port: 4321 });
   });
 
   it.each([
-    ['sentry-loopback'],
-    ['sentry-loopback:'],
-    ['sentry-loopback:1@evil.example'],
-    ['sentry-loopback:0'],
-    ['sentry-loopback:65536'],
-    ['telemetry-loopback'],
-    ['telemetry-loopback:'],
-    ['telemetry-loopback:1@evil.example'],
-    ['telemetry-loopback:0'],
-    ['telemetry-loopback:65536'],
+    ['loopback'],
+    ['loopback:'],
+    ['loopback:1@evil.example'],
+    ['loopback:0'],
+    ['loopback:65536'],
   ])('is off for the malformed value %p', (value) => {
     process.env[ENV_TELEMETRY_EGRESS] = value;
     expect(resolveTelemetryEgress().kind).toBe('off');
@@ -113,16 +103,10 @@ describe('test isolation defaults', () => {
     expect(env[ENV_TELEMETRY_EGRESS]).toBe(TELEMETRY_EGRESS_OFF);
   });
 
-  it('lets a test point Sentry at a local fake server', () => {
-    const env = applyIsolatedSpawnEnv({ [ENV_TELEMETRY_EGRESS]: 'sentry-loopback:4321' });
+  it('lets a test point telemetry and Sentry at a local fake server', () => {
+    const env = applyIsolatedSpawnEnv({ [ENV_TELEMETRY_EGRESS]: 'loopback:4321' });
 
-    expect(env[ENV_TELEMETRY_EGRESS]).toBe('sentry-loopback:4321');
-  });
-
-  it('lets a test point telemetry at a local fake server', () => {
-    const env = applyIsolatedSpawnEnv({ [ENV_TELEMETRY_EGRESS]: 'telemetry-loopback:4321' });
-
-    expect(env[ENV_TELEMETRY_EGRESS]).toBe('telemetry-loopback:4321');
+    expect(env[ENV_TELEMETRY_EGRESS]).toBe('loopback:4321');
   });
 
   it('refuses a caller-supplied egress override', () => {
