@@ -18,7 +18,7 @@ jobs:
           package-manager-cache: false
       - name: Install pinned Copilot CLI
         run: |
-          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @github/copilot@1.0.129
+          NODE_USE_SYSTEM_CA=1 npm install --fetch-retries=0 --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @github/copilot@1.0.129
           "$RUNNER_TEMP/cli/node_modules/.bin/copilot" --version
       - name: Verify headless inference with the repository secret alone
         shell: bash
@@ -30,7 +30,7 @@ jobs:
           home=$(mktemp -d)
           trap 'rm -rf "$home"' EXIT
           cd "$home"
-          if ! env -i HOME="$home" PATH="$PATH" COPILOT_GITHUB_TOKEN="$COPILOT_GITHUB_TOKEN" \
+          if ! env -i NODE_USE_SYSTEM_CA=1 HOME="$home" PATH="$PATH" COPILOT_GITHUB_TOKEN="$COPILOT_GITHUB_TOKEN" \
             "$RUNNER_TEMP/cli/node_modules/.bin/copilot" --no-auto-update --no-ask-user \
             --disable-builtin-mcps --deny-tool='*' --silent \
             -p 'Reply with exactly READY and nothing else. Do not use tools.' >reply 2>errors; then
