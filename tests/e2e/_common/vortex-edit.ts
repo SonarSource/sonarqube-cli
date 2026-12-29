@@ -49,4 +49,15 @@ export async function integrateWithVortex(harness: TestHarness, agent: 'claude' 
     timeoutMs: 90_000,
   });
   expect(result.exitCode, result.stderr).toBe(0);
+
+  // Its context requires shell queries before any edit, and a model without a shell may refuse to edit.
+  removeSessionStartHook(harness, agent);
+}
+
+function removeSessionStartHook(harness: TestHarness, agent: 'claude' | 'codex') {
+  const configPath = agent === 'claude' ? '.claude/settings.json' : '.codex/hooks.json';
+  const config = harness.userHome.file(configPath).asJson() as { hooks: Record<string, unknown> };
+  expect(config.hooks).toHaveProperty('SessionStart');
+  delete config.hooks.SessionStart;
+  harness.userHome.writeFile(configPath, JSON.stringify(config));
 }
