@@ -38,6 +38,7 @@ import {
   withLifecycleTag,
 } from '@/core/commands/stage.ts';
 import logger from '@/core/observability/logger.ts';
+import { reportUnexpectedError } from '@/core/observability/sentry.ts';
 import { isResult, type ResultAsync } from '@/core/result.ts';
 import { loadState, updateState } from '@/core/state/state-manager.ts';
 import { AUTH_LOGIN_HINT } from '@/core/ui/components/agent-prompt-hint.ts';
@@ -637,6 +638,7 @@ export class SonarCommand extends Command {
         this._console.print(`  → ${hint}`, 'stderr');
       }
       logger.error(thrownError.message);
+      reportUnexpectedError(thrownError);
       process.exitCode = cliError?.exitCode ?? 1;
     }
   }

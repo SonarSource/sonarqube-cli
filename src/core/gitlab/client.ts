@@ -19,6 +19,7 @@
  */
 
 import { cooldownMessage, RequestScheduler } from '@/core/devops/request-scheduler.ts';
+import { CliErrorBase } from '@/core/errors.ts';
 import { buildRequest, fetchAuthenticated } from '@/core/server/fetch.ts';
 import {
   HTTP_STATUS_BAD_GATEWAY,
@@ -84,7 +85,7 @@ async function callWithRetry(
   }
 }
 
-export class GitLabApiError extends Error {
+export class GitLabApiError extends CliErrorBase {
   constructor(
     public readonly status: number,
     context: string,

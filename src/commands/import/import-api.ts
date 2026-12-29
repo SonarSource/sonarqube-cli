@@ -153,7 +153,7 @@ export class ImportApiClient {
   ): Promise<{ projectKey: string; automaticAnalysis: AutoscanEligibility }> {
     const result = await this.provisionProject(organization, installationKey);
     if (result.projects.length === 0) {
-      throw new Error(
+      throw new CommandFailedError(
         'provision_projects returned no project: the repository may already be bound, or ' +
           'the installation key was rejected by the server.',
       );

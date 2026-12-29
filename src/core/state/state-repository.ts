@@ -212,7 +212,9 @@ function withStateLock<T>(action: () => T): T {
         },
       );
     }
-    throw new Error(`Failed to acquire state lock at ${lockFile}: ${String(error)}`);
+    throw new Error(`Failed to acquire state lock at ${lockFile}: ${String(error)}`, {
+      cause: error,
+    });
   }
 }
 
@@ -334,7 +336,9 @@ export function updateState<T>(update: (state: CliState) => T): T {
     if (error instanceof CommandFailedError) {
       throw error;
     }
-    throw new Error(`Failed to update state in ${getStateFile()}: ${String(error)}`);
+    throw new Error(`Failed to update state in ${getStateFile()}: ${String(error)}`, {
+      cause: error,
+    });
   }
 }
 

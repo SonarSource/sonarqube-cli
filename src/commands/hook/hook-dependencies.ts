@@ -28,6 +28,7 @@ import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import type { SecretsCallerCommand } from '@/core/config-constants.ts';
+import { CliErrorBase } from '@/core/errors.ts';
 import { resolveSecretsBinaryPath } from '@/core/host/install/secrets.ts';
 import { AUTH_LOGIN_HINT } from '@/core/ui/components/agent-prompt-hint.ts';
 import type { Console } from '@/core/ui/console.ts';
@@ -48,7 +49,7 @@ export const SECRETS_INACTIVE_BINARY_MISSING =
   "SonarQube secret scanning is inactive: analyzer not installed. Re-run 'sonar integrate'.";
 export const HOOK_INACTIVE_UNAUTHENTICATED = `SonarQube code scanning is inactive: not authenticated. ${AUTH_LOGIN_HINT}`;
 
-export class MissingDependenciesError extends Error {
+export class MissingDependenciesError extends CliErrorBase {
   constructor(message: string) {
     super(message);
     this.name = 'MissingDependenciesError';

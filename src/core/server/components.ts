@@ -20,6 +20,7 @@
 
 // SonarQube Components API wrapper — project existence, identity and project-scoped settings.
 
+import { CliErrorBase } from '../errors.ts';
 import { errAsync, okAsync, type ResultAsync } from '../result.ts';
 import type { HttpClientError } from './errors.ts';
 import type { QueryParams, SonarHttpClient } from './http-client.ts';
@@ -27,7 +28,7 @@ import type { SettingsValue } from './settings-value.ts';
 import type { ComponentShowResponse, ComponentsTreeResponse, ComponentSummary } from './types.ts';
 
 /** Thrown by `getProjectSettings` when the project key does not resolve to a component. */
-export class ProjectNotFoundError extends Error {
+export class ProjectNotFoundError extends CliErrorBase {
   constructor(projectKey: string) {
     super(`Project '${projectKey}' not found`);
     this.name = 'ProjectNotFoundError';

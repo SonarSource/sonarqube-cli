@@ -38,6 +38,29 @@ describe('Sentry reporting', () => {
     await harness.dispose();
   });
 
+  it('reports a bug in a command without printing anything about Sentry', async () => {
+    const result = await harness.run('crash command');
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.trim()).toBe('❌ deliberate crash');
+    expect(sentry.events).toHaveLength(1);
+    expect(sentry.events[0].exception?.values?.[0]).toMatchObject({
+      type: 'TypeError',
+      value: 'deliberate crash',
+    });
+  });
+
+  it('reports a file system error without the path', async () => {
+    const result = await harness.run('crash file');
+
+    expect(result.stderr).toContain('missing-file');
+    expect(sentry.events).toHaveLength(1);
+    const [event] = sentry.events;
+    expect(event.tags?.error_code).toBe('ENOENT');
+    expect(event.exception?.values?.[0].stacktrace?.frames).not.toBeEmpty();
+    expect(JSON.stringify(event)).not.toContain('missing-file');
+  });
+
   it.each([
     ['timer', 'fatal'],
     ['rejection', 'error'],

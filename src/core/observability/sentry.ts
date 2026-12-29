@@ -23,6 +23,7 @@ import { homedir } from 'node:os';
 import type { ErrorEvent, EventHint } from '@sentry/bun';
 import * as Sentry from '@sentry/bun';
 
+import { CliErrorBase } from '@/core/errors.ts';
 import { buildRequest, fetchAuthenticated } from '@/core/server/fetch.ts';
 import { sonarEndpointOf } from '@/core/server/sonar-base-urls.ts';
 import { resolveTelemetryEgress } from '@/core/telemetry/egress.ts';
@@ -124,6 +125,12 @@ function createSentryTransport(
   });
 }
 
+export function reportUnexpectedError(error: Error): void {
+  if (!(error instanceof CliErrorBase)) {
+    Sentry.captureException(error);
+  }
+}
+
 /**
  * Flush pending Sentry events, but only if a client was initialized.
  */
@@ -135,15 +142,54 @@ export async function flushSentry(): Promise<void> {
 
 /**
  * Strip what can identify the user before the event is transmitted: the host name, the home
- * directory, which becomes '~', and requested URLs, of which only SonarQube endpoints are kept.
+ * directory, which becomes '~', requested URLs, of which only SonarQube endpoints are kept, and
+ * error messages that can quote paths or input.
  */
-function scrubPii(event: ErrorEvent, _hint: EventHint): ErrorEvent {
+function scrubPii(event: ErrorEvent, hint: EventHint): ErrorEvent {
   delete event.server_name;
+  scrubErrorDetails(event, withCauses(hint.originalException));
   for (const { data } of event.breadcrumbs ?? []) {
     if (data) scrubRequestUrl(data);
   }
   scrubStrings(event, (s) => s.replaceAll(homedir(), '~'));
   return event;
+}
+
+function withCauses(error: unknown): Error[] {
+  const errors: Error[] = [];
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if (errors.includes(current)) break;
+    errors.push(current);
+  }
+  return errors;
+}
+
+function scrubErrorDetails(event: ErrorEvent, errors: Error[]): void {
+  const safeMessages = new Set(errors.filter(hasSafeMessage).map(({ message }) => message));
+  for (const exception of event.exception?.values ?? []) {
+    if (exception.value !== undefined && !safeMessages.has(exception.value)) {
+      delete exception.value;
+    }
+  }
+
+  // Sentry copies every property of a system error here, including the arguments of a failed process.
+  delete event.contexts?.node_system_error;
+  const code = errors.map(errorCode).find((code) => code !== undefined);
+  if (code !== undefined) {
+    event.tags = { ...event.tags, error_code: code };
+  }
+}
+
+const ENGINE_ERRORS = [TypeError, RangeError, ReferenceError];
+
+/** The engine's own messages name only code, except those with a `code`, such as ERR_INVALID_URL. */
+function hasSafeMessage(error: Error): boolean {
+  return ENGINE_ERRORS.some((type) => error instanceof type) && !('code' in error);
+}
+
+function errorCode(error: Error): string | undefined {
+  const { code } = error as { code?: unknown };
+  return typeof code === 'string' && /^\w+$/.test(code) ? code : undefined;
 }
 
 function scrubRequestUrl(data: Record<string, unknown>): void {
