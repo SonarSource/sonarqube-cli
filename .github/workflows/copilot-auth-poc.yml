@@ -1,0 +1,47 @@
+name: Copilot CLI authentication PoC
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'poc/CLI-1898-copilot-auth' && github.event.pull_request.draft
+    runs-on: sonar-m
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install pinned Copilot CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @github/copilot@1.0.129
+          "$RUNNER_TEMP/cli/node_modules/.bin/copilot" --version
+      - name: Verify headless inference with the repository secret alone
+        shell: bash
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          set -eu
+          : "${COPILOT_GITHUB_TOKEN:?Repository secret unavailable}"
+          home=$(mktemp -d)
+          trap 'rm -rf "$home"' EXIT
+          cd "$home"
+          if ! env -i HOME="$home" PATH="$PATH" COPILOT_GITHUB_TOKEN="$COPILOT_GITHUB_TOKEN" \
+            "$RUNNER_TEMP/cli/node_modules/.bin/copilot" --no-auto-update --no-ask-user \
+            --disable-builtin-mcps --deny-tool='*' --silent \
+            -p 'Reply with exactly READY and nothing else. Do not use tools.' >reply 2>errors; then
+            if grep -Eqi '401|bad credentials|invalid token|authentication failed' errors reply; then
+              echo '::error::Copilot reported an authentication error'
+            elif grep -Eqi '403|forbidden|entitlement|subscription' errors reply; then
+              echo '::error::Copilot reported an access or entitlement error'
+            else
+              echo '::error::Copilot invocation failed for an unclassified reason'
+            fi
+            exit 1
+          fi
+          grep -qx 'READY' reply || { echo '::error::Unexpected model response'; exit 1; }
+          echo 'Headless Copilot inference succeeded'
