@@ -59,6 +59,7 @@ describe('analyzeEditedSqaaFile', () => {
       import.meta.path,
       ctx,
       SQAA_CLAUDE_POST_TOOL_USE_CALLER_COMMAND,
+      undefined,
     );
 
     expect(result).toBeNull();
