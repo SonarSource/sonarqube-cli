@@ -29,6 +29,7 @@
 
 import { buildFetchNetworkOptions } from '@/core/host/connectivity/network-config.ts';
 import type { FetchNetworkOptions } from '@/core/host/connectivity/types.ts';
+import { TransportError } from '@/core/server/errors.ts';
 
 /**
  * Builds a `RequestInit` for the wrappers below. It deliberately carries no
@@ -141,13 +142,13 @@ async function sendAndFollowRedirects(
     }
 
     if (redirectCount >= MAX_REDIRECTS) {
-      throw new Error('too many redirects');
+      throw new TransportError('too many redirects');
     }
 
     const redirectUrl = new URL(location, currentUrl);
     // Native follow rejects file:/data: hops; keep that once we follow redirects ourselves.
     if (redirectUrl.protocol !== 'http:' && redirectUrl.protocol !== 'https:') {
-      throw new Error(
+      throw new TransportError(
         `redirect to unsupported protocol ${redirectUrl.protocol} rejected — only http and https hops are followed`,
       );
     }
@@ -181,7 +182,7 @@ function assertAllowedRedirect(fromUrl: string, redirectUrl: URL): void {
     redirectUrl.protocol === 'https:';
 
   if (!isSameOrigin && !isHttpsUpgrade) {
-    throw new Error(
+    throw new TransportError(
       `cross-origin redirect to ${redirectUrl.origin} rejected — bearer token not forwarded`,
     );
   }

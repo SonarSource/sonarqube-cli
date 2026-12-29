@@ -637,7 +637,7 @@ The SonarQube CLI collects anonymous usage data and error reports to help improv
 
 **Telemetry:** Anonymous command usage statistics are sent to SonarSource. See [telemetry-sample.md](telemetry-sample.md) for a sample of the data that is collected.
 
-**Error reporting:** Unhandled exceptions are reported to [Sentry](https://sentry.io) to help us identify and fix crashes.
+**Error reporting:** Crashes and unexpected internal errors are reported to [Sentry](https://sentry.io) to help us identify and fix crashes.
 
 Both are enabled by default and share the same opt-out toggle. To disable all data collection:
 

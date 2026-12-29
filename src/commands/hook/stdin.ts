@@ -18,6 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { CommandFailedError } from '@/core/commands/command-error.ts';
+
 // Stdin reader used by all sonar callback handlers.
 // Hook agents pipe their JSON event payload to the callback process via stdin.
 
@@ -84,7 +86,7 @@ function parseStdinJson(raw: string): unknown {
   try {
     return JSON.parse(jsonStr);
   } catch {
-    throw new Error('Failed to parse stdin as JSON');
+    throw new CommandFailedError('Failed to parse stdin as JSON');
   }
 }
 
@@ -117,7 +119,7 @@ export async function readRawStdin(): Promise<string> {
       readPromise,
       new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => {
-          reject(new Error(`stdin read timed out after ${STDIN_TIMEOUT_MS}ms`));
+          reject(new CommandFailedError(`stdin read timed out after ${STDIN_TIMEOUT_MS}ms`));
         }, STDIN_TIMEOUT_MS);
       }),
     ]);

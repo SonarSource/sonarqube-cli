@@ -38,6 +38,29 @@ describe('Sentry reporting', () => {
     await harness.dispose();
   });
 
+  it('reports a bug in a command without printing anything about Sentry', async () => {
+    const result = await harness.run('crash command');
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.trim()).toBe('❌ deliberate crash');
+    expect(backend.sentryEvents).toHaveLength(1);
+    const exception = backend.sentryEvents[0].exception?.values?.[0];
+    expect(exception?.type).toBe('TypeError');
+    expect(exception?.value).toBeUndefined();
+    expect(exception?.stacktrace?.frames).not.toBeEmpty();
+  });
+
+  it('reports a file system error without the path', async () => {
+    const result = await harness.run('crash file');
+
+    expect(result.stderr).toContain('missing-file');
+    expect(backend.sentryEvents).toHaveLength(1);
+    const [event] = backend.sentryEvents;
+    expect(event.tags?.error_code).toBe('ENOENT');
+    expect(event.exception?.values?.[0].stacktrace?.frames).not.toBeEmpty();
+    expect(JSON.stringify(event)).not.toContain('missing-file');
+  });
+
   it.each([
     ['timer', 'fatal'],
     ['rejection', 'error'],
@@ -49,10 +72,10 @@ describe('Sentry reporting', () => {
     expect(backend.sentryEvents).toHaveLength(1);
     expect(backend.sentryEvents[0].level).toBe(level as 'fatal' | 'error');
     expect(backend.sentryEvents[0].release).toMatch(/^\d+\.\d+\.\d+/);
-    expect(backend.sentryEvents[0].exception?.values?.[0]).toMatchObject({
-      type: 'TypeError',
-      value: 'deliberate crash',
-    });
+    const exception = backend.sentryEvents[0].exception?.values?.[0];
+    expect(exception?.type).toBe('TypeError');
+    expect(exception?.value).toBeUndefined();
+    expect(exception?.stacktrace?.frames).not.toBeEmpty();
   });
 
   it('keeps the host name, server address and query out of the report', async () => {
