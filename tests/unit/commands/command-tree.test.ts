@@ -55,6 +55,10 @@ describe('createCommandTree', () => {
     expect(stats.rootHelpMetadata.category).toBe('cli');
   });
 
+  it('does not register the crash command outside Sentry tests', () => {
+    expect(() => resolveCommand(['crash'])).toThrow();
+  });
+
   it('registers init as a stable command in the setup root help section', () => {
     const init = resolveCommand(['init']) as SonarCommand;
     expect(init.lifecycle).toEqual({ stage: 'stable' });

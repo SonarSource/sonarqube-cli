@@ -18,6 +18,7 @@
 - Every unit test enabling telemetry must set `SONAR_USER_HOME` to a temporary directory. Egress off still writes queued events; a later real CLI command could transmit a developer's queue.
 - When clearing `__SQ_CLI_TELEMETRY_EGRESS` to exercise workers/draining, mock **both** `Bun.spawn` and the network transport in the same test file.
 - Direct calls to `flushTelemetryEvents()` require the network transport mocked: its guard exists only in `flushTelemetry()`.
+- To assert on Sentry events, use `harness.newFakeSentryServer()`: it switches egress to `sentry-loopback`, which keeps telemetry off and registers the hidden `sonar crash <command|timer|rejection>`.
 - To assert on delivered telemetry, use `harness.newFakeTelemetryServer()`: it switches egress to `telemetry-loopback`, which keeps Sentry off. Delivery is asynchronous to CLI exit, so wait with `waitForEvents()`.
 - Sole exception: `tests/integration/specs/telemetry/sentry-startup-output.test.ts` runs the binary with production egress, all traffic routed to a refusing local proxy; do not copy it.
 

@@ -54,6 +54,7 @@ import {
   UnexpectedApiError,
 } from './errors.ts';
 import { buildRequest, fetchAuthenticated } from './fetch.ts';
+import { rememberSonarBaseUrl } from './sonar-base-urls.ts';
 import {
   isSonarQubeCloud,
   normalizeCloudV2Endpoint,
@@ -96,7 +97,9 @@ export class SonarHttpClient {
    * connection URL itself. HTTP methods use it as their default host.
    */
   private apiHostFor(endpoint: string): string {
-    return resolveFromEndpoint(this.serverURL, endpoint);
+    const baseUrl = resolveFromEndpoint(this.serverURL, endpoint);
+    rememberSonarBaseUrl(baseUrl);
+    return baseUrl;
   }
 
   /** Streaming protocols own response parsing and supply their session cancellation signal. */
@@ -206,8 +209,7 @@ export class SonarHttpClient {
     const timeout = method === 'GET' ? GET_REQUEST_TIMEOUT_MS : POST_REQUEST_TIMEOUT_MS;
 
     const normalizedEndpoint = normalizeCloudV2Endpoint(this.serverURL, endpoint);
-    const transformedServerURL = resolveFromEndpoint(this.serverURL, normalizedEndpoint);
-    const url = `${transformedServerURL}${normalizedEndpoint}`;
+    const url = `${this.apiHostFor(normalizedEndpoint)}${normalizedEndpoint}`;
 
     if (debug) {
       console.print(`request method: ${method}`, 'stderr');

@@ -173,15 +173,15 @@
     "prettier": "3.10.3",
     "string-argv": "0.3.2",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   },
   "overrides": {
-    "@typescript-eslint/utils": "8.76.0",
+    "@typescript-eslint/utils": "8.77.0",
     "cross-spawn": "7.1.2",
     "flatted": "3.6.1",
     "follow-redirects": "1.16.3",
     "glob": "14.0.9",
-    "hono": "4.13.27",
+    "hono": "4.13.28",
     "node-forge": "1.4.5",
     "picomatch": "4.0.7"
   },

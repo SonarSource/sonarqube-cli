@@ -104,6 +104,11 @@ async function resolveConnectionIdentity(
   }
 }
 
+function canSendTelemetry(): boolean {
+  const { kind } = resolveTelemetryEgress();
+  return kind === 'production' || kind === 'telemetry-loopback';
+}
+
 /**
  * Spawn the detached flush worker when consent and egress allow it.
  * Called by {@link commitTelemetryFacts} after appending events.
@@ -111,7 +116,7 @@ async function resolveConnectionIdentity(
 function scheduleTelemetryFlush(command: string | undefined): void {
   if (process.env[TELEMETRY_FLUSH_MODE_ENV]) return;
   if (!isTelemetryEnabled()) return;
-  if (resolveTelemetryEgress().kind !== 'off') {
+  if (canSendTelemetry()) {
     spawnFlushWorker(command);
   }
 }
@@ -158,7 +163,7 @@ export async function flushTelemetry(): Promise<void> {
   }
   // Guarded here rather than inside flushTelemetryEvents, which stays an unconditional
   // drain: returning early leaves the queue on disk for a later attempt.
-  if (resolveTelemetryEgress().kind === 'off') {
+  if (!canSendTelemetry()) {
     return;
   }
 

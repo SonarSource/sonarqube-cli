@@ -24,6 +24,7 @@ import type { ErrorEvent, EventHint } from '@sentry/bun';
 import * as Sentry from '@sentry/bun';
 
 import { buildRequest, fetchAuthenticated } from '@/core/server/fetch.ts';
+import { sonarEndpointOf } from '@/core/server/sonar-base-urls.ts';
 import { resolveTelemetryEgress } from '@/core/telemetry/egress.ts';
 import { isTelemetryEnabled } from '@/core/telemetry/enabled.ts';
 import { getOrCreateUserId } from '@/core/telemetry/user.ts';
@@ -52,17 +53,19 @@ export const ENABLED_INTEGRATIONS = new Set([
 ]);
 
 /**
- * Initialize Sentry if the user has opted in and egress is production.
+ * Initialize Sentry if the user has opted in and egress allows error reporting.
  *
  * Error reporting has no switch of its own: `telemetry.enabled` governs both.
  */
 export function initSentry(): void {
-  if (!isTelemetryEnabled() || resolveTelemetryEgress().kind !== 'production') return;
+  const egress = resolveTelemetryEgress();
+  if (!isTelemetryEnabled()) return;
+  if (egress.kind !== 'production' && egress.kind !== 'sentry-loopback') return;
 
   const environment = process.env.SONARSOURCE_DOGFOODING === '1' ? 'dogfood' : 'production';
 
   Sentry.init({
-    dsn: SENTRY_DSN,
+    dsn: egress.kind === 'production' ? SENTRY_DSN : `http://test@127.0.0.1:${egress.port}/1`,
     environment,
     release: process.env.SONARQUBE_CLI_VERSION,
     integrations: (integrations) =>
@@ -132,12 +135,24 @@ export async function flushSentry(): Promise<void> {
 }
 
 /**
- * Strip the user's home directory from all stack frame filenames before
- * the event is transmitted, replacing it with '~'.
+ * Strip what can identify the user before the event is transmitted: the host name, the home
+ * directory, which becomes '~', and requested URLs, of which only SonarQube endpoints are kept.
  */
 function scrubPii(event: ErrorEvent, _hint: EventHint): ErrorEvent {
+  delete event.server_name;
+  for (const { data } of event.breadcrumbs ?? []) {
+    if (data) scrubRequestUrl(data);
+  }
   scrubStrings(event, (s) => s.replaceAll(homedir(), '~'));
   return event;
+}
+
+function scrubRequestUrl(data: Record<string, unknown>): void {
+  delete data['url.query'];
+  delete data['url.fragment'];
+  if (typeof data.url === 'string') {
+    data.url = sonarEndpointOf(data.url);
+  }
 }
 
 /**
