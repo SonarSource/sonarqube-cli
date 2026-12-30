@@ -154,6 +154,20 @@ runs:
         & "$bin/codex.exe" --version
         $bin >> $env:GITHUB_PATH
 
+    # Shared runners can exhaust GitHub's anonymous API quota. Keep the token out of test processes.
+    - name: Fetch CLI releases for update tests
+      if: ${{ inputs.skip-e2e != 'true' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        releases="$RUNNER_TEMP/cli-releases.json"
+        curl --fail --silent --show-error --retry 3 --max-time 30 \
+          -H "Authorization: Bearer $GH_TOKEN" \
+          'https://api.github.com/repos/SonarSource/sonarqube-cli/releases?per_page=100' \
+          -o "$releases"
+        echo "SONAR_CLI_E2E_RELEASES_FILE=$releases" >> "$GITHUB_ENV"
+
     - name: Run e2e tests (Windows)
       if: ${{ inputs.os == 'windows' && inputs.skip-e2e != 'true' }}
       shell: bash

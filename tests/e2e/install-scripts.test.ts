@@ -155,13 +155,16 @@ interface GitHubRelease {
 }
 
 async function resolveUpgradeVersions() {
+  const releasesFile = process.env.SONAR_CLI_E2E_RELEASES_FILE;
   const [stable, releasesJson] = await Promise.all([
     fetchLatestVersion(15_000),
-    fetchText(
-      'https://api.github.com/repos/SonarSource/sonarqube-cli/releases?per_page=100',
-      'CLI releases from GitHub',
-      15_000,
-    ),
+    releasesFile
+      ? Bun.file(releasesFile).text()
+      : fetchText(
+          'https://api.github.com/repos/SonarSource/sonarqube-cli/releases?per_page=100',
+          'CLI releases from GitHub',
+          15_000,
+        ),
   ]);
   const latest = new Version(stable).noBuild;
   const releases = JSON.parse(releasesJson) as GitHubRelease[];
