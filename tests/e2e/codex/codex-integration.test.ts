@@ -21,9 +21,15 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { fetchAuthenticated } from '@/core/server/fetch';
-
 import { IS_WINDOWS, TestHarness } from '../../integration/harness';
+import { startModelProxy } from '../_common/model-proxy';
+import {
+  CODE_WITH_ISSUE,
+  EDITED_FILE,
+  EXPECTED_FINDING,
+  integrateWithVortex,
+  vortexStaging,
+} from '../_common/vortex-edit';
 
 // Synthetic GitHub token shared with the Claude Code scenarios.
 // sonar-ignore-next-line S6769
@@ -31,35 +37,73 @@ const TOKEN = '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';
 
 const portkeyKey = process.env.HB_CODEX_API_KEY;
 // Keep the Harbor key outside Codex and inspect what reaches the live model.
-function portkeyProxy(requests: string[]) {
-  return Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    idleTimeout: 120,
-    async fetch(request) {
-      if (request.method !== 'POST' || new URL(request.url).pathname !== '/v1/responses') {
-        return new Response(null, { status: 404 });
-      }
-      const body = await request.text();
-      requests.push(body);
-      if (!portkeyKey || body.includes(TOKEN)) return new Response(null, { status: 400 });
-      const upstream = await fetchAuthenticated('https://api.portkey.ai/v1/responses', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-portkey-api-key': portkeyKey },
-        body,
-        signal: AbortSignal.timeout(90000),
-      });
-      // Bun decodes the body. Let the server set the downstream framing.
-      const headers = new Headers();
-      const contentType = upstream.headers.get('content-type');
-      if (contentType) headers.set('content-type', contentType);
-      return new Response(upstream.body, { status: upstream.status, headers });
-    },
+function portkeyProxy() {
+  return startModelProxy({
+    path: '/v1/responses',
+    upstreamUrl: 'https://api.portkey.ai/v1/responses',
+    upstreamHeaders: () => ({ 'x-portkey-api-key': portkeyKey ?? '' }),
+    isAllowed: (body) => Boolean(portkeyKey) && !body.includes(TOKEN),
   });
 }
 
 // Resolve before the harness adds its agent stubs to PATH.
 const codex = Bun.which('codex');
+
+async function runCodex(
+  harness: TestHarness,
+  prompt: string,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+) {
+  if (!codex) throw new Error('Codex is required');
+  const proxy = portkeyProxy();
+  try {
+    const child = Bun.spawn(
+      [
+        codex,
+        'exec',
+        '--skip-git-repo-check',
+        '--dangerously-bypass-hook-trust',
+        ...args,
+        '-c',
+        'model_provider="portkey"',
+        '-c',
+        `model_providers.portkey={name="Portkey",wire_api="responses",base_url="${proxy.url}/v1"}`,
+        prompt,
+      ],
+      {
+        cwd: harness.cwd.path,
+        env: harness.env({
+          extraEnv: {
+            ...(IS_WINDOWS
+              ? {
+                  SystemRoot: process.env.SystemRoot ?? 'C:\\Windows',
+                  TEMP: harness.userHome.path,
+                  TMP: harness.userHome.path,
+                }
+              : {}),
+            CODEX_HOME: join(harness.userHome.path, '.codex'),
+            ...extraEnv,
+          },
+        }),
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 150000,
+      },
+    );
+    const [code, out, err] = await Promise.all([
+      child.exited,
+      child.stdout.text(),
+      child.stderr.text(),
+    ]);
+    expect(code, err).toBe(0);
+
+    return { out, err, requests: proxy.requests, delivered: proxy.delivered };
+  } finally {
+    await proxy.stop();
+  }
+}
+
 describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
   let harness: TestHarness;
   beforeEach(async () => {
@@ -78,63 +122,17 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
     await harness.dispose();
   });
 
-  async function run(prompt: string) {
-    if (!codex) throw new Error('Codex is required');
+  function run(prompt: string) {
     const fixtureArgs = [
       join(import.meta.dir, 'read-fixture.ts'),
       join(harness.cwd.path, 'fixture.txt'),
     ];
-    const requests: string[] = [];
-    const server = portkeyProxy(requests);
-    try {
-      const child = Bun.spawn(
-        [
-          codex,
-          'exec',
-          '--skip-git-repo-check',
-          '--dangerously-bypass-hook-trust',
-          '--sandbox',
-          'read-only',
-          '-c',
-          `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(fixtureArgs)},required=true}`,
-          '-c',
-          'model_provider="portkey"',
-          '-c',
-          'model_providers.portkey={name="Portkey",wire_api="responses",base_url="http://127.0.0.1:' +
-            server.port +
-            '/v1"}',
-          prompt,
-        ],
-        {
-          cwd: harness.cwd.path,
-          env: harness.env({
-            extraEnv: {
-              ...(IS_WINDOWS
-                ? {
-                    SystemRoot: process.env.SystemRoot ?? 'C:\\Windows',
-                    TEMP: harness.userHome.path,
-                    TMP: harness.userHome.path,
-                  }
-                : {}),
-              CODEX_HOME: join(harness.userHome.path, '.codex'),
-            },
-          }),
-          stdout: 'pipe',
-          stderr: 'pipe',
-          timeout: 150000,
-        },
-      );
-      const [code, out, err] = await Promise.all([
-        child.exited,
-        child.stdout.text(),
-        child.stderr.text(),
-      ]);
-      expect(code, err).toBe(0);
-
-      return { out, err, requests };
-    } finally {
-      await server.stop(true);
-    }
+    return runCodex(harness, prompt, [
+      '--sandbox',
+      'read-only',
+      '-c',
+      `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(fixtureArgs)},required=true}`,
+    ]);
   }
 
   it('blocks secret prompts before any model request', async () => {
@@ -174,3 +172,32 @@ describe.skipIf(!codex)('sonar integrate codex with real Codex', () => {
     160000,
   );
 });
+
+describe.skipIf(!codex || !portkeyKey || !vortexStaging.hasCredentials)(
+  'Vortex analysis of a real Codex edit',
+  () => {
+    let harness: TestHarness;
+    beforeEach(async () => {
+      harness = await TestHarness.create();
+      await integrateWithVortex(harness, 'codex');
+    }, 100000);
+
+    afterEach(async () => {
+      await harness.dispose();
+    });
+
+    it('delivers the finding for an apply_patch edit to the model', async () => {
+      const { err, delivered } = await runCodex(
+        harness,
+        `Use apply_patch exactly once to add the file ${EDITED_FILE} with exactly this content, then stop. ` +
+          `The unreachable code is intentional, so do not fix it.\n\n${CODE_WITH_ISSUE}`,
+        // With workspace-write, Codex fails to write files on the CI runners. Without the shell, it can only edit files.
+        ['--sandbox', 'danger-full-access', '--disable', 'shell_tool'],
+        vortexStaging.cliEnv,
+      );
+
+      expect(harness.cwd.exists(EDITED_FILE), err).toBe(true);
+      expect(delivered.join('\n'), err).toMatch(EXPECTED_FINDING);
+    }, 160000);
+  },
+);
