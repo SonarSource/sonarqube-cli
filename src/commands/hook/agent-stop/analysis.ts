@@ -71,7 +71,7 @@ async function analyzeWorktrees(
   targets: EditedWorktree[],
   hasSnapshot: () => boolean,
 ): Promise<string[] | null> {
-  const sections: string[] = [];
+  let sections: string[] | null = null;
   const options = stopRunOptions(ctx);
   for (const target of targets) {
     const prepared = await prepareSqaaRun(
@@ -80,7 +80,8 @@ async function analyzeWorktrees(
       ctx.console,
       options,
     );
-    if (prepared?.files.displayPaths.length !== target.editedFiles.length) return null;
+    // Project discovery excludes unowned files and projects on other connections.
+    if (!prepared?.files.displayPaths.length) continue;
     const original = new Set(target.editedFiles);
     const run = await runPreparedSqaaAnalysis(prepared, {
       ...options,
@@ -96,6 +97,7 @@ async function analyzeWorktrees(
     const { tally } = run;
     if (tally.globalError || tally.totalFailures || tally.totalErrors) return null;
     if (tally.allResults.length !== prepared.files.displayPaths.length) return null;
+    sections ??= [];
     if (tally.totalIssues) sections.push(formatFindings(target, run));
   }
   return sections;
