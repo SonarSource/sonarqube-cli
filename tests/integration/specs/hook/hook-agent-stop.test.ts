@@ -783,25 +783,66 @@ describe('agent stop hook', () => {
     30000,
   );
 
-  registerCursorTurnEditTests({
-    get harness() {
-      return harness;
-    },
-    get serverUrl() {
-      return server.baseUrl();
-    },
-    get response() {
-      return response;
-    },
-    BAD,
-    GOOD,
-    cursorEdit,
-    invokeCursor: (extra) => invokeAgent(AGENTS.cursor, extra),
-    expectCursorContinuation: (result) => expectAgentContinuation(AGENTS.cursor, result),
-    expectSilentStop,
-    analyses,
-    readCursorState: (sessionId) => readState('cursor', sessionId),
-    withDb,
+  describe('Cursor', () => {
+    it.each(['aborted', 'error', undefined])(
+      'skips analysis for Cursor status %j',
+      async (status) => {
+        harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(harness.cwd.file('src/new.ts').path);
+        expectSilentStop(await invokeAgent(AGENTS.cursor, { status }));
+        expectSilentStop(await invokeAgent(AGENTS.cursor));
+        expect(analyses()).toHaveLength(0);
+      },
+      15000,
+    );
+
+    it.each([
+      { name: 'missing roots', workspaceRoots: undefined },
+      { name: 'an empty array', workspaceRoots: [] },
+      { name: 'a non-string root', workspaceRoots: [42] },
+      { name: 'a blank root', workspaceRoots: ['   '] },
+    ])(
+      'allows stopping with $name',
+      async ({ workspaceRoots }) => {
+        harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(harness.cwd.file('src/new.ts').path);
+        expectSilentStop(await invokeAgent(AGENTS.cursor, { workspace_roots: workspaceRoots }));
+        expect(analyses()).toHaveLength(0);
+      },
+      15000,
+    );
+
+    it('normalizes Cursor drive paths and accepts edits under the second root', async () => {
+      harness.cwd.writeFile('src/new.ts', BAD);
+      const root = process.platform === 'win32' ? '/' + harness.cwd.path : harness.cwd.path;
+      await cursorEdit(root + '/src/new.ts');
+      const result = await invokeAgent(AGENTS.cursor, {
+        workspace_roots: [harness.userHome.path, root],
+      });
+      expectAgentContinuation(AGENTS.cursor, result);
+      expect(analyses()).toHaveLength(1);
+    }, 30_000);
+
+    registerCursorTurnEditTests({
+      get harness() {
+        return harness;
+      },
+      get serverUrl() {
+        return server.baseUrl();
+      },
+      get response() {
+        return response;
+      },
+      BAD,
+      GOOD,
+      cursorEdit,
+      invokeCursor: (extra) => invokeAgent(AGENTS.cursor, extra),
+      expectCursorContinuation: (result) => expectAgentContinuation(AGENTS.cursor, result),
+      expectSilentStop,
+      analyses,
+      readCursorState: (sessionId) => readState('cursor', sessionId),
+      withDb,
+    });
   });
 
   describe('Pi', () => {

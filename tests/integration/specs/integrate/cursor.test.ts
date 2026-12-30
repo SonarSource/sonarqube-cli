@@ -22,8 +22,8 @@
 // PR 1 (CLI-619): covers MCP server setup, scope semantics, idempotency, and
 // state recording. Hook and CAG tests are added in subsequent PRs.
 
-import { cpSync, readFileSync, unlinkSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { cpSync, mkdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -620,6 +620,24 @@ describe('integrate grok-build', () => {
       { timeout: 30000 },
     );
 
+    it.skipIf(process.platform === 'win32')(
+      'refuses to follow a symlink at the edit script',
+      async () => {
+        harness.state().withContextAugmentationBinaryInstalled();
+        const { extraEnv } = await setupCloudWithEntitlement();
+        const script = harness.userHome.file(...EDIT_SCRIPT).path;
+        mkdirSync(dirname(script), { recursive: true });
+        const content = '# sonar hook cursor-after-file-edit';
+        harness.cwd.writeFile('original', content);
+        const original = harness.cwd.file('original');
+        symlinkSync(original.path, script);
+        const result = await harness.run('integrate grok-build --non-interactive', { extraEnv });
+        expect(result.stdout + result.stderr).toContain('through a symlink');
+        expect(original.asText()).toBe(content);
+      },
+      30000,
+    );
+
     it('adds edit tracking to an existing Vortex installation while preserving user hooks', async () => {
       harness.state().withContextAugmentationBinaryInstalled();
       const { extraEnv } = await setupCloudWithEntitlement();
@@ -640,6 +658,7 @@ describe('integrate grok-build', () => {
       document.hooks.afterFileEdit = [userHook];
       harness.userHome.writeFile(HOOKS_JSON_DIRS.join('/'), JSON.stringify(document));
       expect((await harness.run(POST_UPDATE_TRIGGER_COMMAND, { extraEnv })).exitCode).toBe(0);
+      expect(settings.asJson().hooks.stop).toEqual(document.hooks.stop);
       expect(settings.asJson().hooks.afterFileEdit).toEqual([
         userHook,
         expect.objectContaining({ command: expect.stringContaining('after-file-edit') }),
