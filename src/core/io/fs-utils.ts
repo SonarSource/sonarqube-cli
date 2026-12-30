@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 export const normalizePath = (p: string): string => p.replaceAll('\\', '/');
@@ -77,7 +77,10 @@ export function canonicalizePath(p: string): string {
  * call `canonicalizePath` when you need the real path.
  */
 export function pathComparisonKey(p: string): string {
-  const canonical = canonicalizePath(p);
+  return canonicalPathKey(canonicalizePath(p));
+}
+
+function canonicalPathKey(canonical: string): string {
   return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
 }
 
@@ -98,4 +101,29 @@ export function toRelativePosixPath(file: string, base: string = process.cwd()):
 export function isAncestorOrSelf(ancestor: string, path: string): boolean {
   const rel = relative(ancestor, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/** True when `path` exists as a regular file (not a symlink or directory), tolerating ENOTDIR/ENOENT. */
+function isRegularFile(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Deduplicate regular files by canonical path and exclude paths escaping the canonical roots. */
+export function collectRegularFilesUnderRoots(
+  paths: readonly string[],
+  canonicalRoots: readonly string[],
+): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const path of paths) {
+    if (!isAbsolute(path) || !isRegularFile(path)) continue;
+    const file = canonicalizePath(path);
+    if (canonicalRoots.some((root) => isAncestorOrSelf(root, file))) {
+      files.set(canonicalPathKey(file), file);
+    }
+  }
+  return files;
 }

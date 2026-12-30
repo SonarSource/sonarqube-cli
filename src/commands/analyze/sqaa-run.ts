@@ -25,7 +25,6 @@ import logger from '@/core/observability/logger.ts';
 import { timed } from '@/core/observability/timed.ts';
 import type { SonarConnection } from '@/core/server/connection.ts';
 import { SqaaForbiddenError } from '@/core/server/errors.ts';
-import type { Console } from '@/core/ui/console.ts';
 import { vortexUnavailableCommandMessage } from '@/core/vortex/availability-messages.ts';
 import { recheckVortexEntitlement } from '@/core/vortex/entitlement.ts';
 
@@ -69,22 +68,27 @@ export async function enrichForbiddenGlobalError(
   };
 }
 
+// A cancelled run can still have completed projects to account for.
+type ExecutionTally = RunTally & { cancelled?: true };
+
 export async function runSqaaGroups(
   projects: SqaaProjectFiles[],
   connection: SonarConnection,
-  run: {
+  run: Pick<SqaaPreparedRunOptions, 'console' | 'beforeProject'> & {
     branch: string | undefined;
     /** Edited files can sit in different repositories, so each project reads its own branch. */
     branchPerProject?: boolean;
     wireDepth: SqaaDeepWireDepth | undefined;
     displayDepth: SqaaAnalysisDepth;
-    console: Console;
     silent: boolean;
     isTTY?: boolean;
   },
-): Promise<RunTally> {
+): Promise<ExecutionTally> {
   const tallies: RunTally[] = [];
   for (const [index, { projectKey, files }] of projects.entries()) {
+    if (run.beforeProject && !(await run.beforeProject(files))) {
+      return { ...mergeTallies(tallies), cancelled: true };
+    }
     const progress = new SqaaProgress({
       files: files.map((file) => file.displayPath),
       project: { key: projectKey, index: index + 1, total: projects.length },
@@ -149,23 +153,27 @@ async function fetchSingleFileTally(
   }
 }
 
-export async function runSqaaAnalysis(
-  options: AnalyzeSqaaOptions,
-  connection: SonarConnection,
+export interface CompletedSqaaRun {
+  prepared: PreparedSqaaRun;
+  tally: RunTally;
+  durationMs: number;
+}
+
+export async function runPreparedSqaaAnalysis(
+  prepared: PreparedSqaaRun,
   runOptions: SqaaPreparedRunOptions,
-): Promise<{ prepared: PreparedSqaaRun; tally: RunTally; durationMs: number } | null> {
-  const prepared = await prepareSqaaRun(options, connection, runOptions.console, runOptions);
-  if (!prepared) return null;
+): Promise<CompletedSqaaRun | null> {
   if (prepared.files.displayPaths.length === 0)
     return { prepared, tally: mergeTallies([]), durationMs: 0 };
   const start = performance.now();
-  let completed: { tally: RunTally; durationMs: number } | undefined;
+  let completed: { tally: ExecutionTally; durationMs: number } | undefined;
   try {
     completed = await executeSqaaRun(prepared, runOptions);
   } catch (err) {
     if (runOptions.onExecutionError !== 'record-and-skip') throw err;
     logger.debug(`Vortex analysis failed: ${(err as Error).message}`);
   }
+  if (completed?.tally.cancelled && completed.tally.allResults.length === 0) return null;
   const { tally, durationMs } = completed ?? {
     tally: { allResults: [], totalIssues: 0, totalErrors: 0, totalFailures: 1 },
     durationMs: Math.round(performance.now() - start),
@@ -186,15 +194,25 @@ export async function runSqaaAnalysis(
         ),
     );
   }
-  return completed ? { prepared, tally, durationMs } : null;
+  return completed && !completed.tally.cancelled ? { prepared, tally, durationMs } : null;
+}
+
+export async function runSqaaAnalysis(
+  options: AnalyzeSqaaOptions,
+  connection: SonarConnection,
+  runOptions: SqaaPreparedRunOptions,
+): Promise<CompletedSqaaRun | null> {
+  const prepared = await prepareSqaaRun(options, connection, runOptions.console, runOptions);
+  if (!prepared) return null;
+  return runPreparedSqaaAnalysis(prepared, runOptions);
 }
 
 async function executeSqaaRun(
   prepared: PreparedSqaaRun,
   options: SqaaPreparedRunOptions,
-): Promise<{ tally: RunTally; durationMs: number }> {
+): Promise<{ tally: ExecutionTally; durationMs: number }> {
   const { connection, files, branch, wireDepth, displayDepth, mode } = prepared;
-  let execute: () => Promise<RunTally>;
+  let execute: () => Promise<ExecutionTally>;
   if (mode === 'single-file' || mode === 'edited-file') {
     const { projectKey, file: path } = soleFile(files);
     const content = readSqaaFileContent(path.absolutePath);
@@ -227,11 +245,12 @@ async function executeSqaaRun(
     execute = () =>
       runSqaaGroups(files.projects, connection, {
         branch,
-        branchPerProject: mode === 'edited-files',
+        branchPerProject: prepared.branchPerProject,
         wireDepth,
         displayDepth,
         console: options.console,
         silent: options.format === 'json',
+        beforeProject: options.beforeProject,
       });
   }
   const { result: tally, durationMs } = await timed(execute);
