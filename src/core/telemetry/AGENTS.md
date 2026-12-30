@@ -1,6 +1,6 @@
 # Telemetry and observability
 
-Read [test guidance](../../../tests/AGENTS.md), including all four telemetry isolation safeguards, before writing tests that touch telemetry or Sentry.
+Read [test guidance](../../../docs/testing.md), including all four telemetry isolation safeguards, before writing tests that touch telemetry or Sentry.
 
 - Core transport is event-agnostic; domain payloads belong beside producers. Handlers buffer `TelemetryFact`s on the invocation context; `postAction` commits them with `CliCommandExecuted` and schedules flushing. Framework installs report success through callbacks rather than importing command telemetry.
 - Keep consent (`telemetry.enabled` and `DO_NOT_TRACK`) separate from egress (`__SQ_CLI_TELEMETRY_EGRESS`). Unset/empty egress means production; `loopback:<port>` sends telemetry, with a dummy key, and Sentry events to a fake server on `127.0.0.1`; **every other value means off**. Off must prevent detached workers, queue draining, and Sentry transmission. `flushTelemetryEvents()` itself has no guard.

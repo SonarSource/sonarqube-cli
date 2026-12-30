@@ -1,3 +1,8 @@
+---
+title: State, authentication, and project discovery
+description: Rules for the state file, credentials, and project discovery.
+---
+
 # State, authentication, and project discovery
 
 - `state-manager.ts` owns state. `loadState()` defaults only for an absent file; unreadable/invalid existing state retries then throws. Best-effort callers use `tryLoadState()`. Never turn a read failure into a default state that a writer could overwrite.

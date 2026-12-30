@@ -5,4 +5,4 @@
 - CLI Linux/macOS downloads try `.bin` then historical `.exe`; Windows uses `.exe`. Do not apply this fallback to unrelated dependency binaries.
 - All stable and prerelease installers show PATH setup instructions only when the install directory is absent from the current process PATH. Completion and installation location remain visible after every successful installation.
 - Preserve the per-user install destination used by self-update ownership checks. Read [update guidance](../src/core/update/AGENTS.md) before changing paths or update behavior and [build guidance](../build-scripts/AGENTS.md) before changing artifact publication.
-- Installer tests exercise real binaries/network where required. Read [test guidance](../tests/AGENTS.md), including subprocess telemetry isolation, before adding invocations.
+- Installer tests exercise real binaries/network where required. Read [test guidance](../docs/testing.md), including subprocess telemetry isolation, before adding invocations.

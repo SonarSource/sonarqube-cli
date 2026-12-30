@@ -598,7 +598,7 @@ Include in your report:
 
 ## State Management
 
-See [State Management](./docs/state-management.md) for more information.
+See [State Management](./docs/state-management/index.md) for more information.
 
 ## Uninstalling
 
