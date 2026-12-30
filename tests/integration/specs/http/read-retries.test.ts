@@ -28,6 +28,7 @@ const TOKEN = 'valid-token';
 describe.each([
   ['list projects', '/api/components/search'],
   ['list issues --project my-project --branch main', '/api/issues/search'],
+  ['api get /api/components/search', '/api/components/search'],
 ])('retries of `%s`', (command, path) => {
   let harness: TestHarness;
 
@@ -69,7 +70,7 @@ describe.each([
     const result = await harness.run(command);
 
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('Server busy (503)');
+    expect(result.stderr).toMatch(/❌ .*503/);
     expect(requestCount()).toBe(3);
   });
 
@@ -79,7 +80,7 @@ describe.each([
     const result = await harness.run(command);
 
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('Rate limit reached (429)');
+    expect(result.stderr).toMatch(/❌ .*429/);
     expect(requestCount()).toBe(1);
   });
 });
@@ -133,13 +134,16 @@ describe('retries by caller', () => {
     expect(requestCount()).toBe(2);
   });
 
-  it('`sonar api` sends one request', async () => {
-    const path = '/api/components/search';
-    const requestCount = await startServer(path);
+  it.each(['post', 'put', 'patch', 'delete'])(
+    '`sonar api %s` sends one request',
+    async (method) => {
+      const path = '/api/components/search';
+      const requestCount = await startServer(path);
 
-    const result = await harness.run(`api get ${path}`);
+      const result = await harness.run(`api ${method} ${path}`);
 
-    expect(result.exitCode).toBe(1);
-    expect(requestCount()).toBe(1);
-  });
+      expect(result.exitCode).toBe(1);
+      expect(requestCount()).toBe(1);
+    },
+  );
 });

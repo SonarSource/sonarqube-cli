@@ -82,7 +82,7 @@ export class SonarHttpClient {
   private readonly token: string;
   private readonly serverRetryPolicy?: RetryPolicy;
 
-  /** JSON GET requests are retried on transient failures only when `serverRetryPolicy` is set. */
+  /** GET requests, except raw ones, are retried on transient failures only when `serverRetryPolicy` is set. */
   constructor(serverURL: string, token: string, serverRetryPolicy?: RetryPolicy) {
     this.serverURL = serverURL.replace(/\/$/, ''); // Remove trailing slash
     this.token = token;
@@ -114,6 +114,18 @@ export class SonarHttpClient {
     });
     headers.set('Authorization', `Bearer ${this.token}`);
     return fetchAuthenticated(`${this.apiHostFor(endpoint)}${endpoint}`, { ...init, headers });
+  }
+
+  private sendGet(
+    url: string,
+    headers: Record<string, string>,
+    timeoutMs: number,
+  ): Promise<Response> {
+    const send = (attemptTimeoutMs: number) =>
+      fetchAuthenticated(url, buildRequest('GET', headers, attemptTimeoutMs, undefined));
+    return this.serverRetryPolicy
+      ? sendWithRetry(send, timeoutMs, this.serverRetryPolicy)
+      : send(timeoutMs);
   }
 
   private commonHeaders(contentType?: 'json' | 'form'): Record<string, string> {
@@ -210,8 +222,6 @@ export class SonarHttpClient {
       }
     }
 
-    const timeout = method === 'GET' ? GET_REQUEST_TIMEOUT_MS : POST_REQUEST_TIMEOUT_MS;
-
     const normalizedEndpoint = normalizeCloudV2Endpoint(this.serverURL, endpoint);
     const url = `${this.apiHostFor(normalizedEndpoint)}${normalizedEndpoint}`;
 
@@ -226,7 +236,12 @@ export class SonarHttpClient {
     }
 
     return ResultAsync.fromPromise(
-      fetchAuthenticated(url, buildRequest(method, headers, timeout, requestBody)),
+      method === 'GET'
+        ? this.sendGet(url, headers, GET_REQUEST_TIMEOUT_MS)
+        : fetchAuthenticated(
+            url,
+            buildRequest(method, headers, POST_REQUEST_TIMEOUT_MS, requestBody),
+          ),
       toError,
     ).andThen((response) => {
       if (debug) {
@@ -333,14 +348,7 @@ export class SonarHttpClient {
             url.searchParams.append(key, String(value));
           });
         }
-        const send = (attemptTimeoutMs: number) =>
-          fetchAuthenticated(
-            url.toString(),
-            buildRequest('GET', this.commonHeaders(), attemptTimeoutMs, undefined),
-          );
-        return this.serverRetryPolicy
-          ? await sendWithRetry(send, timeoutMs, this.serverRetryPolicy)
-          : await send(timeoutMs);
+        return await this.sendGet(url.toString(), this.commonHeaders(), timeoutMs);
       })(),
       toError,
     ).andThen((response) =>
