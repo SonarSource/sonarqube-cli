@@ -21,7 +21,7 @@ Information that is already public, such as documented product features or how t
 
 ## Scope
 
-This repository contains the `sonar` CLI (`src/`), its tests (`tests/`), build and release scripts (`build-scripts/`), standalone installers (`user-scripts/`), MDM scripts (`mdm-scripts/`), the Chocolatey package (`chocolatey-package/`), Harbor benchmarks (`benchmarks/`), and the documentation site and developer docs (`docs/`). SonarQube Server, SonarQube Cloud, and the analyzer binaries the CLI downloads are not built here.
+This repository contains the `sonar` CLI (`src/`), its tests (`tests/`), build and release scripts (`build-scripts/`), standalone installers (`user-scripts/`), MDM scripts (`mdm-scripts/`), the Chocolatey package (`chocolatey-package/`), Harbor benchmarks (`benchmarks/`), and the documentation site and developer docs (`docs/`). SonarQube Server, SonarQube Cloud, and the analyzer binaries the CLI downloads are not built here. A change to `sonar` commands or their output can break `sonarlint-core`, `sonarqube-devtools-manager` and `sonarqube-agent-plugins`, which use them.
 
 ## Commands
 

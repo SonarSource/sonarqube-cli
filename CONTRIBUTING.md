@@ -108,7 +108,7 @@ To avoid this, install the SonarSource Developer ID certificate locally. Once in
 
 ### One-time setup
 
-1. Obtain the `certificate.p12` file and the Apple Team ID from Vault (`development/kv/data/sign/sonarqube-cli`).
+1. Obtain the `certificate.p12` file and the Apple Team ID from Vault.
 2. Set the Team ID in your shell profile (e.g. `~/.zshrc`):
    ```bash
    export APPLE_TEAM_ID="<team-id-from-vault>"
