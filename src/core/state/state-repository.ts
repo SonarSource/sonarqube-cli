@@ -180,9 +180,23 @@ const STATE_READ_RETRY_DELAY_MS = 100;
 
 let cachedReadFailure: { fingerprint: string; error: CommandFailedError } | null = null;
 const STATE_LOCK_WAIT_MS = 10_000;
+const AUTH_LOCK_RETRY_DELAY_MS = 25;
 const STATE_FILE_MODE = 0o600;
 const STATE_RENAME_MAX_ATTEMPTS = 5;
 const STATE_RENAME_RETRY_DELAY_MS = 10;
+
+async function acquireAuthLock(db: Database): Promise<void> {
+  const deadline = performance.now() + STATE_LOCK_WAIT_MS;
+  while (!db.inTransaction) {
+    try {
+      db.run('BEGIN IMMEDIATE');
+    } catch (error) {
+      const busy = error instanceof SQLiteError && error.code === 'SQLITE_BUSY';
+      if (!busy || performance.now() >= deadline) throw error;
+      await Bun.sleep(AUTH_LOCK_RETRY_DELAY_MS);
+    }
+  }
+}
 
 // A separate transaction can span keychain awaits without blocking unrelated state writes.
 export async function withAuthLock<T>(action: () => Promise<T>): Promise<T> {
@@ -191,16 +205,7 @@ export async function withAuthLock<T>(action: () => Promise<T>): Promise<T> {
   try {
     ensureStateDir();
     db = new Database(lockFile, { create: true });
-    const deadline = performance.now() + STATE_LOCK_WAIT_MS;
-    while (!db.inTransaction) {
-      try {
-        db.run('BEGIN IMMEDIATE');
-      } catch (error) {
-        const busy = error instanceof SQLiteError && error.code === 'SQLITE_BUSY';
-        if (!busy || performance.now() >= deadline) throw error;
-        await Bun.sleep(25);
-      }
-    }
+    await acquireAuthLock(db);
     return await action();
   } catch (error) {
     if (db?.inTransaction) throw error;

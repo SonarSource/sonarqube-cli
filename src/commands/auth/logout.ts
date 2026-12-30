@@ -81,7 +81,10 @@ export async function authLogout(
   const hasNewOwner = () =>
     loadState().auth.connections.some((c) => onAccount(c) && saved.get(c.id) !== c.authenticatedAt);
 
-  const token = await revokeTokenBeforeLogout(selected, connections, hasNewOwner, console);
+  const token = await withAuthLock(async () =>
+    hasNewOwner() ? undefined : readLogoutToken(server, console),
+  );
+  await revokeTokenBeforeLogout(selected, connections, token, console);
   const removed = await withAuthLock(async () => {
     const newer = hasNewOwner();
     if (!newer) {
@@ -143,17 +146,14 @@ async function readLogoutToken(server: string, console: Console) {
 async function revokeTokenBeforeLogout(
   connection: AuthConnection,
   savedConnections: readonly AuthConnection[],
-  hasNewOwner: () => boolean,
+  token: string | null | undefined,
   console: Console,
-): Promise<string | null | undefined> {
-  const token = await withAuthLock(async () =>
-    hasNewOwner() ? undefined : readLogoutToken(connection.serverUrl, console),
-  );
+): Promise<void> {
   if (httpsTokenDowngradeTarget(savedConnections, connection.serverUrl) !== undefined) {
     console.warn(
       'The server-side token could not be revoked automatically. Revoke it manually on the server if needed. Continuing with local logout.',
     );
-    return token;
+    return;
   }
 
   const revokeOutcome = await revokeServerTokenIfPossible(connection, token ?? undefined);
@@ -161,5 +161,4 @@ async function revokeTokenBeforeLogout(
     continuingMessage: 'Continuing with local logout.',
     console,
   });
-  return token;
 }
