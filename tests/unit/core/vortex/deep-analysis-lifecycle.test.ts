@@ -26,7 +26,17 @@ import type { Statement } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import * as config from '@/core/config-constants.ts';
-import { withAnalysisState } from '@/core/vortex/deep-analysis/db.ts';
+import { readAnalysisCounter, withAnalysisState } from '@/core/vortex/deep-analysis/db.ts';
+import {
+  acquireAnalysisLock,
+  finishAnalysis,
+  resetAnalysisCounterIfIdle,
+} from '@/core/vortex/deep-analysis/state.ts';
+import {
+  clearTurnEdits,
+  readTurnEdits,
+  recordTurnEdit,
+} from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 describe('deep analysis database connection lifecycle', () => {
   let directory: string;
@@ -55,5 +65,82 @@ describe('deep analysis database connection lifecycle', () => {
     expect(withAnalysisState((db) => db.query('PRAGMA integrity_check').get())).toEqual({
       integrity_check: 'ok',
     });
+  });
+
+  const session = { agent: 'cursor', session_id: 'chat' };
+  const generationId = 'turn';
+  const snapshot = () => ({ generationId, edits: readTurnEdits(session, generationId) });
+  const acquire = (fingerprint: string, analysisLimit = 3) =>
+    acquireAnalysisLock({ ...session, fingerprint, analysisLimit, turn: snapshot() });
+  const count = () => withAnalysisState((db) => readAnalysisCounter(db, session)?.analysis_count);
+
+  it('preserves the attempt and late edits when another stop sees a busy generation', () => {
+    recordTurnEdit(session, generationId, '/a.ts');
+    const first = acquire('a')!;
+    recordTurnEdit(session, generationId, '/b.ts');
+    expect(acquire('ab')).toBeNull();
+    expect(resetAnalysisCounterIfIdle(session, snapshot())).toBe(false);
+    finishAnalysis(first.lock, 'continue');
+    expect(count()).toBe(1);
+    expect(snapshot().edits.map((edit) => edit.path)).toEqual(['/b.ts']);
+  });
+
+  it.each(['cached', 'limited'])(
+    'consumes an idle %s stop and resets the attempt count',
+    (reason) => {
+      recordTurnEdit(session, generationId, '/a.ts');
+      finishAnalysis(acquire('a')!.lock, 'continue');
+      recordTurnEdit(session, generationId, '/a.ts');
+      expect(reason === 'cached' ? acquire('a') : acquire('b', 1)).toBeNull();
+      expect(count()).toBe(0);
+      expect(snapshot().edits).toEqual([]);
+    },
+  );
+
+  it('deduplicates paths but never consumes a newer revision, even after clearing the turn', () => {
+    recordTurnEdit(session, generationId, '/a.ts');
+    const first = acquire('a')!;
+    recordTurnEdit(session, generationId, '/a.ts');
+    finishAnalysis(first.lock, 'failed');
+    const next = snapshot();
+    expect(next.edits).toHaveLength(1);
+    expect(next.edits[0].revision).not.toBe(first.lock.edits[0].revision);
+    clearTurnEdits(session, generationId);
+    expect(snapshot().edits).toEqual([]);
+    recordTurnEdit(session, generationId, '/a.ts');
+    expect(resetAnalysisCounterIfIdle(session, next)).toBe(true);
+    expect(snapshot().edits).toHaveLength(1);
+    expect(resetAnalysisCounterIfIdle(session, snapshot())).toBe(true);
+    expect(snapshot().edits).toEqual([]);
+  });
+
+  it('isolates the same generation across sessions and rejects a changed lock owner', () => {
+    const other = { ...session, session_id: 'other' };
+    recordTurnEdit(session, generationId, '/a.ts');
+    recordTurnEdit(other, generationId, '/b.ts');
+    const first = acquire('a')!;
+    const turn = { generationId, edits: readTurnEdits(other, generationId) };
+    const second = acquireAnalysisLock({ ...other, fingerprint: 'b', turn, analysisLimit: 3 })!;
+    finishAnalysis(second.lock, 'stop');
+    expect(readTurnEdits(other, generationId)).toEqual([]);
+    withAnalysisState((db) => db.run("UPDATE vortex_analysis_locks SET generation_id = 'changed'"));
+    expect(() => finishAnalysis(first.lock, 'stop')).toThrow();
+    expect(first.lock.edits).toEqual(snapshot().edits);
+  });
+
+  it('expires edits after 24 hours and clears only the aborted generation', () => {
+    const clock = spyOn(Date, 'now').mockReturnValue(100_000_000);
+    try {
+      recordTurnEdit(session, generationId, '/a.ts');
+      recordTurnEdit(session, 'other', '/a.ts');
+      clearTurnEdits(session, 'other');
+      expect(readTurnEdits(session, 'other')).toEqual([]);
+      clock.mockReturnValue(100_000_000 + 86_399_000);
+      expect(snapshot().edits).toHaveLength(1);
+      clock.mockReturnValue(100_000_000 + 86_400_000);
+      expect(snapshot().edits).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

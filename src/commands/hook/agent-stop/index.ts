@@ -165,10 +165,8 @@ async function analyzeTurn(
   const fingerprint = await fingerprintGitChangeSet(cwd, options);
   const acquired = acquireAnalysisLock({ ...session, fingerprint, analysisLimit: ANALYSIS_LIMIT });
   if (!acquired) {
-    return skipStopAnalysis(
-      session,
-      'the result is cached, analysis is already running, or the analysis limit was reached',
-    );
+    logger.debug('Vortex stop analysis skipped: cached result, active analysis or attempt limit');
+    return null;
   }
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {

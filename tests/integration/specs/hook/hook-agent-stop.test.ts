@@ -21,6 +21,8 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
+import type { LockRow } from '@/core/vortex/deep-analysis/db.ts';
+
 import type { CliResult } from '../../harness';
 import { TestHarness } from '../../harness';
 import type {
@@ -262,18 +264,7 @@ describe('agent stop hook', () => {
 
     function readLocks() {
       return withDb((db) =>
-        db
-          .query<
-            {
-              fingerprint: string;
-              lock_token: string;
-              lock_expires_at: number;
-              agent: string;
-              session_id: string;
-            },
-            []
-          >('SELECT * FROM vortex_analysis_locks ORDER BY fingerprint')
-          .all(),
+        db.query<LockRow, []>('SELECT * FROM vortex_analysis_locks ORDER BY fingerprint').all(),
       );
     }
 
@@ -356,7 +347,7 @@ describe('agent stop hook', () => {
               2,
               1,
             ]);
-            db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?)', [
+            db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?, NULL)', [
               session,
               session,
               expires,
@@ -474,7 +465,7 @@ describe('agent stop hook', () => {
                 'session',
                 Math.floor(Date.now() / 1000),
               ]);
-            db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?)', [
+            db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?, NULL)', [
               'in-flight',
               'owner',
               Math.floor(Date.now() / 1000) + 3600,
@@ -554,7 +545,7 @@ describe('agent stop hook', () => {
             expect(remaining).toBeGreaterThan(60);
             expect(remaining).toBeLessThanOrEqual(120);
             withDb((db) => {
-              db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?)', [
+              db.run('INSERT INTO vortex_analysis_locks VALUES (?, ?, ?, ?, ?, NULL)', [
                 'another-fingerprint',
                 'another-token',
                 Math.floor(Date.now() / 1000) + 3600,
