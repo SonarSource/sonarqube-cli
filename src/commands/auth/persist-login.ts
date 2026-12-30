@@ -31,7 +31,7 @@ import { shellQuote } from '@/core/host/shell-quote.ts';
 import { cloudRegionFromUrl } from '@/core/server/sonarcloud-region.ts';
 import type { AuthConnection } from '@/core/state/state.ts';
 import { addOrUpdateConnection, getActiveConnection } from '@/core/state/state-manager.ts';
-import { loadState, updateState } from '@/core/state/state-repository.ts';
+import { loadState, updateState, withAuthLock } from '@/core/state/state-repository.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import {
@@ -105,9 +105,21 @@ export async function persistLoginCredentials(
   const state = loadState();
   await revokePreviousLoginToken(getActiveConnection(state), server, token, options);
 
-  await deleteStaleTokens(state.auth.connections, server);
-  await saveToken(server, token);
+  await withAuthLock(async () => {
+    assertNoCleartextTokenDowngrade(server);
+    await deleteStaleTokens(loadState().auth.connections, server);
+    await saveToken(server, token);
+    await recordLogin(server, isCloud, org, token, options);
+  });
+}
 
+async function recordLogin(
+  server: string,
+  isCloud: boolean,
+  org: string | undefined,
+  token: string,
+  options: PersistLoginOptions,
+): Promise<void> {
   const actualToken = token || (await getKeystoreToken(server));
 
   if (actualToken) {

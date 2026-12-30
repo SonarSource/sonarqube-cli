@@ -27,7 +27,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
 
-import { Database } from 'bun:sqlite';
+import { Database, SQLiteError } from 'bun:sqlite';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import logger from '@/core/observability/logger.ts';
@@ -183,6 +183,34 @@ const STATE_LOCK_WAIT_MS = 10_000;
 const STATE_FILE_MODE = 0o600;
 const STATE_RENAME_MAX_ATTEMPTS = 5;
 const STATE_RENAME_RETRY_DELAY_MS = 10;
+
+// A separate transaction can span keychain awaits without blocking unrelated state writes.
+export async function withAuthLock<T>(action: () => Promise<T>): Promise<T> {
+  const lockFile = join(getCliDir(), 'auth.lock.sqlite');
+  let db: Database | undefined;
+  try {
+    ensureStateDir();
+    db = new Database(lockFile, { create: true });
+    const deadline = performance.now() + STATE_LOCK_WAIT_MS;
+    while (!db.inTransaction) {
+      try {
+        db.run('BEGIN IMMEDIATE');
+      } catch (error) {
+        const busy = error instanceof SQLiteError && error.code === 'SQLITE_BUSY';
+        if (!busy || performance.now() >= deadline) throw error;
+        await Bun.sleep(25);
+      }
+    }
+    return await action();
+  } catch (error) {
+    if (db?.inTransaction) throw error;
+    throw new CommandFailedError(`Failed to acquire authentication lock at ${lockFile}`, {
+      cause: error,
+    });
+  } finally {
+    db?.close();
+  }
+}
 
 function withStateLock<T>(action: () => T): T {
   const lockFile = `${getStateFile()}.lock.sqlite`;

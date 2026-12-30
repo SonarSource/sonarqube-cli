@@ -18,16 +18,26 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 
 import { authLogout } from '@/commands/auth/logout.ts';
+import { persistLoginCredentials } from '@/commands/auth/persist-login.ts';
 import * as serverToken from '@/commands/auth/revoke-server-token.ts';
 import { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import * as keychain from '@/core/host/keychain.ts';
 import { getDefaultState } from '@/core/state/state.ts';
+import { addOrUpdateConnection } from '@/core/state/state-manager.ts';
 import * as stateRepository from '@/core/state/state-repository.ts';
+import * as identity from '@/core/telemetry/identity-fetch.ts';
 
 import { FakeConsole } from '../../../_common/fake-console.ts';
+import { createKeychainTestHandle } from '../../core/host/keychain-test-handle.ts';
+import { useTempSonarUserHome } from '../../core/stats/_helpers.ts';
+
+useTempSonarUserHome('sonar-logout-');
+const store = createKeychainTestHandle();
+beforeEach(() => store.setup());
+afterEach(() => store.teardown());
 
 it.each([true, false])(
   'skips revocation for a conflicting connection with scoped=%s',
@@ -115,7 +125,7 @@ it.each(['https', 'http'])('retains revocation for a compatible %s connection', 
   try {
     const console = new FakeConsole();
     await authLogout(new CommandInvocationContext(console));
-    expect(spies[2].mock.calls).toEqual([[selected.serverUrl]]);
+    expect(spies[2]).toHaveBeenCalledWith(selected.serverUrl, { fresh: true });
     expect(spies[3].mock.calls).toEqual([[selected, 'fixture-token']]);
     expect(spies[4].mock.calls).toEqual([[selected.serverUrl]]);
     expect(state.auth.connections).toEqual([]);
@@ -125,58 +135,112 @@ it.each(['https', 'http'])('retains revocation for a compatible %s connection', 
   }
 });
 
-it.each([
-  { concurrentChange: 'removed', newerConnectionKept: false },
-  { concurrentChange: 'newer login', newerConnectionKept: true },
-] as const)(
-  'logout after a concurrent $concurrentChange',
-  async ({ concurrentChange, newerConnectionKept }) => {
-    const snapshot = getDefaultState('1.0.0');
-    const active = {
-      id: 'connection-id',
-      type: 'on-premise' as const,
-      serverUrl: 'https://sonarqube.example',
-      authenticatedAt: '2026-01-01T00:00:00.000Z',
-    };
-    snapshot.auth.isAuthenticated = true;
-    snapshot.auth.activeConnectionId = active.id;
-    snapshot.auth.connections = [active];
+const server = 'https://sonarqube.example';
 
-    const latest = structuredClone(snapshot);
-    if (concurrentChange === 'removed') {
-      latest.auth.isAuthenticated = false;
-      latest.auth.activeConnectionId = undefined;
-      latest.auth.connections = [];
-    } else {
-      latest.auth.connections[0].authenticatedAt = '2026-01-02T00:00:00.000Z';
-    }
-
-    const loadStateSpy = spyOn(stateRepository, 'loadState').mockReturnValue(snapshot);
-    const updateStateSpy = spyOn(stateRepository, 'updateState').mockImplementation((update) =>
-      update(latest),
+it.each([server, `${server}:9443`])(
+  'keeps a login to %s completed during revocation',
+  async (target) => {
+    stateRepository.updateState((state) => {
+      const old = addOrUpdateConnection(state, server, 'on-premise', { tokenName: 'old-name' });
+      old.authenticatedAt = '2026-01-01T00:00:00.000Z';
+    });
+    await store.seedToken(server, 'old-token');
+    const resolve = spyOn(identity, 'resolveTelemetryIdentity').mockResolvedValue(
+      identity.EMPTY_IDENTITY,
     );
-    const getTokenSpy = spyOn(keychain, 'getToken').mockResolvedValue(null);
-    const deleteTokenSpy = spyOn(keychain, 'deleteToken').mockResolvedValue(undefined);
-
+    const revoke = spyOn(serverToken, 'revokeServerTokenIfPossible')
+      .mockResolvedValue({ status: 'success' })
+      .mockImplementationOnce(async () => {
+        await persistLoginCredentials(target, false, undefined, 'new-token');
+        return { status: 'success' };
+      });
     try {
       const console = new FakeConsole();
-      await authLogout(new CommandInvocationContext(console));
-
-      expect(
-        console.findCall('warn', 'The newer connection was kept in state.') !== undefined,
-      ).toBe(newerConnectionKept);
-      expect(console.findCall('success', 'Logged out from:') !== undefined).toBe(
-        !newerConnectionKept,
-      );
-      expect(latest.auth.connections).toHaveLength(newerConnectionKept ? 1 : 0);
+      await authLogout(new CommandInvocationContext(console), target === server ? {} : { server });
+      const { auth } = stateRepository.loadState();
+      expect(auth.isAuthenticated).toBe(true);
+      expect(auth.connections).toMatchObject([{ id: auth.activeConnectionId, serverUrl: target }]);
+      keychain.clearSecretCache();
+      expect(await keychain.getToken(target)).toBe('new-token');
+      expect(console.findCall('warn', 'The newer connection was kept in state.')).toBeDefined();
     } finally {
-      loadStateSpy.mockRestore();
-      updateStateSpy.mockRestore();
-      getTokenSpy.mockRestore();
-      deleteTokenSpy.mockRestore();
+      revoke.mockRestore();
+      resolve.mockRestore();
     }
   },
 );
+
+it('serializes a login that starts after logout has checked ownership', async () => {
+  stateRepository.updateState((state) => addOrUpdateConnection(state, server, 'on-premise'));
+  await store.seedToken(server, 'old-token');
+  const resolve = spyOn(identity, 'resolveTelemetryIdentity').mockResolvedValue(
+    identity.EMPTY_IDENTITY,
+  );
+  const deleteToken = keychain.deleteToken;
+  let login: Promise<void> | undefined;
+  const deletion = spyOn(keychain, 'deleteToken').mockImplementation(async (url) => {
+    login = persistLoginCredentials(server, false, undefined, 'new-token');
+    // Let login reach the lock while the original keychain deletion is still pending.
+    await Bun.sleep(0);
+    await deleteToken(url);
+  });
+  try {
+    await authLogout(new CommandInvocationContext(new FakeConsole()));
+    await login;
+    expect(stateRepository.loadState().auth.connections).toMatchObject([{ serverUrl: server }]);
+    keychain.clearSecretCache();
+    expect(await keychain.getToken(server)).toBe('new-token');
+  } finally {
+    deletion.mockRestore();
+    resolve.mockRestore();
+  }
+});
+
+it('checks the keychain even if the connection ID and timestamp are unchanged', async () => {
+  const saved = stateRepository.updateState((state) =>
+    addOrUpdateConnection(state, server, 'on-premise'),
+  );
+  await store.seedToken(server, 'old-token');
+  const revoke = spyOn(serverToken, 'revokeServerTokenIfPossible').mockImplementation(async () => {
+    // A different CLI process writes the replacement without updating this process's cache.
+    await Bun.write(
+      process.env.SONARQUBE_CLI_KEYCHAIN_FILE!,
+      JSON.stringify({
+        tokens: { [keychain.generateKeychainAccount(server)]: 'new-token' },
+      }),
+    );
+    return { status: 'success' };
+  });
+  try {
+    await authLogout(new CommandInvocationContext(new FakeConsole()));
+    expect(stateRepository.loadState().auth.connections).toEqual([saved]);
+    keychain.clearSecretCache();
+    expect(await keychain.getToken(server)).toBe('new-token');
+  } finally {
+    revoke.mockRestore();
+  }
+});
+
+it.each([false, true])('clears state and token with concurrent removal=%s', async (concurrent) => {
+  stateRepository.updateState((state) => addOrUpdateConnection(state, server, 'on-premise'));
+  await store.seedToken(server, 'old-token');
+  const revoke = spyOn(serverToken, 'revokeServerTokenIfPossible')
+    .mockImplementationOnce(async () => {
+      if (concurrent) await authLogout(new CommandInvocationContext(new FakeConsole()));
+      return { status: 'success' };
+    })
+    .mockResolvedValue({ status: 'success' });
+  try {
+    const console = new FakeConsole();
+    await authLogout(new CommandInvocationContext(console));
+    expect(stateRepository.loadState().auth).toEqual({ isAuthenticated: false, connections: [] });
+    keychain.clearSecretCache();
+    expect(await keychain.getToken(server)).toBeNull();
+    expect(console.findCall('success', 'Logged out from:')).toBeDefined();
+  } finally {
+    revoke.mockRestore();
+  }
+});
 
 it('preserves refreshed and newly added connections during scoped logout', async () => {
   const snapshot = getDefaultState('1.0.0');
@@ -203,7 +267,7 @@ it('preserves refreshed and newly added connections during scoped logout', async
     serverUrl: 'https://sample.example.test:9443',
   });
   const spies = [
-    spyOn(stateRepository, 'loadState').mockReturnValue(snapshot),
+    spyOn(stateRepository, 'loadState').mockReturnValueOnce(snapshot).mockReturnValue(latest),
     spyOn(stateRepository, 'updateState').mockImplementation((update) => update(latest)),
     spyOn(keychain, 'getToken').mockResolvedValue('fixture-token'),
     spyOn(keychain, 'deleteToken').mockResolvedValue(undefined),
@@ -220,7 +284,7 @@ it('preserves refreshed and newly added connections during scoped logout', async
     ]);
     expect(latest.auth.activeConnectionId).toBe(active.id);
     expect(latest.auth.isAuthenticated).toBe(true);
-    expect(spies[3]).toHaveBeenCalledTimes(1);
+    expect(spies[3]).not.toHaveBeenCalled();
     expect(console.findCall('warn', 'The newer connection was kept in state.')).toBeDefined();
   } finally {
     for (const spy of spies) spy.mockRestore();
