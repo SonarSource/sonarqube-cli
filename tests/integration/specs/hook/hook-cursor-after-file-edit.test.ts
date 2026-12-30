@@ -1,0 +1,103 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) 2026 SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import { Database } from 'bun:sqlite';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { TestHarness } from '../../harness';
+
+const DB_PATH = 'db/hooks/stop-hook-vortex-analysis.db';
+const privateText = 'edit payload must stay out of persistence and console output';
+
+describe('sonar hook cursor-after-file-edit', () => {
+  let harness: TestHarness;
+
+  beforeEach(async () => {
+    harness = await TestHarness.create();
+  });
+  afterEach(async () => {
+    await harness.dispose();
+  });
+
+  const event = () => ({
+    conversation_id: 'chat',
+    generation_id: 'gen',
+    file_path: harness.cwd.file('changed.ts').path,
+    edits: [{ old_string: 'before', new_string: privateText }],
+  });
+
+  async function record(stdin: string) {
+    const result = await harness.runWithStdin('hook cursor-after-file-edit', stdin);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).not.toContain(privateText);
+  }
+
+  it('records one normalized path per conversation and generation without credentials', async () => {
+    const payload = event();
+    const uriPath = payload.file_path.replaceAll('\\', '/').replace(/^([a-z]:)/i, '/$1');
+    await record(JSON.stringify(payload));
+    await record(
+      JSON.stringify({ ...payload, file_path: uriPath.replace('changed.ts', './changed.ts') }),
+    );
+    await record(JSON.stringify({ ...payload, generation_id: 'next' }));
+    await record(JSON.stringify({ ...payload, conversation_id: 'other' }));
+    const db = new Database(harness.cliHome.file(DB_PATH).path, { readonly: true });
+    try {
+      const rows = db
+        .query('SELECT * FROM vortex_turn_edits ORDER BY session_id, generation_id')
+        .all();
+      const edit = {
+        agent: 'cursor',
+        session_id: 'chat',
+        generation_id: 'gen',
+        path: payload.file_path,
+      };
+      expect(rows).toMatchObject([
+        edit,
+        { ...edit, generation_id: 'next' },
+        { ...edit, session_id: 'other' },
+      ]);
+      expect(JSON.stringify(rows)).not.toContain(privateText);
+    } finally {
+      db.close(true);
+    }
+  }, 20_000);
+
+  it('ignores missing identifiers, malformed inputs and unsafe paths without opening the database', async () => {
+    await record('invalid JSON');
+    for (const extra of [
+      { conversation_id: ' ' },
+      { conversation_id: 42 },
+      { generation_id: undefined },
+      { generation_id: 'bad\0id' },
+      { file_path: undefined },
+      { file_path: 'relative.ts' },
+      { file_path: harness.cwd.path + '/../outside.ts' },
+    ])
+      await record(JSON.stringify({ ...event(), ...extra }));
+    expect(harness.cliHome.file(DB_PATH).exists()).toBe(false);
+  }, 20_000);
+
+  it('allows the edit when the database is unavailable', async () => {
+    harness.cliHome.writeFile('db/hooks', 'not a directory');
+    await record(JSON.stringify(event()));
+  });
+});
