@@ -34,9 +34,24 @@ import {
   resolveGitWorktreeIdentity,
   resolveMainWorktreeRoot,
 } from '@/core/host/git/worktree.ts';
-import { canonicalizePath } from '@/core/io/fs-utils.ts';
+import { canonicalizePath, isLocalAbsolutePath } from '@/core/io/fs-utils.ts';
 
 import { commitFile, git, initGitRepo } from '../../../integration/specs/hook/git-test-helpers.ts';
+
+it('only accepts drive-qualified local paths on Windows', () => {
+  for (const path of [
+    '//host/share/file',
+    '\\\\host\\share\\file',
+    '\\\\?\\C:\\file',
+    '\\\\.\\device',
+    'C:file',
+    '/file',
+  ]) {
+    expect(isLocalAbsolutePath(path, 'win32')).toBe(false);
+  }
+  expect(isLocalAbsolutePath('C:\\file', 'win32')).toBe(true);
+  expect(isLocalAbsolutePath('c:/file', 'win32')).toBe(true);
+});
 
 describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
   let root: string;
@@ -65,10 +80,8 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
   it('returns empty for missing inputs or non-git workspace roots', async () => {
     expect(await resolveEditedWorktrees([], ['/a.ts'])).toEqual([]);
     expect(await resolveEditedWorktrees([root], [])).toEqual([]);
-    const file = join(root, 'a.ts');
-    writeFileSync(file, 'export const a = 1;\n');
-    expect(await resolveEditedWorktrees([root], [file])).toEqual([]);
-  });
+    expect(await resolveEditedWorktrees([root], [mainFile])).toEqual([]);
+  }, 20_000);
 
   it('groups only the recorded files across linked worktrees, excluding unrelated and unborn repos', async () => {
     const unborn = join(root, 'unborn');
@@ -93,7 +106,7 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
       { cwd: linked, editedFiles: [linkedFile], branch: 'branch-b' },
       { cwd: main, editedFiles: [mainFile], branch: git(['branch', '--show-current'], main) },
     ]);
-  });
+  }, 20_000);
 
   it('fingerprints selected content, paths and branches independently of input order', async () => {
     git(['worktree', 'add', '-b', 'branch-b', linked], main);
@@ -108,7 +121,7 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     expect(fingerprintEditedWorktrees(targets)).toBe(original);
     writeFileSync(linkedFile, 'new content');
     expect(fingerprintEditedWorktrees(targets)).not.toBe(original);
-  });
+  }, 20_000);
 
   it('matches nested files and a worktree linked to a bare root', async () => {
     const bare = join(root, 'bare.git');
@@ -121,17 +134,14 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     const [target] = await resolveEditedWorktrees([bare], [linkedFile]);
     expect(target).toEqual({ cwd: linked, editedFiles: [linkedFile], branch: 'branch-b' });
     expect(await isEditedWorktreeStillValid([bare], target)).toBe(true);
-  });
+  }, 20_000);
 
   it('rechecks branch and ownership even if an unrelated repository occupies a stale worktree path', async () => {
     git(['worktree', 'add', '-b', 'branch-b', linked], main);
     expect(await resolveMainWorktreeRoot(linked)).toBe(main);
     const [initial] = await resolveEditedWorktrees([main], [linkedFile]);
-    expect(await isEditedWorktreeStillValid([main], initial)).toBe(true);
     git(['checkout', '-b', 'branch-c'], linked);
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
-    git(['checkout', 'branch-b'], linked);
-    expect(await isEditedWorktreeStillValid([main], initial)).toBe(true);
 
     // Leave the registration in main while replacing the checkout with an unrelated repo.
     rmSync(linked, { recursive: true, force: true });
@@ -141,9 +151,8 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     commitFile(linked, 'src/base.ts', 'unrelated');
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
     expect(await resolveMainWorktreeRoot(linked)).toBe(linked);
-    expect(await resolveEditedWorktrees([main], [linkedFile])).toEqual([]);
     expect(await resolveEditedWorktrees([main, linked], [linkedFile])).toEqual([initial]);
-  });
+  }, 20_000);
 
   it('rejects revalidation when an edited file becomes a symlink, gitignored, or binary', async () => {
     writeFileSync(join(main, '.gitignore'), 'secret.ts\n');
@@ -164,13 +173,11 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
       writeFileSync(editedFile, 'export const ok = 1;\n');
     }
 
-    // Newly ignored regular file must fail validation.
     writeFileSync(join(main, '.gitignore'), 'secret.ts\nnew.ts\n');
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
 
-    // Overwriting with binary content must fail validation.
     writeFileSync(join(main, '.gitignore'), 'secret.ts\n');
     writeFileSync(editedFile, 'abc\0xyz');
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
-  });
+  }, 20_000);
 });

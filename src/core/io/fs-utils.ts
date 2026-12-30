@@ -112,6 +112,14 @@ function isRegularFile(path: string): boolean {
   }
 }
 
+/** Reject network and device paths before even probing the filesystem on Windows. */
+export function isLocalAbsolutePath(
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return platform === 'win32' ? /^[a-z]:[\\/]/i.test(path) : path.startsWith('/');
+}
+
 /** Deduplicate regular files by canonical path and exclude paths escaping the canonical roots. */
 export function collectRegularFilesUnderRoots(
   paths: readonly string[],
@@ -119,7 +127,7 @@ export function collectRegularFilesUnderRoots(
 ): Map<string, string> {
   const files = new Map<string, string>();
   for (const path of paths) {
-    if (!isAbsolute(path) || !isRegularFile(path)) continue;
+    if (!isLocalAbsolutePath(path) || !isRegularFile(path)) continue;
     const file = canonicalizePath(path);
     if (canonicalRoots.some((root) => isAncestorOrSelf(root, file))) {
       files.set(canonicalPathKey(file), file);

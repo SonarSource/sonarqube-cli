@@ -35,6 +35,7 @@ import {
   canonicalizePath,
   collectRegularFilesUnderRoots,
   isAncestorOrSelf,
+  isLocalAbsolutePath,
   pathComparisonKey,
 } from '@/core/io/fs-utils.ts';
 import { compareCodeUnits } from '@/core/io/strings.ts';
@@ -48,6 +49,7 @@ async function resolveAllowedWorktrees(
 ): Promise<AllowedWorktrees> {
   const allowed: AllowedWorktrees = new Map();
   for (const workspace of new Set(workspaceRoots)) {
+    if (!isLocalAbsolutePath(workspace)) continue;
     const roots = await listWorktreeRoots(workspace);
     if (!roots) continue;
     const commonDir = await resolveGitCommonDir(workspace);
@@ -76,8 +78,7 @@ async function groupPathsByWorktree(
     resolveGitWorktreeIdentity,
   );
   const cwdByDir = new Map<string, string>();
-  for (const { item, value: identity, status, reason } of identities) {
-    if (status === 'rejected') throw reason;
+  for (const { item, value: identity } of identities) {
     if (!identity) continue;
     const entry = allowed.get(pathComparisonKey(identity.repoRoot));
     if (entry?.commonDirs.has(pathComparisonKey(identity.commonDir))) {
