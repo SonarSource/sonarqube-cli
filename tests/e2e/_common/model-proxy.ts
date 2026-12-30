@@ -27,9 +27,10 @@ interface ModelProxyOptions {
   isAllowed?: (body: string) => boolean;
 }
 
-/** Forwards an agent's model requests and records their bodies, which show what reaches the live model. */
+/** Forwards an agent's model requests. `delivered` holds only the bodies the live model accepted. */
 export function startModelProxy(options: ModelProxyOptions) {
   const requests: string[] = [];
+  const delivered: string[] = [];
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -47,6 +48,7 @@ export function startModelProxy(options: ModelProxyOptions) {
         body,
         signal: AbortSignal.timeout(90000),
       });
+      if (upstream.ok) delivered.push(body);
       // Bun decodes the body. Let the server set the downstream framing.
       const headers = new Headers();
       const contentType = upstream.headers.get('content-type');
@@ -56,6 +58,7 @@ export function startModelProxy(options: ModelProxyOptions) {
   });
   return {
     requests,
+    delivered,
     url: `http://127.0.0.1:${server.port}`,
     stop: () => server.stop(true),
   };

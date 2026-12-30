@@ -292,7 +292,7 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
           it('delivers the finding for a Write edit to the model', async () => {
             const proxy = anthropicProxy();
             try {
-              const { diagnostic } = await claude.run(
+              const { diagnostic, exitCode } = await claude.run(
                 `Use the Write tool exactly once to create ${join(harness.cwd.path, EDITED_FILE)} with exactly this content, then stop. ` +
                   `The unreachable code is intentional, so do not fix it.\n\n${CODE_WITH_ISSUE}`,
                 {
@@ -308,8 +308,9 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
                 },
               );
 
+              expect(exitCode, diagnostic).toBe(0);
               expect(harness.cwd.exists(EDITED_FILE), diagnostic).toBe(true);
-              expect(proxy.requests.join('\n'), diagnostic).toMatch(EXPECTED_FINDING);
+              expect(proxy.delivered.join('\n'), diagnostic).toMatch(EXPECTED_FINDING);
             } finally {
               await proxy.stop();
             }
@@ -324,10 +325,9 @@ describe.skipIf(!isClaudeCodeEnvSetup())(
         upstreamUrl: 'https://api.anthropic.com/v1/messages?beta=true',
         upstreamHeaders: ({ headers }) =>
           Object.fromEntries(
-            ['x-api-key', 'anthropic-version', 'anthropic-beta'].map((name) => [
-              name,
-              headers.get(name) ?? '',
-            ]),
+            [...headers].filter(([name]) =>
+              ['x-api-key', 'anthropic-version', 'anthropic-beta'].includes(name),
+            ),
           ),
       });
     }

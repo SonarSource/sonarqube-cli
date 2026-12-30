@@ -98,7 +98,7 @@ async function runCodex(
     ]);
     expect(code, err).toBe(0);
 
-    return { out, err, requests: proxy.requests };
+    return { out, err, requests: proxy.requests, delivered: proxy.delivered };
   } finally {
     await proxy.stop();
   }
@@ -187,7 +187,7 @@ describe.skipIf(!codex || !portkeyKey || !vortexStaging.hasCredentials)(
     });
 
     it('delivers the finding for an apply_patch edit to the model', async () => {
-      const { err, requests } = await runCodex(
+      const { err, delivered } = await runCodex(
         harness,
         `Use apply_patch exactly once to add the file ${EDITED_FILE} with exactly this content, then stop. ` +
           `The unreachable code is intentional, so do not fix it.\n\n${CODE_WITH_ISSUE}`,
@@ -197,7 +197,7 @@ describe.skipIf(!codex || !portkeyKey || !vortexStaging.hasCredentials)(
       );
 
       expect(harness.cwd.exists(EDITED_FILE), err).toBe(true);
-      expect(requests.join('\n'), err).toMatch(EXPECTED_FINDING);
+      expect(delivered.join('\n'), err).toMatch(EXPECTED_FINDING);
     }, 160000);
   },
 );
