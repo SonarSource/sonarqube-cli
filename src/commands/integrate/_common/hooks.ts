@@ -69,7 +69,7 @@ export const HOOKS_DIR = 'hooks';
  */
 export function assertSafeSonarProjectKeyForHookScript(projectKey: string): void {
   if (!PROJECT_KEY_SAFE_PATTERN.test(projectKey)) {
-    throw new Error(
+    throw new CommandFailedError(
       `SonarQube project key "${projectKey}" cannot be embedded in a hook script. Use only letters, digits, and _ . : -`,
     );
   }

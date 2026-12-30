@@ -26,23 +26,29 @@ import type { ErrorEvent, EventHint } from '@sentry/bun';
 import * as Sentry from '@sentry/bun';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
+import { CommandFailedError, InvalidOptionError } from '@/core/commands/command-error.ts';
 import { ENV_DO_NOT_TRACK, ENV_SONAR_USER_HOME } from '@/core/config-constants.ts';
-import { ENABLED_INTEGRATIONS, flushSentry, initSentry } from '@/core/observability/sentry.ts';
+import { NetworkConfigError } from '@/core/errors.ts';
+import { GitHubClient } from '@/core/github/client.ts';
+import {
+  ENABLED_INTEGRATIONS,
+  flushSentry,
+  initSentry,
+  reportUnexpectedError,
+} from '@/core/observability/sentry.ts';
+import { TransportError } from '@/core/server/errors.ts';
 import * as fetchModule from '@/core/server/fetch.ts';
+import { SonarHttpClient } from '@/core/server/http-client.ts';
 import { ENV_TELEMETRY_EGRESS } from '@/core/telemetry/egress.ts';
 import * as userModule from '@/core/telemetry/user.ts';
 
 import { restoreEnv } from '../../../_common/isolated-cli-env.ts';
 import { disableTelemetryInConfigFile } from '../../../_common/telemetry-helpers.ts';
 
-function makeErrorEvent(
-  filenames: (string | undefined)[][],
-  exceptionValues?: (string | undefined)[],
-): ErrorEvent {
+function makeErrorEvent(filenames: (string | undefined)[][]): ErrorEvent {
   return {
     exception: {
-      values: filenames.map((frames, i) => ({
-        value: exceptionValues?.[i],
+      values: filenames.map((frames) => ({
         stacktrace: {
           frames: frames.map((filename) => ({ filename })),
         },
@@ -168,6 +174,7 @@ describe('initSentry', () => {
 
       expect(names).not.toContain('Express');
       expect(names).not.toContain('Hono');
+      expect(names).not.toContain('Console');
       expect(names.every((name) => ENABLED_INTEGRATIONS.has(name))).toBe(true);
       // Guards against a typo in the allowlist silently dropping an integration.
       expect(names).toContain('OnUncaughtException');
@@ -274,6 +281,40 @@ describe('initSentry', () => {
   });
 });
 
+describe('reportUnexpectedError', () => {
+  let captureSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    captureSpy = spyOn(Sentry, 'captureException').mockReturnValue('event-id');
+  });
+
+  afterEach(() => {
+    captureSpy.mockRestore();
+  });
+
+  it.each([
+    new TypeError('bug'),
+    new Error('should never happen'),
+    new SyntaxError('Unexpected token'),
+    Object.assign(new Error('no such file'), { code: 'ENOENT' }),
+  ])('reports %p', (error) => {
+    reportUnexpectedError(error);
+
+    expect(captureSpy).toHaveBeenCalledWith(error);
+  });
+
+  it.each([
+    new CommandFailedError('expected'),
+    new InvalidOptionError('expected'),
+    new TransportError('connection refused'),
+    new NetworkConfigError('bad proxy'),
+  ])('does not report %p', (error) => {
+    reportUnexpectedError(error);
+
+    expect(captureSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('flushSentry', () => {
   it('flushes when a Sentry client is initialized', async () => {
     getClientSpy.mockReturnValue({});
@@ -293,6 +334,61 @@ describe('flushSentry', () => {
 });
 
 describe('scrubPii', () => {
+  it('removes the host name', () => {
+    initSentry();
+
+    const result = captureBeforeSend()({ type: undefined, server_name: 'my-laptop' }, {});
+
+    expect(result.server_name).toBeUndefined();
+  });
+
+  describe('requested URLs', () => {
+    function scrubRequest(url: string) {
+      initSentry();
+      const data = { method: 'GET', status_code: 200, url, 'url.query': 'projects=secret' };
+      return captureBeforeSend()({ type: undefined, breadcrumbs: [{ data }] }, {}).breadcrumbs![0]
+        .data;
+    }
+
+    const requestedUrl = () => fetchAuthenticatedSpy.mock.calls[0][0] as string;
+
+    it.each([
+      ['https://sonar.example:9000', '/api/issues/search'],
+      ['https://intranet.example/team-x/', '/api/issues/search'],
+      ['https://sonarcloud.io', '/api/issues/search'],
+      ['https://sonarcloud.io', '/sca/feature-enabled'],
+    ])('keeps only the endpoint of a request to %s%s', async (serverUrl, endpoint) => {
+      await new SonarHttpClient(serverUrl, 'token').get(endpoint, { projects: 'secret' });
+
+      expect(scrubRequest(`${requestedUrl()}#top`)).toEqual({
+        method: 'GET',
+        status_code: 200,
+        url: endpoint,
+      });
+    });
+
+    it('drops the URL of a GitHub request', async () => {
+      await new GitHubClient('token')
+        .getFileContent('my-company/private-repo', 'internal-file', 'main')
+        .catch(() => undefined);
+      expect(requestedUrl()).toContain('/repos/my-company/private-repo/contents/internal-file');
+
+      expect(scrubRequest(requestedUrl())).toEqual({ method: 'GET', status_code: 200 });
+    });
+
+    it.each([
+      'not a url',
+      'https://intranet.example/team-x-private/api/issues/search',
+      'https://intranet.example/other/api/issues/search',
+    ])('drops %s, which is not below a SonarQube base URL', async (url) => {
+      await new SonarHttpClient('https://intranet.example/team-x', 'token').get(
+        '/api/issues/search',
+      );
+
+      expect(scrubRequest(url)).toEqual({ method: 'GET', status_code: 200 });
+    });
+  });
+
   it('replaces the home directory with ~ in a frame filename', () => {
     initSentry();
     const beforeSend = captureBeforeSend();
@@ -365,12 +461,11 @@ describe('scrubPii', () => {
       const home = homedir();
       const event: ErrorEvent = {
         type: undefined,
-        extra: { cwd: `${home}/project`, note: 'no path here' },
+        contexts: { app: { cwd: `${home}/project`, note: 'no path here' } },
       };
       const result = beforeSend(event, {});
 
-      expect((result.extra as Record<string, string>).cwd).toBe('~/project');
-      expect((result.extra as Record<string, string>).note).toBe('no path here');
+      expect(result.contexts!.app).toEqual({ cwd: '~/project', note: 'no path here' });
     });
 
     it('scrubs strings inside arrays', () => {
@@ -380,11 +475,11 @@ describe('scrubPii', () => {
       const home = homedir();
       const event: ErrorEvent = {
         type: undefined,
-        extra: { paths: [`${home}/a`, `${home}/b`, 'unrelated'] },
+        contexts: { app: { paths: [`${home}/a`, `${home}/b`, 'unrelated'] } },
       };
       const result = beforeSend(event, {});
 
-      expect((result.extra as Record<string, string[]>).paths).toEqual(['~/a', '~/b', 'unrelated']);
+      expect(result.contexts!.app).toEqual({ paths: ['~/a', '~/b', 'unrelated'] });
     });
 
     it('scrubs a realistic production event across all string fields', () => {
@@ -397,7 +492,6 @@ describe('scrubPii', () => {
         exception: {
           values: [
             {
-              value: `ENOENT: no such file or directory '${home}/.sonar/state.json'`,
               stacktrace: {
                 frames: [{ filename: `${home}/project/src/core/state/state-manager.ts` }],
               },
@@ -405,49 +499,79 @@ describe('scrubPii', () => {
           ],
         },
         breadcrumbs: [{ message: `loading config from ${home}/.sonar` }],
-        extra: { configPath: `${home}/.sonar/state.json` },
+        contexts: { app: { configPath: `${home}/.sonar/state.json` } },
       };
       const result = beforeSend(event, {});
 
-      expect(result.exception!.values![0].value).toBe(
-        "ENOENT: no such file or directory '~/.sonar/state.json'",
-      );
       expect(result.exception!.values![0].stacktrace!.frames![0].filename).toBe(
         '~/project/src/core/state/state-manager.ts',
       );
       expect(result.breadcrumbs![0].message).toBe('loading config from ~/.sonar');
-      expect((result.extra as Record<string, string>).configPath).toBe('~/.sonar/state.json');
+      expect(result.contexts!.app).toEqual({ configPath: '~/.sonar/state.json' });
     });
   });
 
-  describe('exception.value scrubbing', () => {
-    it('replaces the home directory with ~ in the exception message', () => {
+  describe('error details', () => {
+    function scrubError(originalException: Error, event: Partial<ErrorEvent> = {}) {
       initSentry();
-      const beforeSend = captureBeforeSend();
+      const { name: type, message: value } = originalException;
+      return captureBeforeSend()(
+        { type: undefined, exception: { values: [{ type, value }] }, ...event },
+        { originalException },
+      );
+    }
 
-      const event = makeErrorEvent([[]], [`ENOENT: no such file or directory '${homedir()}/foo'`]);
-      const result = beforeSend(event, {});
-
-      expect(result.exception!.values![0].value).toBe("ENOENT: no such file or directory '~/foo'");
+    it.each([
+      new Error('project key "secret" is invalid'),
+      new TypeError("Invalid header name: 'secret name'"),
+      new SyntaxError('Unexpected identifier "secret"'),
+      Object.assign(new TypeError('"secret" cannot be parsed as a URL'), {
+        code: 'ERR_INVALID_URL',
+      }),
+    ])('drops the message of %p', (error) => {
+      expect(scrubError(error).exception!.values).toEqual([{ type: error.name }]);
     });
 
-    it('leaves exception messages without the home directory unchanged', () => {
-      initSentry();
-      const beforeSend = captureBeforeSend();
+    it('drops the message of a cause but keeps its code', () => {
+      const cause = Object.assign(new Error('secret'), { code: 'EACCES' });
+      const values = [
+        { type: 'Error', value: 'secret' },
+        { type: 'TypeError', value: 'bug' },
+      ];
 
-      const event = makeErrorEvent([[]], ['something went wrong']);
-      const result = beforeSend(event, {});
+      const result = scrubError(new TypeError('bug', { cause }), { exception: { values } });
 
-      expect(result.exception!.values![0].value).toBe('something went wrong');
+      expect(result.exception!.values).toEqual([{ type: 'Error' }, { type: 'TypeError' }]);
+      expect(result.tags).toEqual({ error_code: 'EACCES' });
     });
 
-    it('handles exceptions with no value without throwing', () => {
+    it('stops at a circular cause', () => {
+      const error = new TypeError('bug');
+      error.cause = error;
+
+      expect(scrubError(error).exception!.values).toEqual([{ type: 'TypeError' }]);
+    });
+
+    it('drops a thrown object that is not an error', () => {
       initSentry();
-      const beforeSend = captureBeforeSend();
+      const originalException = { token: 'secret' };
 
-      const event = makeErrorEvent([[]], [undefined]);
+      const result = captureBeforeSend()(
+        { type: undefined, extra: { __serialized__: originalException } },
+        { originalException },
+      );
 
-      expect(() => beforeSend(event, {})).not.toThrow();
+      expect(JSON.stringify(result)).not.toContain('secret');
+    });
+
+    it('drops the command line of a failed process', () => {
+      const error = Object.assign(new Error('spawn failed'), { code: 'ENOENT' });
+      const contexts = { node_system_error: { code: 'ENOENT', spawnargs: ['--token', 'secret'] } };
+
+      const result = scrubError(error, { contexts });
+
+      expect(JSON.stringify(result)).not.toContain('secret');
+      expect(result.tags).toEqual({ error_code: 'ENOENT' });
     });
   });
 

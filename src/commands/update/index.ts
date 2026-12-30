@@ -37,6 +37,7 @@ export const VALID_FORMATS = ['text', 'json'] as const;
 
 export interface UpdateVersionOptions {
   force?: boolean;
+  postUpdate?: boolean;
 }
 
 export interface UpdateStatusOptions {

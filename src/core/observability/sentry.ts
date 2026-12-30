@@ -23,7 +23,9 @@ import { homedir } from 'node:os';
 import type { ErrorEvent, EventHint } from '@sentry/bun';
 import * as Sentry from '@sentry/bun';
 
+import { CliErrorBase } from '@/core/errors.ts';
 import { buildRequest, fetchAuthenticated } from '@/core/server/fetch.ts';
+import { sonarEndpointOf } from '@/core/server/sonar-base-urls.ts';
 import { resolveTelemetryEgress } from '@/core/telemetry/egress.ts';
 import { isTelemetryEnabled } from '@/core/telemetry/enabled.ts';
 import { getOrCreateUserId } from '@/core/telemetry/user.ts';
@@ -38,7 +40,6 @@ export const ENABLED_INTEGRATIONS = new Set([
   'RequestData',
   'NodeSystemError',
   'ConversationId',
-  'Console',
   'Http',
   'Fetch',
   'OnUncaughtException',
@@ -52,17 +53,18 @@ export const ENABLED_INTEGRATIONS = new Set([
 ]);
 
 /**
- * Initialize Sentry if the user has opted in and egress is production.
+ * Initialize Sentry if the user has opted in and egress is not off.
  *
  * Error reporting has no switch of its own: `telemetry.enabled` governs both.
  */
 export function initSentry(): void {
-  if (!isTelemetryEnabled() || resolveTelemetryEgress().kind !== 'production') return;
+  const egress = resolveTelemetryEgress();
+  if (!isTelemetryEnabled() || egress.kind === 'off') return;
 
   const environment = process.env.SONARSOURCE_DOGFOODING === '1' ? 'dogfood' : 'production';
 
   Sentry.init({
-    dsn: SENTRY_DSN,
+    dsn: egress.kind === 'production' ? SENTRY_DSN : `http://test@127.0.0.1:${egress.port}/1`,
     environment,
     release: process.env.SONARQUBE_CLI_VERSION,
     integrations: (integrations) =>
@@ -122,6 +124,12 @@ function createSentryTransport(
   });
 }
 
+export function reportUnexpectedError(error: Error): void {
+  if (!(error instanceof CliErrorBase)) {
+    Sentry.captureException(error);
+  }
+}
+
 /**
  * Flush pending Sentry events, but only if a client was initialized.
  */
@@ -132,12 +140,57 @@ export async function flushSentry(): Promise<void> {
 }
 
 /**
- * Strip the user's home directory from all stack frame filenames before
- * the event is transmitted, replacing it with '~'.
+ * Strip what can identify the user before the event is transmitted: the host name, the home
+ * directory, which becomes '~', requested URLs, of which only SonarQube endpoints are kept, and
+ * error messages and thrown objects, which can quote paths or input.
  */
-function scrubPii(event: ErrorEvent, _hint: EventHint): ErrorEvent {
+function scrubPii(event: ErrorEvent, hint: EventHint): ErrorEvent {
+  delete event.server_name;
+  scrubErrorDetails(event, hint.originalException);
+  for (const { data } of event.breadcrumbs ?? []) {
+    if (data) scrubRequestUrl(data);
+  }
   scrubStrings(event, (s) => s.replaceAll(homedir(), '~'));
   return event;
+}
+
+function withCauses(error: unknown): Error[] {
+  const errors: Error[] = [];
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if (errors.includes(current)) break;
+    errors.push(current);
+  }
+  return errors;
+}
+
+function scrubErrorDetails(event: ErrorEvent, error: unknown): void {
+  for (const exception of event.exception?.values ?? []) {
+    delete exception.value;
+  }
+  // Sentry copies thrown objects that are not errors here.
+  delete event.extra;
+  // Sentry copies every property of a system error here, including the arguments of a failed process.
+  delete event.contexts?.node_system_error;
+
+  const code = withCauses(error)
+    .map(errorCode)
+    .find((code) => code !== undefined);
+  if (code !== undefined) {
+    event.tags = { ...event.tags, error_code: code };
+  }
+}
+
+function errorCode(error: Error): string | undefined {
+  const { code } = error as { code?: unknown };
+  return typeof code === 'string' && /^\w+$/.test(code) ? code : undefined;
+}
+
+function scrubRequestUrl(data: Record<string, unknown>): void {
+  delete data['url.query'];
+  delete data['url.fragment'];
+  if (typeof data.url === 'string') {
+    data.url = sonarEndpointOf(data.url);
+  }
 }
 
 /**

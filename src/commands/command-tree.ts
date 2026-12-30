@@ -40,6 +40,7 @@ import { commitStatsFacts } from '@/core/stats/facts.ts';
 import { commitTelemetryFacts, flushTelemetry, TELEMETRY_FLUSH_MODE_ENV } from '@/core/telemetry';
 import { resolveAgentSessionId } from '@/core/telemetry/agent-session.ts';
 import { buildCommandFacts } from '@/core/telemetry/command-executed.ts';
+import { resolveTelemetryEgress } from '@/core/telemetry/egress.ts';
 import { resolveInvocationAuthForTelemetry } from '@/core/telemetry/identity.ts';
 import type { Console } from '@/core/ui/console.ts';
 import { QuietConsole } from '@/core/ui/quiet-console.ts';
@@ -86,6 +87,7 @@ import {
 } from './config/list.ts';
 import { setConfig } from './config/set.ts';
 import { unsetConfig } from './config/unset.ts';
+import { crash, CRASH_KINDS, type CrashKind } from './crash.ts';
 import type { HookCommandResult } from './hook/hook-command-result.ts';
 import { registerHookCommands } from './hook-commands.ts';
 import { supportedIntegrations } from './integrate';
@@ -307,7 +309,11 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       thisCommand: Command,
       actionCommand: Command,
     ): Promise<void> => {
-      if (thisCommand.opts().status || actionCommand.name() === 'status') {
+      if (
+        thisCommand.opts().postUpdate ||
+        thisCommand.opts().status ||
+        actionCommand.name() === 'status'
+      ) {
         return;
       }
       await migrateAgentIntegrationsToGlobalScopeSafely(postUpdateDeps);
@@ -323,7 +329,12 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
       .enablePositionalOptions()
       .rejectUnknownSubcommands()
       .option('--force', 'Install the latest version even if already up to date')
-      .anonymousAction((ctx, options: UpdateVersionOptions) => updateVersion(options, ctx))
+      .addOption(new SonarOption('--post-update').hideHelp())
+      .anonymousAction((ctx, options: UpdateVersionOptions) => {
+        // The root preAction hook already ran the migrations.
+        if (options.postUpdate) return;
+        return updateVersion(options, ctx);
+      })
       .hook('preAction', retryGlobalIntegrationsMigration);
 
     updateCommand
@@ -459,6 +470,13 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
     );
   }
 
+  // Hidden crash command — only registered when tests use a local fake server.
+  if (resolveTelemetryEgress().kind === 'loopback') {
+    COMMAND_TREE.command('crash', { hidden: true })
+      .addArgument(new Argument('<kind>').choices(CRASH_KINDS))
+      .anonymousAction((ctx, kind: CrashKind) => crash(ctx, kind));
+  }
+
   COMMAND_TREE.hook('preAction', async (_thisCommand, actionCommand) => {
     const command = actionCommand as SonarCommand;
     const quiet =
@@ -484,6 +502,7 @@ function buildCommandTree(runtime: CliRuntime, console: Console): SonarCommand {
 
   COMMAND_TREE.hook('postAction', async (_thisCommand, actionCommand) => {
     const command = actionCommand as SonarCommand;
+    if (command.opts().postUpdate) return;
     commitStatsFacts(command.invocationContext?.statsFacts() ?? []);
     const handlerFacts = command.invocationContext?.telemetryFacts() ?? [];
     await commitTelemetryFacts([...handlerFacts, ...(await buildCommandFacts(command))], {

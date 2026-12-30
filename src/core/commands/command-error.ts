@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { NetworkConfigError, ProjectOrganizationError } from '@/core/errors.ts';
+import { CliErrorBase, NetworkConfigError, ProjectOrganizationError } from '@/core/errors.ts';
 import { RateLimitError, ServiceUnavailableError } from '@/core/server/errors.ts';
 
 export function remediationHintFor(err: unknown): string | undefined {
@@ -46,7 +46,7 @@ export function remediationHintFor(err: unknown): string | undefined {
  * Base class for all CLI errors that carry an exit code.
  * runCommand reads exitCode from any subclass — no instanceof checks needed per type.
  */
-export abstract class CliError extends Error {
+export abstract class CliError extends CliErrorBase {
   abstract readonly exitCode: number;
   readonly remediationHint?: string;
 
