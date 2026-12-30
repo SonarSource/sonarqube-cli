@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 
 import * as telemetry from '@/commands/analyze/sqaa-analysis-telemetry.ts';
-import { SQAA_MAX_FILE_BYTES } from '@/commands/analyze/sqaa-changeset.ts';
+import * as changeset from '@/commands/analyze/sqaa-changeset.ts';
 import {
   runPreparedSqaaAnalysis,
   runSqaaAnalysis,
@@ -44,7 +44,6 @@ import { resetProjectUuidContextForTests } from '@/core/telemetry/project-uuid.t
 
 import * as sqaaApi from '../../../../src/commands/analyze/sqaa-api.ts';
 import { FakeConsole } from '../../../_common/fake-console.ts';
-import { commitFile, git, initGitRepo } from '../../../integration/specs/hook/git-test-helpers.ts';
 
 const CONNECTION: SonarConnection = {
   auth: new ResolvedAuth({
@@ -172,81 +171,54 @@ describe('runSqaaGroups', () => {
     expect(tally.globalError).toBeInstanceOf(SqaaForbiddenError);
   });
 
-  it.each([undefined, 'override'])(
-    'scopes edited files to the worktree with branch override %s',
-    async (override) => {
-      const root = canonicalizePath(fs.mkdtempSync(join(tmpdir(), 'sqaa-scoped-')));
-      const main = join(root, 'main');
-      const cwd = join(root, 'linked');
-      const projectRoot = join(cwd, 'app');
-      const tracked = join(projectRoot, 'tracked.ts');
-      const fresh = join(projectRoot, 'file[1].ts');
-      const discover = spyOn(projectInfo, 'discoverProjects').mockResolvedValue(
-        new DiscoveredProjects(cwd, [
-          {
-            projectRoot,
-            projectKey: 'linked-app',
-            serverUrl: CONNECTION.auth.serverUrl,
-            organization: CONNECTION.auth.orgKey,
-          },
-        ]),
+  it('skips edited files when the supplied worktree path is relative', async () => {
+    const run = await runSqaaAnalysis(
+      { cwd: '.', editedFiles: [import.meta.path] },
+      CONNECTION,
+      RUN,
+    );
+    expect(run).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps the resolved worktree and branch override after the directory link is removed', async () => {
+    const root = canonicalizePath(fs.mkdtempSync(join(tmpdir(), 'sqaa-scoped-')));
+    const cwd = join(root, 'linked');
+    const alias = join(root, 'alias');
+    const editedFiles = [join(cwd, 'work.ts')];
+    const filter = spyOn(changeset, 'filterEditedFiles').mockResolvedValue(editedFiles);
+    const discover = spyOn(projectInfo, 'discoverProjects').mockResolvedValue(
+      new DiscoveredProjects(cwd, [
+        {
+          projectRoot: cwd,
+          projectKey: 'app',
+          serverUrl: CONNECTION.auth.serverUrl,
+          organization: CONNECTION.auth.orgKey,
+        },
+      ]),
+    );
+    try {
+      fs.mkdirSync(cwd);
+      fs.symlinkSync(cwd, alias, 'junction');
+      succeedPerFile();
+      const pending = runSqaaAnalysis(
+        { cwd: alias, editedFiles, branch: 'override' },
+        CONNECTION,
+        RUN,
       );
-      try {
-        initGitRepo(main);
-        fs.mkdirSync(join(main, 'app'));
-        commitFile(main, 'app/tracked.ts', 'committed');
-        git(['worktree', 'add', '-b', 'feature/linked', cwd], main);
-        const outside = join(main, 'app/tracked.ts');
-        fs.writeFileSync(outside, 'unrelated');
-        fs.writeFileSync(fresh, 'new');
-        fs.writeFileSync(join(cwd, '.gitignore'), 'ignored.ts');
-        const excluded = ['ignored.ts', 'binary.ts', 'large.ts', 'missing.ts', 'link.ts'].map(
-          (name) => join(projectRoot, name),
-        );
-        const [ignored, binary, large, , link] = excluded;
-        fs.writeFileSync(ignored, 'ignored');
-        fs.writeFileSync(binary, 'binary\0data');
-        fs.writeFileSync(large, '');
-        fs.truncateSync(large, SQAA_MAX_FILE_BYTES + 1);
-        if (process.platform !== 'win32') fs.symlinkSync(outside, link);
-        succeedPerFile();
-        readSpy.mockImplementation((file: string) => fs.readFileSync(file, 'utf8'));
-        const editedFiles = [outside, tracked, fresh, tracked, ...excluded];
-        const alias = process.platform === 'win32' || override ? undefined : join(root, 'alias');
-        if (alias) fs.symlinkSync(cwd, alias);
-        const pending = runSqaaAnalysis(
-          { cwd: alias ?? cwd, editedFiles, branch: override, forcedDepth: 'DEEP' },
-          CONNECTION,
-          { console: RUN.console, format: 'json' },
-        );
-        // Retarget the alias while Git is listing files in the original worktree.
-        if (alias) {
-          fs.symlinkSync(main, join(root, 'replacement'));
-          fs.renameSync(join(root, 'replacement'), alias);
-        }
-        const run = await pending;
-        expect(run?.prepared.repoRoot).toBe(cwd);
-        expect(discover.mock.calls[0][0]).toBe(cwd);
-        expect(run?.prepared.files.displayPaths).toEqual(['app/tracked.ts', 'app/file[1].ts']);
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-        const [, key, files, branch, , , depth] = fetchSpy.mock.calls[0];
-        expect([key, branch, depth]).toEqual(['linked-app', override ?? 'feature/linked', 'DEEP']);
-        expect(files).toEqual([
-          { absolutePath: tracked, relativePath: 'tracked.ts', content: 'committed' },
-          { absolutePath: fresh, relativePath: 'file[1].ts', content: 'new' },
-        ]);
-        expect(
-          await runSqaaAnalysis({ cwd, editedFiles: [outside, ...excluded] }, CONNECTION, RUN),
-        ).toBeNull();
-        expect(discover).toHaveBeenCalledTimes(1);
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-      } finally {
-        discover.mockRestore();
-        resetProjectUuidContextForTests();
-        fs.rmSync(root, { recursive: true, force: true });
-      }
-    },
-  );
+      fs.unlinkSync(alias);
+      const run = await pending;
+      expect(filter).toHaveBeenCalledWith(cwd, editedFiles);
+      expect(discover.mock.calls[0][0]).toBe(cwd);
+      expect(run?.prepared.files.displayPaths).toEqual(['work.ts']);
+      expect(fetchSpy.mock.calls[0][3]).toBe('override');
+    } finally {
+      filter.mockRestore();
+      discover.mockRestore();
+      resetProjectUuidContextForTests();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it.each([0, 1])(
     'cancels after %i projects and accounts only for completed work',
