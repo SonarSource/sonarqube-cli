@@ -27,7 +27,7 @@
   },
   "externalBinaries": {
     "sonar-secrets": {
-      "version": "2.56.0.14025",
+      "version": "2.57.0.14369",
       "binaryPath": "CommercialDistribution/sonar-secrets",
       "platforms": [
         {
