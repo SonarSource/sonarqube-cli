@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { canonicalRegularFile } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
 import { recordTurnEdit } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
@@ -36,8 +37,9 @@ export async function cursorAfterFileEdit(): Promise<HookCommandResult> {
     agentSessionId = cursorTurnId(conversation_id) ?? null;
     const generationId = cursorTurnId(generation_id);
     const path = absoluteCursorPath(file_path);
-    if (agentSessionId && generationId && path) {
-      recordTurnEdit({ agent: 'cursor', session_id: agentSessionId }, generationId, path);
+    const file = path && canonicalRegularFile(path);
+    if (agentSessionId && generationId && file) {
+      recordTurnEdit({ agent: 'cursor', session_id: agentSessionId }, generationId, file);
     }
   } catch {
     logger.debug('Grok Build file edit was not recorded');

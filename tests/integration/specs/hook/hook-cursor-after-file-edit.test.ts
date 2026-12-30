@@ -18,6 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { symlinkSync } from 'node:fs';
+
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -31,6 +33,7 @@ describe('sonar hook cursor-after-file-edit', () => {
 
   beforeEach(async () => {
     harness = await TestHarness.create();
+    harness.cwd.writeFile('src/changed.ts', 'export const value = 1;');
   });
   afterEach(async () => {
     await harness.dispose();
@@ -39,7 +42,7 @@ describe('sonar hook cursor-after-file-edit', () => {
   const event = () => ({
     conversation_id: 'chat',
     generation_id: 'gen',
-    file_path: harness.cwd.file('changed.ts').path,
+    file_path: harness.cwd.file('src/changed.ts').path,
     edits: [{ old_string: 'before', new_string: privateText }],
   });
 
@@ -50,14 +53,22 @@ describe('sonar hook cursor-after-file-edit', () => {
     expect(result.stderr).not.toContain(privateText);
   }
 
-  it('records one normalized path per conversation and generation without credentials', async () => {
+  it('records one canonical path per conversation and generation without credentials', async () => {
     const payload = event();
+    const alias = harness.cwd.dir('alias');
+    symlinkSync(harness.cwd.dir('src').path, alias.path, 'junction');
+    await record(
+      JSON.stringify({
+        ...payload,
+        generation_id: 'next',
+        file_path: alias.file('changed.ts').path,
+      }),
+    );
     const uriPath = payload.file_path.replaceAll('\\', '/').replace(/^([a-z]:)/i, '/$1');
     await record(JSON.stringify(payload));
     await record(
       JSON.stringify({ ...payload, file_path: uriPath.replace('changed.ts', './changed.ts') }),
     );
-    await record(JSON.stringify({ ...payload, generation_id: 'next' }));
     await record(JSON.stringify({ ...payload, conversation_id: 'other' }));
     const db = new Database(harness.cliHome.file(DB_PATH).path, { readonly: true });
     try {
@@ -90,11 +101,20 @@ describe('sonar hook cursor-after-file-edit', () => {
       { generation_id: 'bad\0id' },
       { file_path: undefined },
       { file_path: 'relative.ts' },
+      { file_path: harness.cwd.file('missing.ts').path },
+      { file_path: harness.cwd.path },
       { file_path: harness.cwd.path + '/../outside.ts' },
     ])
       await record(JSON.stringify({ ...event(), ...extra }));
     expect(harness.cliHome.file(DB_PATH).exists()).toBe(false);
   }, 20_000);
+
+  it.skipIf(process.platform === 'win32')('ignores edits to a symlink', async () => {
+    const link = harness.cwd.file('link.ts').path;
+    symlinkSync(event().file_path, link);
+    await record(JSON.stringify({ ...event(), file_path: link }));
+    expect(harness.cliHome.file(DB_PATH).exists()).toBe(false);
+  });
 
   it('allows the edit when the database is unavailable', async () => {
     harness.cliHome.writeFile('db/hooks', 'not a directory');
