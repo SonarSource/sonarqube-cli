@@ -34,7 +34,10 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { A3S_ALLOW_LOCAL_CONTEXT_FLAG } from '@/commands/analyze/sqaa-backend.ts';
+import {
+  A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG,
+  A3S_ALLOW_LOCAL_CONTEXT_FLAG,
+} from '@/commands/analyze/sqaa-backend.ts';
 import { CONTEXT_AUGMENTATION_FEATURE_ID } from '@/commands/integrate/_common/features/context-augmentation-feature.ts';
 import { SQAA_HOOK_FEATURE_ID } from '@/commands/integrate/_common/features/sqaa-instructions-feature.ts';
 import { CLAUDE_INTEGRATION_ID } from '@/commands/integrate/claude/declaration.ts';
@@ -376,6 +379,7 @@ export class EnvironmentBuilder {
    */
   withFeatureFlags(flags: Record<string, boolean>): this {
     this._featureFlags = {
+      [A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG]: false,
       [A3S_ALLOW_LOCAL_CONTEXT_FLAG]: false,
       ...flags,
     };

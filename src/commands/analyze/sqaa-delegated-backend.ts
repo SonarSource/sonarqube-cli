@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// Analysis backend that delegates each project's files to the analyzer process's `analyze`, which calls
+// Analysis backend that delegates each project's files to the analyzer process's `a3s analyze`, which calls
 // the Vortex analysis endpoint itself and answers with one structured document.
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
@@ -46,6 +46,7 @@ interface SqaaAnalyzeRequest {
   branchName?: string;
   analysisDepth: SqaaAnalysisDepth;
   syncFileSources: boolean;
+  session?: { id: string };
   files: Array<{ absolutePath: string; path: string }>;
 }
 
@@ -70,6 +71,7 @@ interface SqaaAnalyzeResponse {
 export interface SqaaDelegatedBackendConfig {
   organizationId: string;
   syncFileSources: boolean;
+  sendSessionDiff: boolean;
 }
 
 export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
@@ -91,7 +93,7 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
       progress.start();
       let outcome: SqaaAnalyzeOutcome;
       try {
-        outcome = await this.analyze(prepared, group);
+        outcome = await this.analyze(prepared, group, options.sessionId);
       } finally {
         progress.finish();
       }
@@ -110,6 +112,7 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
   private async analyze(
     prepared: PreparedSqaaRun,
     group: SqaaProjectFiles,
+    sessionId: string | undefined,
   ): Promise<SqaaAnalyzeOutcome> {
     const { auth } = prepared.connection;
     const branch = group.branch ?? prepared.branch;
@@ -121,6 +124,7 @@ export class SqaaDelegatedBackend implements SqaaAnalysisBackend {
       ...(branch ? { branchName: branch } : {}),
       analysisDepth: prepared.displayDepth,
       syncFileSources: this.config.syncFileSources,
+      ...(this.config.sendSessionDiff && sessionId ? { session: { id: sessionId } } : {}),
       files: group.files.map((file) => ({
         absolutePath: file.absolutePath,
         path: file.serverPath,

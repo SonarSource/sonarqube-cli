@@ -34,12 +34,15 @@ import { SqaaDelegatedBackend } from './sqaa-delegated-backend.ts';
 import { sqaaDirectBackend } from './sqaa-direct-backend.ts';
 import type { PreparedSqaaRun } from './sqaa-types.ts';
 
+/** Delegated backend, plus the session snapshot and diff so only lines changed during the session report issues. */
+export const A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG = 'a3s-allow-changed-lines-analysis';
 /** Delegated backend, plus the sync of the project's file sources as analysis context. */
 export const A3S_ALLOW_LOCAL_CONTEXT_FLAG = 'a3s-allow-local-context';
 
 export interface SqaaBackendRunOptions {
   console: Console;
   silent: boolean;
+  sessionId?: string;
 }
 
 export interface SqaaAnalysisBackend {
@@ -55,12 +58,13 @@ export async function resolveSqaaBackend(
   }
   const binaryPath = resolveContextAugmentationBinaryPath();
   if (!binaryPath) return sqaaDirectBackend;
+  const sendSessionDiff = await ctx.isFeatureFlagEnabled(A3S_ALLOW_CHANGED_LINES_ANALYSIS_FLAG);
   const syncFileSources = await ctx.isFeatureFlagEnabled(A3S_ALLOW_LOCAL_CONTEXT_FLAG);
-  if (!syncFileSources) return sqaaDirectBackend;
+  if (!sendSessionDiff && !syncFileSources) return sqaaDirectBackend;
   const organizationId = await resolveOrganizationUuidV4(connection.auth);
   if (!organizationId) {
     logger.debug('Vortex analysis runs in the CLI: the organization UUID is unresolved');
     return sqaaDirectBackend;
   }
-  return new SqaaDelegatedBackend(binaryPath, { organizationId, syncFileSources });
+  return new SqaaDelegatedBackend(binaryPath, { organizationId, syncFileSources, sendSessionDiff });
 }
