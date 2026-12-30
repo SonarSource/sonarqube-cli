@@ -211,7 +211,7 @@ export class SonarHttpClient {
 
     if (data && METHODS_WITH_BODY.has(method)) {
       if (contentType === 'form') {
-        const parsed = JSON.parse(data) as Record<string, string | number | boolean | null>;
+        const parsed = JSON.parse(data) as Record<string, unknown>;
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries(parsed)) {
           params.set(key, String(value));
@@ -263,35 +263,8 @@ export class SonarHttpClient {
    * Make GET request to SonarQube API. A 204 or empty body resolves to `Ok(undefined)`; use
    * `get<void>` when the endpoint carries no JSON payload.
    */
-  get<T>(
-    endpoint: string,
-    params?: QueryParams,
-    timeoutMs?: number,
-  ): ResultAsync<T, HttpClientError> {
-    return this.getSafe<T>(endpoint, params, timeoutMs).andThen((result) =>
-      this.toGetResult(result),
-    );
-  }
-
-  /** Download authenticated binary content through the same network and redirect protections. */
-  getBytes(
-    endpoint: string,
-    timeoutMs = GET_REQUEST_TIMEOUT_MS,
-  ): ResultAsync<ArrayBuffer, HttpClientError> {
-    return ResultAsync.fromPromise(
-      fetchAuthenticated(
-        `${this.apiHostFor(endpoint)}${endpoint}`,
-        buildRequest(
-          'GET',
-          { ...this.commonHeaders(), Accept: 'application/octet-stream' },
-          timeoutMs,
-          undefined,
-        ),
-      ),
-      toError,
-    ).andThen((response) =>
-      this.toStatusCheckedResult(response, 'GET', () => response.arrayBuffer()),
-    );
+  get<T>(endpoint: string, params?: QueryParams): ResultAsync<T, HttpClientError> {
+    return this.getSafe<T>(endpoint, params).andThen((result) => this.toGetResult(result));
   }
 
   /**
@@ -529,10 +502,9 @@ function toError(err: unknown): HttpClientError {
   if (err instanceof NetworkConfigError) {
     return err;
   }
-  if (err instanceof Error) {
-    return new TransportError(err.message, { cause: err });
-  }
-  return new TransportError(typeof err === 'string' ? err : 'Request failed', { cause: err });
+  return err instanceof Error
+    ? new TransportError(err.message, { cause: err })
+    : new TransportError(String(err));
 }
 
 function redactSensitiveHeaders(headers: Record<string, string>): Record<string, string> {

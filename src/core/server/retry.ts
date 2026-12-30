@@ -33,7 +33,7 @@ import {
   HTTP_STATUS_TOO_MANY_REQUESTS,
 } from '@/core/server/http-constants.ts';
 
-const DEFAULT_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
+const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS_REQUEST_TIMEOUT,
   HTTP_STATUS_TOO_MANY_REQUESTS,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
@@ -51,6 +51,7 @@ const RETRYABLE_NETWORK_ERROR_CODES = new Set<unknown>([
 ]);
 
 const JITTER_RATIO = 0.5;
+const MIN_RETRY_TIMEOUT_MS = 1_000;
 
 export interface RetryNotice {
   /** Absent when no response was received. */
@@ -66,9 +67,6 @@ export interface RetryPolicy {
   baseDelayMs: number;
   /** A longer `Retry-After` is not waited for: the failure is reported right away. */
   maxDelayMs: number;
-  /** Cuts one hanging attempt short, so that time is left for another. */
-  attemptTimeoutMs?: number;
-  retryableStatuses: ReadonlySet<number>;
   onRetry?: (notice: RetryNotice) => void;
 }
 
@@ -77,7 +75,6 @@ export function defaultRetryPolicy(): RetryPolicy {
     maxAttempts: 3,
     baseDelayMs: getServerRetryBaseDelayMs(),
     maxDelayMs: 10_000,
-    retryableStatuses: DEFAULT_RETRYABLE_STATUSES,
   };
 }
 
@@ -102,15 +99,13 @@ export async function sendWithRetry(
   let remainingMs = timeoutMs;
 
   for (let attempt = 1; ; attempt++) {
-    const outcome = await settle(send(Math.min(policy.attemptTimeoutMs ?? timeoutMs, remainingMs)));
+    const outcome = await settle(send(remainingMs));
 
-    const delayMs = isRetryable(outcome, policy)
-      ? retryDelayMs(outcome, attempt, policy)
-      : undefined;
+    const delayMs = isRetryable(outcome) ? retryDelayMs(outcome, attempt, policy) : undefined;
     if (
       delayMs === undefined ||
       attempt >= policy.maxAttempts ||
-      Date.now() + delayMs >= deadline
+      Date.now() + delayMs + MIN_RETRY_TIMEOUT_MS > deadline
     ) {
       return unwrap(outcome);
     }
@@ -122,11 +117,9 @@ export async function sendWithRetry(
     );
     policy.onRetry?.({ status, nextAttempt, maxAttempts: policy.maxAttempts, delayMs });
 
-    await delay(delayMs);
-
-    remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) return unwrap(outcome);
     if ('response' in outcome) discardBody(outcome.response);
+    await delay(delayMs);
+    remainingMs = Math.max(deadline - Date.now(), MIN_RETRY_TIMEOUT_MS);
   }
 }
 
@@ -149,12 +142,11 @@ function discardBody(response: Response): void {
   });
 }
 
-function isRetryable(outcome: Outcome, { retryableStatuses }: RetryPolicy): boolean {
-  if ('response' in outcome) return retryableStatuses.has(outcome.response.status);
+function isRetryable(outcome: Outcome): boolean {
+  if ('response' in outcome) return RETRYABLE_STATUSES.has(outcome.response.status);
   const { error } = outcome;
-  if (!(error instanceof Error)) return false;
   return (
-    error.name === 'TimeoutError' ||
+    error instanceof Error &&
     RETRYABLE_NETWORK_ERROR_CODES.has((error as NodeJS.ErrnoException).code)
   );
 }

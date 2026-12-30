@@ -164,24 +164,19 @@ async function verifyWrite(
   operation: IntendedWriteOperation,
 ): Promise<void> {
   const expectedRevision = writableRevisionOf(next);
-  let readError: unknown;
   for (const delay of VERIFICATION_DELAYS_MS) {
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-    let actual: IntendedState | undefined;
+    let actual: IntendedState;
     try {
       actual = await api.getIntendedState();
     } catch (error) {
-      readError = error;
-      if (error instanceof IntendedModelIdentityError)
-        throw writeFailure(projectKey, writeError, backupPath, error);
+      throw writeFailure(projectKey, writeError, backupPath, error);
     }
-    if (actual === undefined) continue;
     rejectAmbiguousClear(operation, writeError, actual, projectKey, backupPath);
     const cleared = operation !== 'clear' || actual.id === undefined;
     if (cleared && writableRevisionOf(actual.models) === expectedRevision) return;
-    readError = undefined;
   }
-  throw writeFailure(projectKey, writeError, backupPath, readError);
+  throw writeFailure(projectKey, writeError, backupPath);
 }
 
 function rejectAmbiguousClear(

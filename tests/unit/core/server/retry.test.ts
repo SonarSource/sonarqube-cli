@@ -81,16 +81,15 @@ describe('read retries', () => {
     expect(notices).toEqual([{ status, nextAttempt: 2, maxAttempts: 3, delayMs: 0 }]);
   });
 
-  it.each([
-    networkError('ECONNREFUSED'),
-    networkError('ECONNRESET'),
-    new DOMException('The operation timed out.', 'TimeoutError'),
-  ])('recovers from a transient network failure: %p', async (error) => {
-    answer(error, 200);
+  it.each([networkError('ECONNREFUSED'), networkError('ECONNRESET')])(
+    'recovers from a transient network failure: %p',
+    async (error) => {
+      answer(error, 200);
 
-    expect((await retryingClient().get(ENDPOINT)).isOk()).toBe(true);
-    expect(notices[0]?.status).toBeUndefined();
-  });
+      expect((await retryingClient().get(ENDPOINT)).isOk()).toBe(true);
+      expect(notices[0]?.status).toBeUndefined();
+    },
+  );
 
   it.each([400, 401, 403, 404, 504])('does not retry HTTP %d', async (status) => {
     answer(status, 200);
@@ -145,21 +144,25 @@ describe('read retries', () => {
     expect(performance.now() - start).toBeGreaterThanOrEqual(950);
   });
 
-  it.each([
-    ['the longest allowed delay', {}, undefined],
-    ['the remaining time', { maxDelayMs: 60_000 }, 5_000],
-  ])('fails right away when Retry-After exceeds %s', async (_limit, overrides, timeoutMs) => {
+  it('fails right away when Retry-After exceeds the longest allowed delay', async () => {
     answer(fakeResponse({}, { status: 429, headers: { 'Retry-After': '11' } }), 200);
 
-    const error = (
-      await retryingClient(overrides).get(ENDPOINT, undefined, timeoutMs)
-    )._unsafeUnwrapErr();
+    const result = await retryingClient().get(ENDPOINT);
 
-    expect(error).toBeInstanceOf(RateLimitError);
+    expect(result._unsafeUnwrapErr()).toBeInstanceOf(RateLimitError);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a hanging request and its retries within the timeout of the call', async () => {
+  it('fails right away when less than a second would remain after the wait', async () => {
+    answer(fakeResponse({}, { status: 429, headers: { 'Retry-After': '4' } }), 200);
+
+    const result = await retryingClient().getSafe(ENDPOINT, undefined, 4_500);
+
+    expect(result._unsafeUnwrap().response.status).toBe(429);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a request that used up its timeout', async () => {
     fetchSpy.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -168,44 +171,43 @@ describe('read retries', () => {
           });
         }),
     );
-    const start = performance.now();
 
-    const result = await retryingClient().get(ENDPOINT, undefined, 200);
+    const result = await retryingClient().getSafe(ENDPOINT, undefined, 200);
 
     expect(result._unsafeUnwrapErr()).toBeInstanceOf(TransportError);
-    expect(performance.now() - start).toBeLessThan(2_000);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('reports the server failure when the wait used up the timeout of the call', async () => {
+  it('still sends the retry when the wait took longer than planned', async () => {
     const now = spyOn(Date, 'now').mockReturnValue(0);
     try {
       answer(503, 200);
       const result = await retryingClient({
         onRetry: () => now.mockReturnValue(5_001),
-      }).get(ENDPOINT, undefined, 5_000);
+      }).getSafe(ENDPOINT, undefined, 5_000);
 
-      expect(result._unsafeUnwrapErr()).toBeInstanceOf(ServiceUnavailableError);
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(result._unsafeUnwrap().response.status).toBe(200);
     } finally {
       now.mockRestore();
     }
   });
 
-  it('keeps retrying when the failed response cannot be discarded', async () => {
+  it('discards the failed response before the wait, even when that fails', async () => {
+    let discarded = false;
     const body = new ReadableStream({
-      cancel: () => Promise.reject(new Error('connection dropped')),
+      cancel: () => {
+        discarded = true;
+        return Promise.reject(new Error('connection dropped'));
+      },
     });
-    answer(new Response(body, { status: 503 }), 200);
+    answer(new Response(body, { status: 503, headers: { 'Retry-After': '1' } }), 200);
 
-    expect((await retryingClient().get(ENDPOINT)).isOk()).toBe(true);
-  });
+    const result = retryingClient().get(ENDPOINT);
+    await Bun.sleep(200);
 
-  it('retries the statuses chosen by the caller', async () => {
-    answer(504, 200);
-
-    const client = retryingClient({ retryableStatuses: new Set([504]) });
-
-    expect((await client.get(ENDPOINT)).isOk()).toBe(true);
+    expect(discarded).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect((await result).isOk()).toBe(true);
   });
 
   it.each(['refused', 'reset'])('recognizes a real %s connection', async (kind) => {
