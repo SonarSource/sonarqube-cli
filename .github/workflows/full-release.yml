@@ -35,7 +35,7 @@ jobs:
           ref: ${{ inputs.branch }}
       - name: Get release version
         id: version
-        uses: SonarSource/release-github-actions/get-release-version@279e14e6c7636163516a5ccb93b0e29005bbd776 # 1.9.15
+        uses: SonarSource/release-github-actions/get-release-version@31788a69dcca413350c1cd2af5b27c9fb0060882 # 1.9.19
         with:
           branch: ${{ inputs.branch }}
 
@@ -49,7 +49,7 @@ jobs:
           REVIEWED: ${{ inputs.notes-reviewed }}
         run: bash .github/scripts/release-draft.sh review
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-release-notes-${{ github.run_attempt }}
           path: reviewed-release-notes.md
@@ -59,7 +59,7 @@ jobs:
     name: Release
     needs:
       - check-draft-exists
-    uses: SonarSource/release-github-actions/.github/workflows/ide-automated-release.yml@279e14e6c7636163516a5ccb93b0e29005bbd776 # 1.9.15
+    uses: SonarSource/release-github-actions/.github/workflows/ide-automated-release.yml@31788a69dcca413350c1cd2af5b27c9fb0060882 # 1.9.19
     permissions:
       statuses: read
       id-token: write
@@ -88,7 +88,7 @@ jobs:
 
       - name: Vault Secrets
         id: secrets
-        uses: SonarSource/vault-action-wrapper@a7fa5fd4a4e4e0f2593f6137c0812cac196cf4ce # 3.7.0
+        uses: SonarSource/vault-action-wrapper@20728776e291b4027acb3618091a31fa15c61a30 # 3.9.0
         with:
           secrets: |
             development/artifactory/token/{REPO_OWNER_NAME_DASH}-private-reader username | ARTIFACTORY_USER;
@@ -119,7 +119,7 @@ jobs:
           fi
           bun run gen:docs
           mise exec node@latest -- npm version --no-git-tag-version ${FULL_VERSION}
-      - uses: step-security/create-pull-request@50c103da2b9ca12cd5bc013fc6931051a5aa872b # v8.1.1
+      - uses: step-security/create-pull-request@a3da7e8b6a75988d875a483ebcbb2db555a88e61 # v8.1.3
         with:
           author: ${{ github.actor }} <${{ github.actor }}>
           commit-message: Prepare next development iteration

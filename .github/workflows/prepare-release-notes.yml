@@ -39,7 +39,7 @@ jobs:
       - name: Get release version
         id: version
         if: ${{ inputs.tag == '' }}
-        uses: SonarSource/release-github-actions/get-release-version@279e14e6c7636163516a5ccb93b0e29005bbd776 # 1.9.15
+        uses: SonarSource/release-github-actions/get-release-version@31788a69dcca413350c1cd2af5b27c9fb0060882 # 1.9.19
         with:
           branch: ${{ inputs.branch }}
 
@@ -63,7 +63,7 @@ jobs:
 
       - name: Vault Secrets
         id: secrets
-        uses: SonarSource/vault-action-wrapper@a7fa5fd4a4e4e0f2593f6137c0812cac196cf4ce # 3.7.0
+        uses: SonarSource/vault-action-wrapper@20728776e291b4027acb3618091a31fa15c61a30 # 3.9.0
         with:
           secrets: |
             development/artifactory/token/{REPO_OWNER_NAME_DASH}-private-reader username | ARTIFACTORY_USER;
@@ -155,7 +155,7 @@ jobs:
 
       - name: Upload generated notes
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: release-notes.md
