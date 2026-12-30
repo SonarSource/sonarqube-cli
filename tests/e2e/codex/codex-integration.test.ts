@@ -191,16 +191,8 @@ describe.skipIf(!codex || !portkeyKey || !vortexStaging.hasCredentials)(
         harness,
         `Use apply_patch exactly once to add the file ${EDITED_FILE} with exactly this content, then stop. ` +
           `The unreachable code is intentional, so do not fix it.\n\n${CODE_WITH_ISSUE}`,
-        [
-          '--sandbox',
-          'workspace-write',
-          '-c',
-          'approval_policy="never"',
-          // Without a sandbox mode, Codex on Windows treats the workspace as read-only.
-          ...(IS_WINDOWS ? ['-c', 'windows.sandbox="unelevated"'] : []),
-          '--disable',
-          'shell_tool',
-        ],
+        // With workspace-write, Codex fails to write files on the CI runners. Without the shell, it can only edit files.
+        ['--sandbox', 'danger-full-access', '--disable', 'shell_tool'],
         vortexStaging.cliEnv,
       );
 
