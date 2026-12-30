@@ -194,6 +194,8 @@ describe.skipIf(!codex || !portkeyKey || !vortexStaging.hasCredentials)(
         [
           '--sandbox',
           'workspace-write',
+          '-c',
+          'approval_policy="never"',
           // Without a sandbox mode, Codex on Windows treats the workspace as read-only.
           ...(IS_WINDOWS ? ['-c', 'windows.sandbox="unelevated"'] : []),
           '--disable',
