@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -152,6 +152,13 @@ describe('resolveEditedWorktrees and fingerprintEditedWorktrees', () => {
     expect(await isEditedWorktreeStillValid([main], initial)).toBe(false);
     expect(await resolveMainWorktreeRoot(linked)).toBe(linked);
     expect(await resolveEditedWorktrees([main, linked], [linkedFile])).toEqual([initial]);
+  }, 20_000);
+
+  it('rejects a recorded path redirected to a linked worktree before the first stop', async () => {
+    git(['worktree', 'add', '-b', 'branch-b', linked], main);
+    renameSync(join(main, 'src'), join(main, 'original'));
+    symlinkSync(join(linked, 'src'), join(main, 'src'), 'junction');
+    expect(await resolveEditedWorktrees([main], [mainFile])).toEqual([]);
   }, 20_000);
 
   it('rejects revalidation when an edited file becomes a symlink, gitignored, or binary', async () => {

@@ -19,6 +19,8 @@
  */
 
 import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import * as sqlite from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
@@ -36,7 +38,6 @@ import {
 } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 const NOW = 1000;
-const DB_PATH = '/virtual/sonar/deep-analysis.db';
 const constructors = sqlite as unknown as {
   Database: (...args: ConstructorParameters<typeof sqlite.Database>) => sqlite.Database;
 };
@@ -57,10 +58,9 @@ function createDatabaseStub() {
   return { db, prepare, get, all, runStatement, run, close, immediate, transaction };
 }
 
-function mockDatabaseSetup(fake: ReturnType<typeof createDatabaseStub>) {
+function mockDatabaseSetup(fake: ReturnType<typeof createDatabaseStub>, dbPath: string) {
   return {
-    mkdir: spyOn(fs, 'mkdirSync').mockImplementation(() => undefined),
-    path: spyOn(config, 'getVortexAnalysisDbPath').mockReturnValue(DB_PATH),
+    path: spyOn(config, 'getVortexAnalysisDbPath').mockReturnValue(dbPath),
     construct: spyOn(constructors, 'Database').mockImplementation(function () {
       return fake.db;
     }),
@@ -70,14 +70,19 @@ function mockDatabaseSetup(fake: ReturnType<typeof createDatabaseStub>) {
 }
 
 describe('deep analysis database', () => {
+  let directory: string;
+  let dbPath: string;
   let fake: ReturnType<typeof createDatabaseStub>;
   let stubs: ReturnType<typeof mockDatabaseSetup>;
   beforeEach(() => {
+    directory = fs.mkdtempSync(join(tmpdir(), 'vortex-db-'));
+    dbPath = join(directory, 'deep-analysis.db');
     fake = createDatabaseStub();
-    stubs = mockDatabaseSetup(fake);
+    stubs = mockDatabaseSetup(fake, dbPath);
   });
   afterEach(() => {
     for (const spy of Object.values(stubs).reverse()) spy.mockRestore();
+    fs.rmSync(directory, { recursive: true, force: true });
   });
 
   it.each([40, 64])('records a %s-character baseline commit', (length) => {
@@ -137,7 +142,7 @@ describe('deep analysis database', () => {
         expect(() => db.openAnalysisDb()).toThrow(CommandFailedError);
         expect(closesAtRename).toEqual([1, 1, 1]);
         expect(rename.mock.calls).toEqual(
-          [DB_PATH, `${DB_PATH}-wal`, `${DB_PATH}-shm`].map((path) => [
+          [dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map((path) => [
             path,
             `${path}.corrupted-${NOW * 1000 + 123}`,
           ]),

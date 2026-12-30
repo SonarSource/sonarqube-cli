@@ -26,17 +26,9 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { CURSOR_IGNORE_FILE } from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 
-export const CURSOR_IGNORE_MARKER = '# sonar-secrets: auto-added after secret detection';
+import { workspaceRootToPath } from './cursor-payload.ts';
 
-/**
- * Cursor reports `workspace_roots` as URI path components, which always start with `/`, so a
- * Windows drive path arrives as `/c:/Users/...`, a form Win32 rejects and Node misreads as
- * "root of the current drive". The drive-letter lookahead leaves POSIX (`/home/...`)
- * roots untouched, since Node already handles those as given.
- */
-export function workspaceRootToPath(workspaceRoot: string): string {
-  return workspaceRoot.replace(/^\/(?=[A-Za-z]:)/, '');
-}
+export const CURSOR_IGNORE_MARKER = '# sonar-secrets: auto-added after secret detection';
 
 /**
  * Best-effort append of `filePath` to the `.cursorignore` of the workspace.

@@ -103,12 +103,14 @@ export function isAncestorOrSelf(ancestor: string, path: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** True when `path` exists as a regular file (not a symlink or directory), tolerating ENOTDIR/ENOENT. */
-function isRegularFile(path: string): boolean {
+/** Resolve parent aliases only for existing regular files, rejecting symlinks at the leaf. */
+export function canonicalRegularFile(path: string): string | undefined {
+  if (!isLocalAbsolutePath(path)) return undefined;
   try {
-    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return undefined;
+    return stripWin32ExtendedPathPrefix(realpathSync.native(path));
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -120,17 +122,16 @@ export function isLocalAbsolutePath(
   return platform === 'win32' ? /^[a-z]:[\\/]/i.test(path) : path.startsWith('/');
 }
 
-/** Deduplicate regular files by canonical path and exclude paths escaping the canonical roots. */
+/** Keep only recorded canonical paths that still resolve to themselves under an allowed root. */
 export function collectRegularFilesUnderRoots(
   paths: readonly string[],
   canonicalRoots: readonly string[],
 ): Map<string, string> {
   const files = new Map<string, string>();
   for (const path of paths) {
-    if (!isLocalAbsolutePath(path) || !isRegularFile(path)) continue;
-    const file = canonicalizePath(path);
-    if (canonicalRoots.some((root) => isAncestorOrSelf(root, file))) {
-      files.set(canonicalPathKey(file), file);
+    if (canonicalRegularFile(path) !== path) continue;
+    if (canonicalRoots.some((root) => isAncestorOrSelf(root, path))) {
+      files.set(canonicalPathKey(path), path);
     }
   }
   return files;
