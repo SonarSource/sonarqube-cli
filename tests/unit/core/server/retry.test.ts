@@ -23,7 +23,12 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { NetworkConfigError } from '@/core/errors.ts';
 import { RateLimitError, ServiceUnavailableError, TransportError } from '@/core/server/errors.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
-import { parseRetryAfterMs, type RetryNotice, type RetryPolicy } from '@/core/server/retry.ts';
+import {
+  defaultRetryPolicy,
+  parseRetryAfterMs,
+  type RetryNotice,
+  type RetryPolicy,
+} from '@/core/server/retry.ts';
 
 import { fakeResponse, lastFetchInit } from '../../helpers/mock-fetch.ts';
 
@@ -52,10 +57,8 @@ describe('read retries', () => {
 
   function retryingClient(overrides: Partial<RetryPolicy> = {}): SonarHttpClient {
     return plainClient().withReadRetry({
-      maxAttempts: 3,
+      ...defaultRetryPolicy(),
       baseDelayMs: 0,
-      maxDelayMs: 10_000,
-      totalTimeoutMs: 60_000,
       onRetry: (notice) => notices.push(notice),
       ...overrides,
     });
@@ -170,6 +173,64 @@ describe('read retries', () => {
 
     expect(result._unsafeUnwrapErr()).toBeInstanceOf(TransportError);
     expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  it('reports the server failure when the wait used up the total time', async () => {
+    const now = spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      answer(503, 200);
+      const result = await retryingClient({
+        onRetry: () => now.mockReturnValue(60_001),
+      }).get(ENDPOINT);
+
+      expect(result._unsafeUnwrapErr()).toBeInstanceOf(ServiceUnavailableError);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('keeps retrying when the failed response cannot be discarded', async () => {
+    const body = new ReadableStream({
+      cancel: () => Promise.reject(new Error('connection dropped')),
+    });
+    answer(new Response(body, { status: 503 }), 200);
+
+    expect((await retryingClient().get(ENDPOINT)).isOk()).toBe(true);
+  });
+
+  it('retries the statuses chosen by the caller', async () => {
+    answer(504, 200);
+
+    const client = retryingClient({ retryableStatuses: new Set([504]) });
+
+    expect((await client.get(ENDPOINT)).isOk()).toBe(true);
+  });
+
+  it.each(['refused', 'reset'])('recognizes a real %s connection', async (kind) => {
+    fetchSpy.mockRestore();
+    const listener = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        data: (socket) => {
+          socket.terminate();
+        },
+      },
+    });
+    const url = `http://127.0.0.1:${listener.port}`;
+    if (kind === 'refused') listener.stop(true);
+    try {
+      const client = new SonarHttpClient(url, 'token').withReadRetry({
+        ...defaultRetryPolicy(),
+        baseDelayMs: 0,
+        onRetry: (notice) => notices.push(notice),
+      });
+      expect((await client.get(ENDPOINT)).isErr()).toBe(true);
+      expect(notices).toHaveLength(2);
+    } finally {
+      listener.stop(true);
+    }
   });
 
   it('sends one request without opting in', async () => {

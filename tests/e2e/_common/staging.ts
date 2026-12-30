@@ -32,6 +32,7 @@ const SEARCH_INDEX_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_INDEX_POLL_MS = 500;
 const SEARCH_CONSECUTIVE_HITS = 5;
+const SEARCH_RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 
 export type StagingRegion = 'eu';
 
@@ -189,6 +190,7 @@ async function waitForProject(
         ...defaultRetryPolicy(),
         maxAttempts: Number.POSITIVE_INFINITY,
         totalTimeoutMs: remainingMs,
+        retryableStatuses: SEARCH_RETRYABLE_STATUSES,
       })
       .get<ProjectsSearchResponse>(
         '/api/components/search',

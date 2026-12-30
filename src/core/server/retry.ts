@@ -33,7 +33,7 @@ import {
   HTTP_STATUS_TOO_MANY_REQUESTS,
 } from '@/core/server/http-constants.ts';
 
-const RETRYABLE_STATUSES = new Set([
+const DEFAULT_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS_REQUEST_TIMEOUT,
   HTTP_STATUS_TOO_MANY_REQUESTS,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
@@ -68,6 +68,7 @@ export interface RetryPolicy {
   maxDelayMs: number;
   /** Covers every attempt and every wait. */
   totalTimeoutMs: number;
+  retryableStatuses: ReadonlySet<number>;
   onRetry?: (notice: RetryNotice) => void;
 }
 
@@ -77,6 +78,7 @@ export function defaultRetryPolicy(): RetryPolicy {
     baseDelayMs: getReadRetryBaseDelayMs(),
     maxDelayMs: 10_000,
     totalTimeoutMs: 60_000,
+    retryableStatuses: DEFAULT_RETRYABLE_STATUSES,
   };
 }
 
@@ -98,19 +100,20 @@ export async function sendWithRetry(
   policy: RetryPolicy,
 ): Promise<Response> {
   const deadline = Date.now() + policy.totalTimeoutMs;
+  let remainingMs = policy.totalTimeoutMs;
 
   for (let attempt = 1; ; attempt++) {
-    const remainingMs = Math.max(deadline - Date.now(), 1);
     const outcome = await settle(send(Math.min(requestTimeoutMs, remainingMs)));
 
-    const delayMs = isRetryable(outcome) ? retryDelayMs(outcome, attempt, policy) : undefined;
+    const delayMs = isRetryable(outcome, policy)
+      ? retryDelayMs(outcome, attempt, policy)
+      : undefined;
     if (
       delayMs === undefined ||
       attempt >= policy.maxAttempts ||
       Date.now() + delayMs >= deadline
     ) {
-      if ('error' in outcome) throw outcome.error;
-      return outcome.response;
+      return unwrap(outcome);
     }
 
     const status = 'response' in outcome ? outcome.response.status : undefined;
@@ -120,8 +123,11 @@ export async function sendWithRetry(
     );
     policy.onRetry?.({ status, nextAttempt, maxAttempts: policy.maxAttempts, delayMs });
 
-    if ('response' in outcome) await outcome.response.body?.cancel();
     await delay(delayMs);
+
+    remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return unwrap(outcome);
+    if ('response' in outcome) discardBody(outcome.response);
   }
 }
 
@@ -133,8 +139,19 @@ async function settle(request: Promise<Response>): Promise<Outcome> {
   }
 }
 
-function isRetryable(outcome: Outcome): boolean {
-  if ('response' in outcome) return RETRYABLE_STATUSES.has(outcome.response.status);
+function unwrap(outcome: Outcome): Response {
+  if ('error' in outcome) throw outcome.error;
+  return outcome.response;
+}
+
+function discardBody(response: Response): void {
+  response.body?.cancel().catch((error: unknown) => {
+    logger.debug('Could not discard the body of a failed response', error);
+  });
+}
+
+function isRetryable(outcome: Outcome, { retryableStatuses }: RetryPolicy): boolean {
+  if ('response' in outcome) return retryableStatuses.has(outcome.response.status);
   const { error } = outcome;
   if (!(error instanceof Error)) return false;
   return (
