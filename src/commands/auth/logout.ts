@@ -85,9 +85,9 @@ export async function authLogout(
   const removed = await withAuthLock(async () => {
     const newer = hasNewOwner();
     if (!newer) {
-      const currentToken = token === undefined ? undefined : await readLogoutToken(server, console);
-      if (currentToken && currentToken !== token) return false;
-      await deleteLocalToken(server, console);
+      const currentToken = await readLogoutToken(server, console);
+      if (currentToken != null && currentToken !== token) return false;
+      if (currentToken != null) await deleteLocalToken(server, console);
     }
     return removeSavedConnections(targets) && !newer;
   });
@@ -146,16 +146,16 @@ async function revokeTokenBeforeLogout(
   hasNewOwner: () => boolean,
   console: Console,
 ): Promise<string | null | undefined> {
+  const token = await withAuthLock(async () =>
+    hasNewOwner() ? undefined : readLogoutToken(connection.serverUrl, console),
+  );
   if (httpsTokenDowngradeTarget(savedConnections, connection.serverUrl) !== undefined) {
     console.warn(
       'The server-side token could not be revoked automatically. Revoke it manually on the server if needed. Continuing with local logout.',
     );
-    return;
+    return token;
   }
 
-  const token = await withAuthLock(async () =>
-    hasNewOwner() ? undefined : readLogoutToken(connection.serverUrl, console),
-  );
   const revokeOutcome = await revokeServerTokenIfPossible(connection, token ?? undefined);
   reportRevokeServerTokenOutcome(revokeOutcome, {
     continuingMessage: 'Continuing with local logout.',

@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { recordConnectionFromAuth } from '@/core/auth/auth-connection-recorder.ts';
+import { prepareConnectionFromAuth } from '@/core/auth/auth-connection-recorder.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandFailedError } from '@/core/commands/command-error.ts';
 import {
@@ -28,10 +28,9 @@ import {
   saveToken,
 } from '@/core/host/keychain.ts';
 import { shellQuote } from '@/core/host/shell-quote.ts';
-import { cloudRegionFromUrl } from '@/core/server/sonarcloud-region.ts';
 import type { AuthConnection } from '@/core/state/state.ts';
-import { addOrUpdateConnection, getActiveConnection } from '@/core/state/state-manager.ts';
-import { loadState, updateState, withAuthLock } from '@/core/state/state-repository.ts';
+import { getActiveConnection } from '@/core/state/state-manager.ts';
+import { loadState, withAuthLock } from '@/core/state/state-repository.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import {
@@ -105,60 +104,30 @@ export async function persistLoginCredentials(
   const state = loadState();
   await revokePreviousLoginToken(getActiveConnection(state), server, token, options);
 
+  const auth = new ResolvedAuth({
+    token,
+    serverUrl: server,
+    orgKey: org,
+    connectionType: isCloud ? 'cloud' : 'on-premise',
+    source: 'state',
+  });
+  const recordLogin = await prepareConnectionFromAuth(auth, {
+    tokenName: options.tokenName,
+    force: true,
+    refreshIdentity: options.refreshIdentity,
+  });
   await withAuthLock(async () => {
     assertNoCleartextTokenDowngrade(server);
     await deleteStaleTokens(loadState().auth.connections, server);
     await saveToken(server, token);
-    await recordLogin(server, isCloud, org, token, options);
-  });
-}
-
-async function recordLogin(
-  server: string,
-  isCloud: boolean,
-  org: string | undefined,
-  token: string,
-  options: PersistLoginOptions,
-): Promise<void> {
-  const actualToken = token || (await getKeystoreToken(server));
-
-  if (actualToken) {
     try {
-      await recordConnectionFromAuth(
-        new ResolvedAuth({
-          token: actualToken,
-          serverUrl: server,
-          orgKey: org,
-          connectionType: isCloud ? 'cloud' : 'on-premise',
-          source: 'state',
-        }),
-        {
-          tokenName: options.tokenName,
-          force: true,
-          refreshIdentity: options.refreshIdentity,
-        },
-      );
+      recordLogin();
     } catch (error) {
       throw new CommandFailedError(
         `Token saved, but login state could not be updated: ${String(error)}`,
       );
     }
-    return;
-  }
-
-  try {
-    updateState((latest) => {
-      addOrUpdateConnection(latest, server, isCloud ? 'cloud' : 'on-premise', {
-        orgKey: org,
-        region: cloudRegionFromUrl(server),
-        tokenName: options.tokenName,
-      });
-    });
-  } catch (error) {
-    throw new CommandFailedError(
-      `Token saved, but login state could not be updated: ${String(error)}`,
-    );
-  }
+  });
 }
 
 export function warnIfReplacingConnection(server: string, console: Console): void {

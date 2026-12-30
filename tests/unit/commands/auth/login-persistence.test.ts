@@ -31,9 +31,39 @@ import * as keychain from '@/core/host/keychain.ts';
 import { normalizeServerUrl } from '@/core/host/keychain.ts';
 import { shellQuote } from '@/core/host/shell-quote.ts';
 import { getDefaultState } from '@/core/state/state.ts';
+import { addOrUpdateConnection, getActiveConnection } from '@/core/state/state-manager.ts';
 import * as repository from '@/core/state/state-repository.ts';
+import * as identity from '@/core/telemetry/identity-fetch.ts';
+
+import { createKeychainTestHandle } from '../../core/host/keychain-test-handle.ts';
+import { useTempSonarUserHome } from '../../core/stats/_helpers.ts';
 
 describe('login persistence', () => {
+  useTempSonarUserHome('sonar-login-');
+
+  it('keeps the previous URL and token paired until identity lookup completes', async () => {
+    const original = 'http://sample.example.test:9000';
+    const next = 'https://sample.example.test';
+    const store = createKeychainTestHandle();
+    store.setup();
+    const resolve = spyOn(identity, 'resolveTelemetryIdentity').mockImplementation(async () => {
+      expect(getActiveConnection(repository.loadState())?.serverUrl).toBe(original);
+      expect(await keychain.getToken(original, { fresh: true })).toBe('old-token');
+      return identity.EMPTY_IDENTITY;
+    });
+    try {
+      repository.updateState((state) => addOrUpdateConnection(state, original, 'on-premise'));
+      await store.seedToken(original, 'old-token');
+      await persistLoginCredentials(next, false, undefined, 'new-token');
+      expect(resolve).toHaveBeenCalled();
+      expect(getActiveConnection(repository.loadState())?.serverUrl).toBe(next);
+      expect(await keychain.getToken(next, { fresh: true })).toBe('new-token');
+    } finally {
+      resolve.mockRestore();
+      store.teardown();
+    }
+  });
+
   it('rejects an incompatible connection before any mutations or revocation', async () => {
     const state = getDefaultState('1.0.0');
     state.auth.connections.push({

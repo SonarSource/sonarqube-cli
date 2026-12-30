@@ -75,7 +75,7 @@ it.each([true, false])(
         new CommandInvocationContext(console),
         scoped ? { server: selected.serverUrl } : {},
       );
-      expect(getTokenSpy).not.toHaveBeenCalled();
+      expect(getTokenSpy).toHaveBeenCalledTimes(2);
       expect(revokeTokenSpy).not.toHaveBeenCalled();
       expect(deleteTokenSpy.mock.calls).toEqual([[selected.serverUrl]]);
       expect(console.calls.filter((call) => call.method === 'warn')).toEqual([
@@ -291,6 +291,24 @@ it('preserves refreshed and newly added connections during scoped logout', async
   }
 });
 
+it.each(['initial', 'final'])(
+  'leaves the token untouched if the %s keychain read fails',
+  async (read) => {
+    stateRepository.updateState((state) => addOrUpdateConnection(state, server, 'on-premise'));
+    await store.seedToken(server, 'old-token');
+    const getToken = spyOn(keychain, 'getToken');
+    if (read === 'final') getToken.mockResolvedValueOnce('old-token');
+    getToken.mockRejectedValueOnce(new Error('keychain unavailable'));
+    try {
+      await authLogout(new CommandInvocationContext(new FakeConsole()));
+    } finally {
+      getToken.mockRestore();
+    }
+    keychain.clearSecretCache();
+    expect(await keychain.getToken(server)).toBe('old-token');
+  },
+);
+
 it.each(['getToken', 'deleteToken'] as const)(
   'continues scoped cleanup when %s fails',
   async (operation) => {
@@ -306,7 +324,7 @@ it.each(['getToken', 'deleteToken'] as const)(
     const spies = [
       spyOn(stateRepository, 'loadState').mockReturnValue(structuredClone(state)),
       spyOn(stateRepository, 'updateState').mockImplementation((update) => update(state)),
-      spyOn(keychain, 'getToken').mockResolvedValue(null),
+      spyOn(keychain, 'getToken').mockResolvedValue('fixture-token'),
       spyOn(keychain, 'deleteToken').mockResolvedValue(undefined),
     ];
     const failureSpy = spyOn(keychain, operation).mockRejectedValue(new Error('fixture failure'));
