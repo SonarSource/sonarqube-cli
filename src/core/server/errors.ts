@@ -39,17 +39,31 @@ export class TransportError extends CliHttpError {
 
 /** Thrown by the API client on HTTP 429 (Too Many Requests). */
 export class RateLimitError extends CliHttpError {
-  constructor(message = 'Rate limit reached (429). Wait a moment and try again.') {
+  /** The delay the server asked for in `Retry-After`. */
+  readonly retryAfterMs?: number;
+
+  constructor(
+    message = 'Rate limit reached (429). Wait a moment and try again.',
+    retryAfterMs?: number,
+  ) {
     super(message);
     this.name = 'RateLimitError';
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
 /** Thrown by the API client on HTTP 503 (Service Unavailable). */
 export class ServiceUnavailableError extends CliHttpError {
-  constructor(message = 'Server busy (503). The service is temporarily unavailable.') {
+  /** The delay the server asked for in `Retry-After`. */
+  readonly retryAfterMs?: number;
+
+  constructor(
+    message = 'Server busy (503). The service is temporarily unavailable.',
+    retryAfterMs?: number,
+  ) {
     super(message);
     this.name = 'ServiceUnavailableError';
+    this.retryAfterMs = retryAfterMs;
   }
 }
 

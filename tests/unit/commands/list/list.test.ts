@@ -493,35 +493,30 @@ describe('issuesSearchCommand', () => {
   });
 
   it('throws when --format is invalid', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       listIssues({ project: 'proj', format: 'xml', page: 1, pageSize: 500 }, mockCtx),
     ).rejects.toThrow('xml');
   });
 
   it('throws when --page is 0', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(listIssues({ project: 'proj', page: 0, pageSize: 500 }, mockCtx)).rejects.toThrow(
       'page',
     );
   });
 
   it('throws when --page-size is 0', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(listIssues({ project: 'proj', page: 1, pageSize: 0 }, mockCtx)).rejects.toThrow(
       'page-size',
     );
   });
 
   it('throws when --page-size exceeds maximum', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       listIssues({ project: 'proj', page: 1, pageSize: MAX_PAGE_SIZE + 1 }, mockCtx),
     ).rejects.toThrow('page-size');
   });
 
   it('throws when --severities is invalid', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       listIssues({ project: 'proj', severities: 'EXTREME', page: 1, pageSize: 500 }, mockCtx),
     ).rejects.toThrow('EXTREME');
@@ -529,7 +524,7 @@ describe('issuesSearchCommand', () => {
 
   it('normalizes severities to uppercase before passing to API', async () => {
     let capturedParams: Record<string, string> | undefined;
-    const getSpy = spyOn(httpClient, 'get').mockImplementation(((
+    const getSpy = spyOn(SonarHttpClient.prototype, 'get').mockImplementation(((
       _endpoint: string,
       params?: MockParams,
     ): ResultAsync<IssuesSearchResponse, HttpClientError> => {
@@ -549,7 +544,9 @@ describe('issuesSearchCommand', () => {
   });
 
   it('succeeds when issues search returns results', async () => {
-    const getSpy = spyOn(httpClient, 'get').mockReturnValue(okAsync(emptyApiResponse));
+    const getSpy = spyOn(SonarHttpClient.prototype, 'get').mockReturnValue(
+      okAsync(emptyApiResponse),
+    );
 
     try {
       await listIssues({ project: 'my-project', page: 1, pageSize: 500 }, mockCtx);
@@ -561,7 +558,7 @@ describe('issuesSearchCommand', () => {
 
   it('routes MQR severities to impactSeverities param on MQR server (SonarQube Cloud)', async () => {
     let capturedParams: Record<string, string> | undefined;
-    const getSpy = spyOn(httpClient, 'get').mockImplementation(((
+    const getSpy = spyOn(SonarHttpClient.prototype, 'get').mockImplementation(((
       _endpoint: string,
       params?: MockParams,
     ): ResultAsync<IssuesSearchResponse, HttpClientError> => {
@@ -582,7 +579,7 @@ describe('issuesSearchCommand', () => {
 
   it('routes BLOCKER and INFO to impactSeverities on MQR server', async () => {
     let capturedParams: Record<string, string> | undefined;
-    const getSpy = spyOn(httpClient, 'get').mockImplementation(((
+    const getSpy = spyOn(SonarHttpClient.prototype, 'get').mockImplementation(((
       _endpoint: string,
       params?: MockParams,
     ): ResultAsync<IssuesSearchResponse, HttpClientError> => {
@@ -602,7 +599,6 @@ describe('issuesSearchCommand', () => {
   });
 
   it('throws when Standard-only value is used on MQR server', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       listIssues({ project: 'proj', severities: 'MAJOR', page: 1, pageSize: 500 }, mockCtx),
     ).rejects.toThrow('Invalid severity');
@@ -610,7 +606,7 @@ describe('issuesSearchCommand', () => {
 
   it('routes Standard severities to severities param on Standard server', async () => {
     let capturedParams: Record<string, string> | undefined;
-    const getSpy = spyOn(httpClient, 'get').mockImplementation(((
+    const getSpy = spyOn(SonarHttpClient.prototype, 'get').mockImplementation(((
       _endpoint: string,
       params?: MockParams,
     ): ResultAsync<IssuesSearchResponse, HttpClientError> => {
@@ -638,7 +634,6 @@ describe('issuesSearchCommand', () => {
       okAsync('standard'),
     );
     try {
-      // eslint-disable-next-line @typescript-eslint/await-thenable
       await expect(
         listIssues({ project: 'proj', severities: 'HIGH', page: 1, pageSize: 500 }, mockCtx),
       ).rejects.toThrow('Invalid severity');
@@ -648,7 +643,6 @@ describe('issuesSearchCommand', () => {
   });
 
   it('throws when --statuses is invalid', async () => {
-    // eslint-disable-next-line @typescript-eslint/await-thenable
     await expect(
       listIssues({ project: 'proj', statuses: 'UNKNOWN', page: 1, pageSize: 500 }, mockCtx),
     ).rejects.toThrow('UNKNOWN');
@@ -656,7 +650,7 @@ describe('issuesSearchCommand', () => {
 
   describe('table format', () => {
     async function printTable(issues: SonarQubeIssue[]): Promise<string> {
-      const getSpy = spyOn(httpClient, 'get').mockReturnValue(
+      const getSpy = spyOn(SonarHttpClient.prototype, 'get').mockReturnValue(
         okAsync({
           issues,
           total: issues.length,

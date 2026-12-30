@@ -54,6 +54,7 @@ import {
   UnexpectedApiError,
 } from './errors.ts';
 import { buildRequest, fetchAuthenticated } from './fetch.ts';
+import { parseRetryAfterMs, type RetryPolicy, sendWithRetry } from './retry.ts';
 import { rememberSonarBaseUrl } from './sonar-base-urls.ts';
 import {
   isSonarQubeCloud,
@@ -79,11 +80,21 @@ export class SonarHttpClient {
   private readonly serverURL: string;
   public readonly isCloud: boolean;
   private readonly token: string;
+  private readonly readRetryPolicy?: RetryPolicy;
 
-  constructor(serverURL: string, token: string) {
+  constructor(serverURL: string, token: string, readRetryPolicy?: RetryPolicy) {
     this.serverURL = serverURL.replace(/\/$/, ''); // Remove trailing slash
     this.token = token;
     this.isCloud = isSonarQubeCloud(serverURL);
+    this.readRetryPolicy = readRetryPolicy;
+  }
+
+  /**
+   * A client for the same connection whose JSON GET requests are retried on transient failures.
+   * Retries are opt-in because hooks and telemetry must stay fast.
+   */
+  withReadRetry(policy: RetryPolicy): SonarHttpClient {
+    return new SonarHttpClient(this.serverURL, this.token, policy);
   }
 
   /** The connection URL without a trailing slash, for links shown to the user. */
@@ -137,10 +148,10 @@ export class SonarHttpClient {
 
     // Status-specific typed errors apply regardless of HTTP method.
     if (response.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
-      return new RateLimitError();
+      return new RateLimitError(undefined, parseRetryAfterMs(response.headers));
     }
     if (response.status === HTTP_STATUS_SERVICE_UNAVAILABLE) {
-      return new ServiceUnavailableError();
+      return new ServiceUnavailableError(undefined, parseRetryAfterMs(response.headers));
     }
     const sendsJson = METHODS_WITH_BODY.has(method);
     if (sendsJson && response.status === HTTP_STATUS_BAD_REQUEST) {
@@ -195,7 +206,7 @@ export class SonarHttpClient {
 
     if (data && METHODS_WITH_BODY.has(method)) {
       if (contentType === 'form') {
-        const parsed = JSON.parse(data) as Record<string, unknown>;
+        const parsed = JSON.parse(data) as Record<string, string | number | boolean | null>;
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries(parsed)) {
           params.set(key, String(value));
@@ -244,8 +255,14 @@ export class SonarHttpClient {
    * Make GET request to SonarQube API. A 204 or empty body resolves to `Ok(undefined)`; use
    * `get<void>` when the endpoint carries no JSON payload.
    */
-  get<T>(endpoint: string, params?: QueryParams): ResultAsync<T, HttpClientError> {
-    return this.getSafe<T>(endpoint, params).andThen((result) => this.toGetResult(result));
+  get<T>(
+    endpoint: string,
+    params?: QueryParams,
+    timeoutMs?: number,
+  ): ResultAsync<T, HttpClientError> {
+    return this.getSafe<T>(endpoint, params, timeoutMs).andThen((result) =>
+      this.toGetResult(result),
+    );
   }
 
   /** Download authenticated binary content through the same network and redirect protections. */
@@ -323,10 +340,14 @@ export class SonarHttpClient {
             url.searchParams.append(key, String(value));
           });
         }
-        return fetchAuthenticated(
-          url.toString(),
-          buildRequest('GET', this.commonHeaders(), timeoutMs, undefined),
-        );
+        const send = (attemptTimeoutMs: number) =>
+          fetchAuthenticated(
+            url.toString(),
+            buildRequest('GET', this.commonHeaders(), attemptTimeoutMs, undefined),
+          );
+        return this.readRetryPolicy
+          ? await sendWithRetry(send, timeoutMs, this.readRetryPolicy)
+          : await send(timeoutMs);
       })(),
       toError,
     ).andThen((response) =>
@@ -507,9 +528,10 @@ function toError(err: unknown): HttpClientError {
   if (err instanceof NetworkConfigError) {
     return err;
   }
-  return err instanceof Error
-    ? new TransportError(err.message, { cause: err })
-    : new TransportError(String(err));
+  if (err instanceof Error) {
+    return new TransportError(err.message, { cause: err });
+  }
+  return new TransportError(typeof err === 'string' ? err : 'Request failed', { cause: err });
 }
 
 function redactSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
@@ -541,10 +563,10 @@ async function readStructuredErrorBody(response: Response): Promise<{
 function genericStatusError(response: Response, body: string): HttpClientError {
   const message = apiErrorFallbackMessage(response, body);
   if (response.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
-    return new RateLimitError(message);
+    return new RateLimitError(message, parseRetryAfterMs(response.headers));
   }
   if (response.status === HTTP_STATUS_SERVICE_UNAVAILABLE) {
-    return new ServiceUnavailableError(message);
+    return new ServiceUnavailableError(message, parseRetryAfterMs(response.headers));
   }
   return response.status >= HTTP_STATUS_INTERNAL_SERVER_ERROR
     ? new ServerError(response.status, message)

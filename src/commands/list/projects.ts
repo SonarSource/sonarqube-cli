@@ -24,6 +24,7 @@ import { type InvalidOptionError } from '@/core/commands/command-error.ts';
 import type { CommandAuthenticatedInvocationContext } from '@/core/commands/invocation-context.ts';
 import { resolveFormatOption, resolvePageOptions } from '@/core/commands/params.ts';
 import { errAsync, type ResultAsync } from '@/core/result.ts';
+import { withReadRetry } from '@/core/server/connection.ts';
 import { hasNextPage } from '@/core/server/paging.ts';
 import { MAX_PAGE_SIZE, ProjectsClient } from '@/core/server/projects.ts';
 import type { ProjectsSearchResponse } from '@/core/server/types.ts';
@@ -91,7 +92,7 @@ function fetchAndPrintProjects(
 ): ResultAsync<void, Error> {
   const { auth, console } = ctx;
 
-  const projectsClient = new ProjectsClient(ctx.connection.httpClient);
+  const projectsClient = new ProjectsClient(withReadRetry(ctx.connection, console).httpClient);
 
   return projectsClient
     .searchProjects({

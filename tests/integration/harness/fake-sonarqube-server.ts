@@ -455,6 +455,11 @@ export class ProjectBuilder {
   }
 }
 
+export interface FailureResponse {
+  status: number;
+  headers?: Record<string, string>;
+}
+
 export class FakeSonarQubeServer {
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly requests: RecordedRequest[];
@@ -632,6 +637,7 @@ export class FakeSonarQubeServerBuilder {
   private orgsLookupReturnsNotFound = false;
   private orgsLookupErrorCode?: number;
   private organizationsSearchErrorCode?: number;
+  private readonly failuresByPath = new Map<string, FailureResponse[]>();
   private projectsSearchErrorStatusCode?: number;
   private projectsSearchErrorBody?: string;
   private organizationCreateErrorStatus?: number;
@@ -861,6 +867,12 @@ export class FakeSonarQubeServerBuilder {
   /** Make POST /billing/subscriptions fail with this status, so the organization stays unsubscribed. */
   withSubscriptionCreateRejected(status: number): this {
     this.subscriptionCreateErrorStatus = status;
+    return this;
+  }
+
+  /** Answers the first requests to `path` with these failures, one each, then answers normally. */
+  withFailuresBeforeSuccess(path: string, failures: FailureResponse[]): this {
+    this.failuresByPath.set(path, [...failures]);
     return this;
   }
 
@@ -1218,6 +1230,7 @@ export class FakeSonarQubeServerBuilder {
       orgsLookupReturnsNotFound,
       orgsLookupErrorCode,
       organizationsSearchErrorCode,
+      failuresByPath,
       projectsSearchErrorStatusCode,
       projectsSearchErrorBody,
       organizationCreateErrorStatus,
@@ -1290,6 +1303,11 @@ export class FakeSonarQubeServerBuilder {
           body,
           timestamp: Date.now(),
         });
+
+        const failure = failuresByPath.get(path)?.shift();
+        if (failure) {
+          return new Response('', failure);
+        }
 
         // Public endpoints (no auth required)
         if (path === '/api/system/status') {

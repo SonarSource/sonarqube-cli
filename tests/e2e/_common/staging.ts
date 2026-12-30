@@ -24,10 +24,13 @@
  * API.
  */
 
+import { SonarHttpClient } from '@/core/server/http-client.ts';
+import { defaultRetryPolicy } from '@/core/server/retry.ts';
+import type { ProjectsSearchResponse } from '@/core/server/types.ts';
+
 const SEARCH_INDEX_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_INDEX_POLL_MS = 500;
-const SEARCH_MAX_BACKOFF_MS = 5_000;
 const SEARCH_CONSECUTIVE_HITS = 5;
 
 export type StagingRegion = 'eu';
@@ -167,89 +170,46 @@ export async function deleteProject(cfg: StagingConfig, projectKey: string): Pro
   }
 }
 
-interface SearchAttempt {
-  found: boolean;
-  failure?: string;
-  retryable?: boolean;
-  retryAfterMs?: number;
-}
-
-function requestSearch(cfg: StagingConfig, query: string, timeoutMs: number): Promise<Response> {
-  const params = new URLSearchParams({ organization: cfg.org, q: query, ps: '500' });
-  return fetch(`${cfg.serverUrl}/api/components/search?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${cfg.token}` },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-}
-
-async function includesProject(response: Response, projectKey: string): Promise<boolean> {
-  const { components } = (await response.json()) as { components: Array<{ key: string }> };
-  return components.some((component) => component.key === projectKey);
-}
-
-function retryAfterMs(response: Response): number {
-  const seconds = Number(response.headers.get('Retry-After'));
-  return Number.isFinite(seconds) ? seconds * 1000 : 0;
-}
-
-async function failedAttempt(response: Response): Promise<SearchAttempt> {
-  return {
-    found: false,
-    failure: `HTTP ${response.status} ${await response.text()}`,
-    retryable: response.status === 429 || response.status >= 500,
-    retryAfterMs: retryAfterMs(response),
-  };
-}
-
-async function searchProject(
-  cfg: StagingConfig,
-  projectKey: string,
-  timeoutMs: number,
-): Promise<SearchAttempt> {
-  try {
-    const response = await requestSearch(cfg, projectKey, timeoutMs);
-    return response.ok
-      ? { found: await includesProject(response, projectKey) }
-      : await failedAttempt(response);
-  } catch (error) {
-    return { found: false, failure: String(error), retryable: true };
-  }
-}
-
 async function waitForProject(
   cfg: StagingConfig,
   projectKey: string,
   deadline: number,
 ): Promise<void> {
-  let backoffMs = SEARCH_INDEX_POLL_MS;
+  const http = new SonarHttpClient(cfg.serverUrl, cfg.token);
   let consecutiveHits = 0;
-  for (;;) {
-    const remainingMs = Math.max(deadline - Date.now(), 1);
-    const attempt = await searchProject(cfg, projectKey, Math.min(remainingMs, REQUEST_TIMEOUT_MS));
-    consecutiveHits = attempt.found ? consecutiveHits + 1 : 0;
-    if (consecutiveHits === SEARCH_CONSECUTIVE_HITS) {
-      return;
+  while (consecutiveHits < SEARCH_CONSECUTIVE_HITS) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error(
+        `Staging project ${projectKey} did not become searchable: found by the last ${consecutiveHits} searches, need ${SEARCH_CONSECUTIVE_HITS} in a row`,
+      );
     }
-
-    backoffMs = attempt.failure
-      ? Math.min(backoffMs * 2, SEARCH_MAX_BACKOFF_MS)
-      : SEARCH_INDEX_POLL_MS;
-    const delayMs = Math.max(backoffMs, attempt.retryAfterMs ?? 0);
-    const isPermanent = attempt.failure !== undefined && !attempt.retryable;
-    if (isPermanent || Date.now() + delayMs >= deadline) {
-      const reason =
-        attempt.failure ??
-        `found by the last ${consecutiveHits} searches, need ${SEARCH_CONSECUTIVE_HITS} in a row`;
-      throw new Error(`Staging project ${projectKey} did not become searchable: ${reason}`);
+    const search = await http
+      .withReadRetry({
+        ...defaultRetryPolicy(),
+        maxAttempts: Number.POSITIVE_INFINITY,
+        totalTimeoutMs: remainingMs,
+      })
+      .get<ProjectsSearchResponse>(
+        '/api/components/search',
+        { organization: cfg.org, q: projectKey, ps: 500 },
+        REQUEST_TIMEOUT_MS,
+      );
+    if (search.isErr()) {
+      throw new Error(`Staging project ${projectKey} did not become searchable`, {
+        cause: search.error,
+      });
     }
-    await Bun.sleep(delayMs);
+    const found = search.value.components.some(({ key }) => key === projectKey);
+    consecutiveHits = found ? consecutiveHits + 1 : 0;
+    if (consecutiveHits < SEARCH_CONSECUTIVE_HITS) await Bun.sleep(SEARCH_INDEX_POLL_MS);
   }
 }
 
 /**
  * Waits until search finds the new projects: staging indexes them about a second after creation.
  * Until then a search can find a project and the next one miss it, so several hits in a row count.
- * Timeouts, network errors, HTTP 429 and 5xx are retried with backoff within the same time budget.
+ * Transient failures are retried by the HTTP client within the same time budget.
  */
 export async function waitUntilSearchable(
   cfg: StagingConfig,

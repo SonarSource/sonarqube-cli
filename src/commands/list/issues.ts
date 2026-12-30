@@ -29,6 +29,7 @@ import { resolveFileComponentKey } from '@/core/file-component.ts';
 import { resolveProjectKey } from '@/core/project-discovery/project-info.ts';
 import { assertProjectInOrganization } from '@/core/project-organization.ts';
 import { autoResolvePullRequest } from '@/core/pull-request-auto-resolve.ts';
+import { withReadRetry } from '@/core/server/connection.ts';
 import { IssuesClient } from '@/core/server/issues.ts';
 import { MAX_PAGE_SIZE } from '@/core/server/projects.ts';
 import { SystemClient } from '@/core/server/system.ts';
@@ -177,9 +178,10 @@ export async function listIssues(
 
   const projectKey = await resolveProjectKey(options.project, auth, console);
   noteProject(auth, projectKey);
-  await assertProjectInOrganization(ctx.connection, projectKey);
+  const connection = withReadRetry(ctx.connection, console);
+  await assertProjectInOrganization(connection, projectKey);
 
-  const client = ctx.connection.httpClient;
+  const client = connection.httpClient;
   const issuesClient = new IssuesClient(client);
 
   const { branch } = options;
