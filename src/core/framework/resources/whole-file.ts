@@ -30,6 +30,7 @@ import type { AppliedResource, IntegrationContext, MaybePromise } from '../featu
 import {
   type BaseResourceOptions,
   equalsIgnoringEol,
+  EXECUTE_BITS,
   hasRequiredPermissions,
   type PathResolver,
   readTextFile,
@@ -39,6 +40,8 @@ import {
   type ResourceIdentity,
   writeFileIfChanged,
 } from './common.ts';
+
+const DEFAULT_FILE_MODE = 0o644;
 
 export interface PlatformSpecificContent {
   windows: string;
@@ -90,13 +93,13 @@ async function readExisting(path: string, root?: string): Promise<ExistingFile |
 async function replaceFile(path: string, content: string, executable: boolean, mode?: number) {
   await mkdir(dirname(path), { recursive: true });
   const temp = `${path}.${randomUUID()}`;
-  const file = await open(temp, 'wx', mode ?? 0o644);
+  const file = await open(temp, 'wx', mode ?? DEFAULT_FILE_MODE);
   try {
     try {
       await file.writeFile(content);
       if (process.platform !== 'win32') {
         const permissions = mode ?? (await file.stat()).mode;
-        await file.chmod(permissions | (executable ? 0o111 : 0));
+        await file.chmod(permissions | (executable ? EXECUTE_BITS : 0));
       }
     } finally {
       await file.close();
