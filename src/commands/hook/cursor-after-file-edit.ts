@@ -18,8 +18,12 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { SQLiteError } from 'bun:sqlite';
+
+import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { canonicalRegularFile } from '@/core/io/fs-utils.ts';
 import logger from '@/core/observability/logger.ts';
+import { reportUnexpectedError } from '@/core/observability/sentry.ts';
 import { recordTurnEdit } from '@/core/vortex/deep-analysis/turn-edits.ts';
 
 import { absoluteCursorPath, cursorTurnId } from './cursor-payload.ts';
@@ -27,22 +31,24 @@ import type { HookCommandResult } from './hook-command-result.ts';
 import { readStdinJson } from './stdin.ts';
 
 export async function cursorAfterFileEdit(): Promise<HookCommandResult> {
-  let agentSessionId: string | null = null;
+  const input = await readStdinJson<{
+    conversation_id?: unknown;
+    generation_id?: unknown;
+    file_path?: unknown;
+  }>().catch(() => null);
+  const agentSessionId = cursorTurnId(input?.conversation_id) ?? null;
+  const generationId = cursorTurnId(input?.generation_id);
+  const path = absoluteCursorPath(input?.file_path);
+  const file = path && canonicalRegularFile(path);
+  if (!agentSessionId || !generationId || !file) return { agentSessionId };
+
   try {
-    const { conversation_id, generation_id, file_path } = await readStdinJson<{
-      conversation_id?: unknown;
-      generation_id?: unknown;
-      file_path?: unknown;
-    }>();
-    agentSessionId = cursorTurnId(conversation_id) ?? null;
-    const generationId = cursorTurnId(generation_id);
-    const path = absoluteCursorPath(file_path);
-    const file = path && canonicalRegularFile(path);
-    if (agentSessionId && generationId && file) {
-      recordTurnEdit({ agent: 'cursor', session_id: agentSessionId }, generationId, file);
-    }
-  } catch {
+    recordTurnEdit({ agent: 'cursor', session_id: agentSessionId }, generationId, file);
+  } catch (error) {
     logger.debug('Grok Build file edit was not recorded');
+    const cause = error instanceof CommandFailedError ? error.cause : error;
+    const busy = cause instanceof SQLiteError && /^SQLITE_(?:BUSY|LOCKED)/.test(cause.code ?? '');
+    if (cause instanceof Error && !busy) reportUnexpectedError(cause);
   }
   return { agentSessionId };
 }

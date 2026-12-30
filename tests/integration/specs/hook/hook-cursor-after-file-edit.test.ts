@@ -93,6 +93,7 @@ describe('sonar hook cursor-after-file-edit', () => {
   }, 20_000);
 
   it('ignores missing identifiers, malformed inputs and unsafe paths without opening the database', async () => {
+    const backend = harness.newFakeObservabilityServer();
     await record('invalid JSON');
     for (const extra of [
       { conversation_id: ' ' },
@@ -107,6 +108,7 @@ describe('sonar hook cursor-after-file-edit', () => {
     ])
       await record(JSON.stringify({ ...event(), ...extra }));
     expect(harness.cliHome.file(DB_PATH).exists()).toBe(false);
+    expect(backend.sentryEvents).toBeEmpty();
   }, 20_000);
 
   it.skipIf(process.platform === 'win32')('ignores edits to a symlink', async () => {
@@ -116,8 +118,27 @@ describe('sonar hook cursor-after-file-edit', () => {
     expect(harness.cliHome.file(DB_PATH).exists()).toBe(false);
   });
 
-  it('allows the edit when the database is unavailable', async () => {
+  it('reports a database failure without blocking the edit or exposing the payload', async () => {
+    const backend = harness.newFakeObservabilityServer();
     harness.cliHome.writeFile('db/hooks', 'not a directory');
-    await record(JSON.stringify(event()));
+    const payload = { ...event(), conversation_id: 'private-chat', generation_id: 'private-turn' };
+    await record(JSON.stringify(payload));
+    expect(backend.sentryEvents).toHaveLength(1);
+    expect(backend.sentryEvents[0].tags?.error_code).toBeDefined();
+    const report = JSON.stringify(backend.sentryEvents[0]);
+    expect(report).not.toContain(payload.conversation_id);
+    expect(report).not.toContain(payload.generation_id);
+    expect(report).not.toContain('changed.ts');
+    expect(report).not.toContain(privateText);
   });
+
+  it('does not report temporary database contention', async () => {
+    const backend = harness.newFakeObservabilityServer();
+    const payload = JSON.stringify(event());
+    await record(payload);
+    using db = new Database(harness.cliHome.file(DB_PATH).path);
+    db.run('BEGIN IMMEDIATE');
+    await record(payload);
+    expect(backend.sentryEvents).toBeEmpty();
+  }, 15_000);
 });
