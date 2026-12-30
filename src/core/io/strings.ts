@@ -26,3 +26,9 @@ export function trimChars(value: string, chars: string): string {
   while (end > start && chars.includes(value[end - 1])) end--;
   return value.slice(start, end);
 }
+
+/** Locale-independent ordering for reproducible fingerprints and revisions. */
+export function compareCodeUnits(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
