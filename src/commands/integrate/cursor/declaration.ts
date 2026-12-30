@@ -26,7 +26,7 @@ import type {
   IntegrationDeclaration,
   ResourceDeclaration,
 } from '@/core/framework/features';
-import { jsonPatch, wholeFileRemover } from '@/core/framework/features';
+import { jsonPatch, wholeFile, wholeFileRemover } from '@/core/framework/features';
 
 import {
   createCompletionAnalysisHookSubfeature,
@@ -63,6 +63,7 @@ const MCP_JSON = 'mcp.json';
 const PREREAD_SCRIPT_REL = 'sonar-secrets/build-scripts/before-read-file-secrets';
 const PRETOOL_SCRIPT_REL = 'sonar-secrets/build-scripts/pre-tool-use-secrets';
 const PROMPT_SCRIPT_REL = 'sonar-secrets/build-scripts/prompt-secrets';
+const EDIT_SCRIPT_REL = 'sonar-stop/build-scripts/after-file-edit';
 
 export const CURSOR_INTEGRATION_ID = 'cursor';
 export const CURSOR_HOOKS_CONFIG_RESOURCE_ID = 'cursor-hooks-config';
@@ -137,6 +138,19 @@ function createCursorVortexFeature() {
         configDir: CURSOR_CONFIG_DIR,
         settingsPath: resolveCursorHooksJsonPath,
         hookConfigResource: createCompletionHookConfigResource(),
+        additionalResources: [
+          wholeFile({
+            id: 'completion-analysis-after-file-edit-script',
+            displayName: 'Grok Build afterFileEdit hook script',
+            targetPath: (context) =>
+              resolveAgentHookScriptPath(context, CURSOR_CONFIG_DIR, EDIT_SCRIPT_REL),
+            content: {
+              unix: buildUnixHookScript('cursor-after-file-edit'),
+              windows: buildWindowsHookScript('cursor-after-file-edit'),
+            },
+            executable: true,
+          }),
+        ],
       }),
       createContextAugmentationSubfeature<CursorIntegrationOptions>({
         agent: 'cursor',
@@ -168,11 +182,14 @@ function createCompletionHookConfigResource(): ResourceDeclaration {
     defaultValue: { version: 1, hooks: {} },
     patch: (document, context) =>
       upsertCursorHooks(document, [
+        buildCursorHookEntry(context, CURSOR_CONFIG_DIR, 'afterFileEdit', EDIT_SCRIPT_REL, {
+          marker: EDIT_SCRIPT_REL,
+        }),
         buildCursorHookEntry(context, CURSOR_CONFIG_DIR, 'stop', STOP_SCRIPT_REL, {
-          marker: 'sonar-stop',
+          marker: STOP_SCRIPT_REL,
         }),
       ]),
-    removePatch: (document) => removeCursorHooks(document, ['sonar-stop']),
+    removePatch: (document) => removeCursorHooks(document, [EDIT_SCRIPT_REL, STOP_SCRIPT_REL]),
   });
 }
 
