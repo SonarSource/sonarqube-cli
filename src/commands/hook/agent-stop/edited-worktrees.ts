@@ -129,7 +129,8 @@ export async function resolveEditedWorktrees(
   const targets: EditedWorktree[] = [];
   for (const [cwd, files] of groups) {
     if (!(await tryRunGit(['rev-parse', '--verify', 'HEAD'], cwd))) continue;
-    const editedFiles = await filterEditedFiles(cwd, files.sort(compareCodeUnits));
+    files.sort(compareCodeUnits);
+    const editedFiles = await filterEditedFiles(cwd, files);
     if (editedFiles.length) {
       targets.push({ cwd, editedFiles, branch: await resolveGitBranchAtRepoRoot(cwd) });
     }
