@@ -18,13 +18,25 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdirSync, renameSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 
 import { Database } from 'bun:sqlite';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
-import { getVortexAnalysisDbPath } from '@/core/config-constants.ts';
+import {
+  getVortexAnalysisDbPath,
+  OWNER_ONLY_DIRECTORY_MODE,
+  OWNER_ONLY_FILE_MODE,
+} from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 
 import { applyAnalysisMigrations } from './migrations.ts';
@@ -87,6 +99,33 @@ function closeAnalysisDb(db: Database): void {
   }
 }
 
+function secureAnalysisPath(path: string, kind: 'directory' | 'database' | 'sidecar'): void {
+  const mode = kind === 'directory' ? OWNER_ONLY_DIRECTORY_MODE : OWNER_ONLY_FILE_MODE;
+  let flags = constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  if (kind === 'directory') flags |= constants.O_DIRECTORY;
+  if (kind === 'database') flags |= constants.O_CREAT | constants.O_RDWR;
+  let fd: number;
+  try {
+    fd = openSync(path, flags, mode);
+  } catch (error) {
+    // SQLite creates and removes sidecars as connections open and close.
+    if (kind === 'sidecar' && (error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (
+      stat.uid !== process.geteuid?.() ||
+      (kind !== 'directory' && (!stat.isFile() || stat.nlink > 1))
+    ) {
+      throw new CommandFailedError('Unsafe Vortex analysis state path.');
+    }
+    if ((stat.mode & 0o777) !== mode) fchmodSync(fd, mode);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function openAndMigrate(dbPath: string): Database {
   const db = new Database(dbPath, { create: true, strict: true });
   try {
@@ -113,7 +152,14 @@ function quarantineAnalysisFiles(dbPath: string): void {
 export function openAnalysisDb(): Database {
   try {
     const dbPath = getVortexAnalysisDbPath();
-    mkdirSync(dirname(dbPath), { recursive: true });
+    const directory = dirname(dbPath);
+    mkdirSync(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY_MODE });
+    if (process.platform !== 'win32') {
+      secureAnalysisPath(directory, 'directory');
+      secureAnalysisPath(dbPath, 'database');
+      secureAnalysisPath(`${dbPath}-wal`, 'sidecar');
+      secureAnalysisPath(`${dbPath}-shm`, 'sidecar');
+    }
     try {
       return openAndMigrate(dbPath);
     } catch (error) {

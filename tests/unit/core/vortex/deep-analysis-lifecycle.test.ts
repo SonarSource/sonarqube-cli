@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -49,6 +49,40 @@ describe('deep analysis database connection lifecycle', () => {
   afterEach(() => {
     path.mockRestore();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  describe.skipIf(process.platform === 'win32')('POSIX state permissions', () => {
+    const mode = (file: string) => statSync(file).mode & 0o777;
+
+    it('keeps fresh and upgraded databases and SQLite sidecars private', () => {
+      const dbPath = config.getVortexAnalysisDbPath();
+      const files = [dbPath, dbPath + '-wal', dbPath + '-shm'];
+      const check = () => {
+        expect(mode(directory)).toBe(0o700);
+        expect(files.map(mode)).toEqual([0o600, 0o600, 0o600]);
+      };
+      withAnalysisState(check);
+      chmodSync(directory, 0o755);
+      for (const file of files) {
+        writeFileSync(file, '', { flag: 'a' });
+        chmodSync(file, 0o644);
+      }
+      withAnalysisState(check);
+    });
+
+    it.each(['', '-wal', '-shm'])(
+      'never changes permissions through a state.db%s symlink',
+      (suffix) => {
+        const target = join(directory, 'unrelated');
+        writeFileSync(target, '');
+        chmodSync(target, 0o644);
+        symlinkSync(target, config.getVortexAnalysisDbPath() + suffix);
+        expect(() => withAnalysisState(() => undefined)).toThrow(
+          'Could not open Vortex analysis state.',
+        );
+        expect(mode(target)).toBe(0o644);
+      },
+    );
   });
 
   it.each([false, true])('finalizes statements when the transaction fails=%s', (fails) => {

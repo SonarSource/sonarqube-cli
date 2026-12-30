@@ -36,8 +36,8 @@ export function absoluteCursorPath(
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   if (typeof value !== 'string' || /[\0\r\n]/.test(value)) return undefined;
-  const candidate = workspaceRootToPath(value);
-  if (candidate.split(/[\\/]/).includes('..')) return undefined;
+  const candidate = platform === 'win32' ? workspaceRootToPath(value) : value;
+  if (candidate.split(platform === 'win32' ? /[\\/]/ : '/').includes('..')) return undefined;
   if (!isLocalAbsolutePath(candidate, platform)) return undefined;
   return platform === 'win32' ? win32.normalize(candidate) : posix.normalize(candidate);
 }

@@ -30,12 +30,19 @@ describe('Cursor paths', () => {
     expect(workspaceRootToPath(String.raw`c:\Users\tom\proj`)).toBe(String.raw`c:\Users\tom\proj`);
   });
 
+  it('preserves POSIX filenames that look like Windows paths', () => {
+    for (const path of ['/c:/project/file.ts', '/repo/a\\..\\b.ts']) {
+      expect(absoluteCursorPath(path, 'linux')).toBe(path);
+    }
+  });
+
   it('validates absolute Cursor paths and rejects Windows drive-relative paths', () => {
     expect(absoluteCursorPath('/home/tom//proj/./a.ts', 'linux')).toBe('/home/tom/proj/a.ts');
     expect(absoluteCursorPath('/home/tom/../etc/passwd', 'linux')).toBeUndefined();
     expect(absoluteCursorPath('/c:/Users/tom/a.ts', 'win32')).toBe(String.raw`c:\Users\tom\a.ts`);
     expect(absoluteCursorPath(String.raw`\\server\share\a.ts`, 'win32')).toBeUndefined();
     expect(absoluteCursorPath('c:/a/../b.ts', 'win32')).toBeUndefined();
+    expect(absoluteCursorPath('c:\\a\\..\\b.ts', 'win32')).toBeUndefined();
     expect(absoluteCursorPath('/foo/bar', 'win32')).toBeUndefined();
     expect(absoluteCursorPath(String.raw`\foo\bar`, 'win32')).toBeUndefined();
     expect(absoluteCursorPath(String.raw`c:rel\a.ts`, 'win32')).toBeUndefined();
