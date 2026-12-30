@@ -27,7 +27,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { AppliedResource, IntegrationContext, MaybePromise } from '../features/types.ts';
 
 const EXECUTABLE_FILE_MODE = 0o755;
-export const EXECUTE_BITS = 0o111;
+const EXECUTE_BITS = 0o111;
 
 export type PathResolver = string | ((context: IntegrationContext) => MaybePromise<string>);
 

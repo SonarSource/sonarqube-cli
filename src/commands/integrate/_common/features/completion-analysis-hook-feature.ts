@@ -46,7 +46,7 @@ interface CompletionAnalysisHookConfig {
   turnStart?: { eventType: string };
   settingsPath: (context: IntegrationContext) => string;
   hookConfigResource?: ResourceDeclaration;
-  additionalResources?: ResourceDeclaration[];
+  editSubcommand?: string;
   // Devin's OS-specific config directory may live outside the home directory used as targetRoot.
   resolveContext?: (context: IntegrationContext) => IntegrationContext;
 }
@@ -57,7 +57,7 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
   settingsPath,
   turnStart,
   hookConfigResource,
-  additionalResources = [],
+  editSubcommand,
   resolveContext = (context) => context,
 }: CompletionAnalysisHookConfig): SubfeatureDeclaration<TOptions> {
   return {
@@ -65,7 +65,6 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
     displayName: 'Vortex completion analysis hook',
     required: true,
     resources: [
-      ...additionalResources,
       ...(turnStart
         ? turnStartResources(agent, turnStart.eventType, configDir, settingsPath, resolveContext)
         : []),
@@ -75,8 +74,8 @@ export function createCompletionAnalysisHookSubfeature<TOptions extends Integrat
         targetPath: (context) =>
           resolveAgentHookScriptPath(resolveContext(context), configDir, STOP_SCRIPT_REL),
         content: {
-          unix: buildUnixHookScript(`agent-stop --agent ${agent}`),
-          windows: buildWindowsHookScript(`agent-stop --agent ${agent}`),
+          unix: buildUnixHookScript(`agent-stop --agent ${agent}`, editSubcommand),
+          windows: buildWindowsHookScript(`agent-stop --agent ${agent}`, editSubcommand),
         },
         executable: true,
       }),

@@ -18,13 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import type { LockRow } from '@/core/vortex/deep-analysis/db.ts';
 
 import type { CliResult } from '../../harness';
@@ -34,7 +30,8 @@ import type {
   SqaaResponseConfig,
 } from '../../harness/fake-sonarqube-server.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
-import { commitFile, git, initGitRepo } from './git-test-helpers.ts';
+import { git, initGitRepo } from './git-test-helpers.ts';
+import { registerCursorWorktreeTests } from './stop-cursor-worktree-cases.ts';
 import { registerDatabaseTests } from './stop-database-cases.ts';
 
 const BLOCKING_STOP_PROTOCOL = {
@@ -828,104 +825,22 @@ describe('agent stop hook', () => {
 
     const invokeCursor = (extra = {}) => invokeAgent(AGENTS.cursor, extra);
 
-    async function editBothWorktrees() {
-      const linked = join(dirname(harness.cwd.path), 'second tree');
-      git(['worktree', 'add', '-b', 'topic-b', linked], harness.cwd.path);
-      for (const root of [harness.cwd.path, linked]) {
-        const path = join(root, 'src/new.ts');
-        writeFileSync(path, BAD);
-        await cursorEdit(path);
-      }
-      return linked;
-    }
-
-    it('makes no analysis request on a read-only turn in a dirty checkout', async () => {
-      harness.cwd.writeFile('src/tracked.ts', GOOD);
-      harness.cwd.writeFile('src/unrelated.ts', BAD);
-      expectSilentStop(await invokeCursor());
-      expect(analyses()).toHaveLength(0);
-    }, 30_000);
-
-    it('analyzes only the edited file in the linked worktree, even after a commit', async () => {
-      const linked = join(dirname(harness.cwd.path), 'linked');
-      git(['worktree', 'add', '-b', 'topic-b', linked], harness.cwd.path);
-      harness.cwd.writeFile('src/unrelated.ts', BAD);
-      writeFileSync(join(linked, 'sonar-project.properties'), 'sonar.projectKey=linked\n');
-      const file = join(linked, 'src/new.ts');
-      writeFileSync(file, GOOD);
-      await cursorEdit(file);
-      git(['add', 'src/new.ts'], linked);
-      git(['commit', '-m', 'turn'], linked);
-      response.issues = [];
-      expectSilentStop(await invokeCursor());
-      expect(analyses()).toHaveLength(1);
-      expect(parseSqaaRequestBody(analyses()[0].body).files).toHaveLength(1);
-      expect(analyses().map(({ body }) => parseSqaaRequestBody(body))).toMatchObject([
-        {
-          branchName: 'topic-b',
-          projectKey: 'linked',
-          analysisDepth: 'DEEP',
-          files: [{ path: 'src/new.ts', content: GOOD }],
-        },
-      ]);
-    }, 30_000);
-
-    it('separates identical paths in two worktrees and counts one follow-up', async () => {
-      const linked = await editBothWorktrees();
-      const result = await invokeCursor();
-      const message = JSON.parse(result.stdout).followup_message;
-      expect(message).toContain('Fix only the listed files');
-      expect(message).toContain(canonicalizePath(harness.cwd.path));
-      expect(message).toContain(canonicalizePath(linked));
-      expect(message).toContain('topic-b');
-      expect(message.match(/Use Number.isNaN/g)).toHaveLength(2);
-      expect(analyses()).toHaveLength(2);
-      expect(readState('cursor')).toEqual({ count: 1, locks: 0, successful: 1 });
-    }, 30_000);
-
-    it('suppresses the entire follow-up when the second worktree analysis fails', async () => {
-      await editBothWorktrees();
-      let requests = 0;
-      response.beforeSqaaResponse = () => {
-        if (++requests === 2) {
-          response.errors = [{ code: 'INTERNAL_ERROR', message: 'Failed' }];
-        }
-        return Promise.resolve();
-      };
-      expectSilentStop(await invokeCursor());
-      expect(analyses()).toHaveLength(2);
-      expect(readState('cursor')).toEqual({ count: 0, locks: 0, successful: 0 });
-    }, 30_000);
-
-    it('does not report or cache partial findings when a second repo has no project', async () => {
-      const { cwd } = harness;
-      const other = join(dirname(cwd.path), 'unconfigured');
-      initGitRepo(other);
-      commitFile(other, 'new.ts', BAD);
-      await cursorEdit(cwd.file('src/tracked.ts').path);
-      await cursorEdit(join(other, 'new.ts'));
-      expectSilentStop(await invokeCursor({ workspace_roots: [cwd.path, other] }));
-      expect(analyses()).toHaveLength(1);
-      expect(readState('cursor')).toEqual({ count: 0, locks: 0, successful: 0 });
-    }, 30_000);
-
-    it('skips an incompletely mapped worktree before submitting any files', async () => {
-      const { cwd } = harness;
-      const project = {
-        serverUrl: server.baseUrl(),
-        organization: 'org',
-        projectKey: 'p',
-        path: 'src',
-      };
-      git(['rm', 'sonar-project.properties'], cwd.path);
-      cwd.writeFile('.sonar-config.json', JSON.stringify({ project }));
-      cwd.writeFile('unmapped.ts', BAD);
-      await cursorEdit(cwd.file('unmapped.ts').path);
-      await cursorEdit(cwd.file('src/tracked.ts').path);
-      expectSilentStop(await invokeCursor());
-      expect(analyses()).toHaveLength(0);
-      expect(readState('cursor')).toEqual({ count: 0, locks: 0, successful: 0 });
-    }, 30_000);
+    registerCursorWorktreeTests({
+      get harness() {
+        return harness;
+      },
+      get response() {
+        return response;
+      },
+      serverUrl: () => server.baseUrl(),
+      edit: cursorEdit,
+      invoke: invokeCursor,
+      readState: () => readState('cursor'),
+      expectSilentStop,
+      analyses,
+      BAD,
+      GOOD,
+    });
 
     it('isolates concurrent conversations and generations and never replays an edit', async () => {
       const { cwd } = harness;

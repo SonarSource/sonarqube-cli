@@ -26,7 +26,7 @@ import type {
   IntegrationDeclaration,
   ResourceDeclaration,
 } from '@/core/framework/features';
-import { jsonPatch, wholeFile, wholeFileRemover } from '@/core/framework/features';
+import { jsonPatch, wholeFileRemover } from '@/core/framework/features';
 
 import {
   createCompletionAnalysisHookSubfeature,
@@ -63,7 +63,7 @@ const MCP_JSON = 'mcp.json';
 const PREREAD_SCRIPT_REL = 'sonar-secrets/build-scripts/before-read-file-secrets';
 const PRETOOL_SCRIPT_REL = 'sonar-secrets/build-scripts/pre-tool-use-secrets';
 const PROMPT_SCRIPT_REL = 'sonar-secrets/build-scripts/prompt-secrets';
-const EDIT_SCRIPT_REL = 'sonar-stop/build-scripts/after-file-edit';
+const EDIT_SUBCOMMAND = 'cursor-after-file-edit';
 
 export const CURSOR_INTEGRATION_ID = 'cursor';
 export const CURSOR_HOOKS_CONFIG_RESOURCE_ID = 'cursor-hooks-config';
@@ -138,24 +138,7 @@ function createCursorVortexFeature() {
         configDir: CURSOR_CONFIG_DIR,
         settingsPath: resolveCursorHooksJsonPath,
         hookConfigResource: createCompletionHookConfigResource(),
-        additionalResources: [
-          wholeFile({
-            id: 'completion-analysis-after-file-edit-script',
-            displayName: 'Grok Build afterFileEdit hook script',
-            targetPath: (context) =>
-              resolveAgentHookScriptPath(context, CURSOR_CONFIG_DIR, EDIT_SCRIPT_REL),
-            protectedRoot: ({ hookConfigRoot, scope, targetRoot }) =>
-              hookConfigRoot ??
-              (scope === 'global' ? join(targetRoot, CURSOR_CONFIG_DIR) : targetRoot),
-            requiresForce: true,
-            managedMarker: 'sonar hook cursor-after-file-edit',
-            content: {
-              unix: buildUnixHookScript('cursor-after-file-edit'),
-              windows: buildWindowsHookScript('cursor-after-file-edit'),
-            },
-            executable: true,
-          }),
-        ],
+        editSubcommand: EDIT_SUBCOMMAND,
       }),
       createContextAugmentationSubfeature<CursorIntegrationOptions>({
         agent: 'cursor',
@@ -185,16 +168,16 @@ function createCompletionHookConfigResource(): ResourceDeclaration {
     displayName: 'Grok Build completion analysis hook configuration',
     targetPath: resolveCursorHooksJsonPath,
     defaultValue: { version: 1, hooks: {} },
-    patch: (document, context) =>
-      upsertCursorHooks(document, [
-        buildCursorHookEntry(context, CURSOR_CONFIG_DIR, 'afterFileEdit', EDIT_SCRIPT_REL, {
-          marker: EDIT_SCRIPT_REL,
-        }),
-        buildCursorHookEntry(context, CURSOR_CONFIG_DIR, 'stop', STOP_SCRIPT_REL, {
+    patch: (document, context) => {
+      const entry = (event: string) =>
+        buildCursorHookEntry(context, CURSOR_CONFIG_DIR, event, STOP_SCRIPT_REL, {
           marker: STOP_SCRIPT_REL,
-        }),
-      ]),
-    removePatch: (document) => removeCursorHooks(document, [EDIT_SCRIPT_REL, STOP_SCRIPT_REL]),
+        });
+      const edit = entry('afterFileEdit');
+      edit.entry.command += ` ${EDIT_SUBCOMMAND}`;
+      return upsertCursorHooks(document, [edit, entry('stop')]);
+    },
+    removePatch: (document) => removeCursorHooks(document, [STOP_SCRIPT_REL]),
   });
 }
 
