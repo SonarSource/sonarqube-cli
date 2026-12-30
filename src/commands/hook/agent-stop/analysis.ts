@@ -80,7 +80,7 @@ async function analyzeWorktrees(
       ctx.console,
       options,
     );
-    if (!prepared?.files.displayPaths.length) return null;
+    if (prepared?.files.displayPaths.length !== target.editedFiles.length) return null;
     const original = new Set(target.editedFiles);
     const run = await runPreparedSqaaAnalysis(prepared, {
       ...options,
