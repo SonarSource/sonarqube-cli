@@ -63,6 +63,7 @@ const MCP_JSON = 'mcp.json';
 const PREREAD_SCRIPT_REL = 'sonar-secrets/build-scripts/before-read-file-secrets';
 const PRETOOL_SCRIPT_REL = 'sonar-secrets/build-scripts/pre-tool-use-secrets';
 const PROMPT_SCRIPT_REL = 'sonar-secrets/build-scripts/prompt-secrets';
+const EDIT_SUBCOMMAND = 'cursor-after-file-edit';
 
 export const CURSOR_INTEGRATION_ID = 'cursor';
 export const CURSOR_HOOKS_CONFIG_RESOURCE_ID = 'cursor-hooks-config';
@@ -137,6 +138,7 @@ function createCursorVortexFeature() {
         configDir: CURSOR_CONFIG_DIR,
         settingsPath: resolveCursorHooksJsonPath,
         hookConfigResource: createCompletionHookConfigResource(),
+        editSubcommand: EDIT_SUBCOMMAND,
       }),
       createContextAugmentationSubfeature<CursorIntegrationOptions>({
         agent: 'cursor',
@@ -166,13 +168,16 @@ function createCompletionHookConfigResource(): ResourceDeclaration {
     displayName: 'Grok Build completion analysis hook configuration',
     targetPath: resolveCursorHooksJsonPath,
     defaultValue: { version: 1, hooks: {} },
-    patch: (document, context) =>
-      upsertCursorHooks(document, [
-        buildCursorHookEntry(context, CURSOR_CONFIG_DIR, 'stop', STOP_SCRIPT_REL, {
-          marker: 'sonar-stop',
-        }),
-      ]),
-    removePatch: (document) => removeCursorHooks(document, ['sonar-stop']),
+    patch: (document, context) => {
+      const entry = (event: string) =>
+        buildCursorHookEntry(context, CURSOR_CONFIG_DIR, event, STOP_SCRIPT_REL, {
+          marker: STOP_SCRIPT_REL,
+        });
+      const edit = entry('afterFileEdit');
+      edit.entry.command += ` ${EDIT_SUBCOMMAND}`;
+      return upsertCursorHooks(document, [edit, entry('stop')]);
+    },
+    removePatch: (document) => removeCursorHooks(document, [STOP_SCRIPT_REL]),
   });
 }
 

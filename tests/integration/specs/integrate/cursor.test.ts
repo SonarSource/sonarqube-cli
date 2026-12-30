@@ -22,10 +22,14 @@
 // PR 1 (CLI-619): covers MCP server setup, scope semantics, idempotency, and
 // state recording. Hook and CAG tests are added in subsequent PRs.
 
-import { cpSync, readFileSync } from 'node:fs';
+import { cpSync, lstatSync, readFileSync, symlinkSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+
+import { buildUnixHookScript, buildWindowsHookScript } from '@/commands/integrate/_common/hooks.ts';
+import type { CursorHooksDocument } from '@/commands/integrate/cursor/hooks.ts';
+import type { CliState } from '@/core/state/state.ts';
 
 import { VORTEX_PROMOTION_MESSAGE } from '../../../../src/commands/integrate/_common/vortex.ts';
 import { ENV_SONAR_USER_HOME } from '../../../../src/core/config-constants.ts';
@@ -33,11 +37,13 @@ import {
   expectAgentPromptHint,
   expectNoAgentPromptHint,
 } from '../../../_common/agent-hint-assertions.js';
+import { POST_UPDATE_TRIGGER_COMMAND } from '../../../_common/isolated-cli-env.js';
 import { readCommandEvents, readIntegrationEvents } from '../../../_common/telemetry-helpers.ts';
 import {
   type CliResult,
   hookScriptName,
   hookScriptPath,
+  IS_WINDOWS,
   normalizePath,
   TestHarness,
 } from '../../harness';
@@ -48,6 +54,8 @@ const MCP_JSON_DIRS = ['.cursor', 'mcp.json'];
 const SQAA_RULE_DIRS = ['.cursor', 'rules', 'sonar-agentic-analysis.mdc'];
 const HOOK_BUILD_SCRIPT_DIRS = ['.cursor', 'hooks', 'sonar-secrets', 'build-scripts'];
 const HOOKS_JSON_DIRS = ['.cursor', 'hooks.json'];
+const COMPLETION_DIR = ['.cursor', 'hooks', 'sonar-stop', 'build-scripts'];
+const STOP_SCRIPT = [...COMPLETION_DIR, hookScriptName('stop')];
 
 interface CursorMcpFile {
   mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string> }>;
@@ -508,15 +516,16 @@ describe('integrate grok-build', () => {
             failClosed: false,
           }),
         ]);
-        const script = harness.userHome.file(
-          '.cursor',
-          'hooks',
-          'sonar-stop',
-          'build-scripts',
-          hookScriptName('stop'),
-        );
+        const script = harness.userHome.file(...STOP_SCRIPT);
         expect(script.isExecutable).toBe(true);
         expect(script.asText()).toContain('sonar hook agent-stop --agent cursor');
+        expect(hooks.hooks.afterFileEdit).toEqual([
+          expect.objectContaining({
+            command: `${hooks.hooks.stop[0].command} cursor-after-file-edit`,
+            failClosed: false,
+          }),
+        ]);
+        expect(script.asText()).toContain('sonar hook cursor-after-file-edit');
 
         expect(findInstalledFeature(harness, 'cursor', 'vortex', 'global')).toBeDefined();
       },
@@ -601,18 +610,87 @@ describe('integrate grok-build', () => {
       { timeout: 30000 },
     );
 
+    it('routes edit and stop payloads through the installed launcher', async () => {
+      harness.state().withContextAugmentationBinaryInstalled().withTelemetryEnabled();
+      const { extraEnv } = await setupCloudWithEntitlement();
+      const installed = await harness.run('integrate grok-build --non-interactive', { extraEnv });
+      expect(installed.exitCode).toBe(0);
+      const { hooks } = harness.userHome.file(...HOOKS_JSON_DIRS).asJson() as CursorHooksDocument;
+      harness.withCliInPath().clearAuth();
+      const shell = IS_WINDOWS ? ['cmd.exe', '/d', '/c'] : ['sh', '-c'];
+      const turn = { conversation_id: 'chat', generation_id: 'turn' };
+      for (const [event, payload] of [
+        ['afterFileEdit', { file_path: harness.cwd.file('edited.ts').path }],
+        ['stop', { status: 'aborted' }],
+      ] as const) {
+        const child = Bun.spawn([...shell, hooks[event][0].command], {
+          windowsVerbatimArguments: IS_WINDOWS,
+          cwd: harness.cwd.path,
+          env: harness.env(),
+          stdin: new Blob([JSON.stringify({ ...turn, hook_event_name: event, ...payload })]),
+          stdout: 'pipe',
+        });
+        expect(await new Response(child.stdout).text()).toBe('');
+        expect(await child.exited).toBe(0);
+      }
+      const events = readCommandEvents(harness.sonarUserHome.path).slice(-2);
+      expect(events.map((e) => e.event_payload)).toMatchObject([
+        { subcommand: 'cursor-after-file-edit', agent_session_id: 'chat' },
+        { subcommand: 'agent-stop', agent_session_id: 'chat' },
+      ]);
+    }, 30000);
+
+    it('adds edit tracking to an existing Vortex installation while preserving user hooks', async () => {
+      harness.state().withContextAugmentationBinaryInstalled();
+      const { extraEnv } = await setupCloudWithEntitlement();
+      const installed = await harness.run('integrate grok-build --non-interactive', { extraEnv });
+      expect(installed.exitCode).toBe(0);
+      const state = harness.stateJsonFile.asJson() as CliState;
+      state.config.cliVersion = '1.14.0';
+      harness.state().withRawState(JSON.stringify(state));
+      const legacyScript = IS_WINDOWS ? buildWindowsHookScript : buildUnixHookScript;
+      harness.userHome.writeFile(STOP_SCRIPT.join('/'), legacyScript('agent-stop --agent cursor'));
+      const settings = harness.userHome.file(...HOOKS_JSON_DIRS);
+      const document = settings.asJson();
+      const userHook = { command: 'my-formatter' };
+      document.hooks.afterFileEdit = [userHook];
+      harness.userHome.writeFile(HOOKS_JSON_DIRS.join('/'), JSON.stringify(document));
+      expect((await harness.run(POST_UPDATE_TRIGGER_COMMAND, { extraEnv })).exitCode).toBe(0);
+      expect(settings.asJson().hooks.stop).toEqual(document.hooks.stop);
+      expect(settings.asJson().hooks.afterFileEdit).toEqual([
+        userHook,
+        expect.objectContaining({ command: expect.stringContaining('after-file-edit') }),
+      ]);
+      expect(harness.userHome.file(...STOP_SCRIPT).asText()).toContain(
+        'sonar hook cursor-after-file-edit',
+      );
+    }, 30000);
+
     it(
-      'system reset removes the stop hook and script',
+      'system reset removes only the managed completion hooks and launcher',
       async () => {
         harness.state().withContextAugmentationBinaryInstalled();
         const { extraEnv } = await setupCloudWithEntitlement();
         harness.cwd.writeFile('sonar-project.properties', `sonar.projectKey=${TEST_PROJECT}\n`);
 
+        const scripts = harness.userHome.dir(...COMPLETION_DIR);
+        scripts.writeFile('formatter', 'user script');
+        const userScript = scripts.file(hookScriptName('after-file-edit'));
+        if (IS_WINDOWS) scripts.writeFile(hookScriptName('after-file-edit'), 'user script');
+        else symlinkSync(scripts.file('formatter').path, userScript.path);
+        const userHooks = {
+          afterFileEdit: [{ command: 'my-sonar-stop-formatter' }],
+          stop: [{ command: 'my-sonar-stop-notifier' }],
+        };
+        harness.userHome.writeFile(
+          HOOKS_JSON_DIRS.join('/'),
+          JSON.stringify({ version: 1, hooks: userHooks }),
+        );
         const integrateResult = await harness.run('integrate grok-build --non-interactive', {
           extraEnv,
         });
         expect(integrateResult.exitCode).toBe(0);
-        expect(harness.userHome.file(...HOOKS_JSON_DIRS).asJson().hooks.stop).toHaveLength(1);
+        expect(harness.userHome.file(...HOOKS_JSON_DIRS).asJson().hooks.stop).toHaveLength(2);
 
         // Preserve the post-integrate state so reset sees the installed features.
         const stateAfterIntegrate = readFileSync(harness.stateJsonFile.path, 'utf-8');
@@ -621,16 +699,10 @@ describe('integrate grok-build', () => {
         const result = await harness.run('system reset --force');
 
         expect(result.exitCode).toBe(0);
-        expect(
-          harness.userHome.exists(
-            '.cursor',
-            'hooks',
-            'sonar-stop',
-            'build-scripts',
-            hookScriptName('stop'),
-          ),
-        ).toBe(false);
-        expect(harness.userHome.exists(...HOOKS_JSON_DIRS)).toBe(false);
+        expect(harness.userHome.exists(...STOP_SCRIPT)).toBe(false);
+        expect(userScript.asText()).toBe('user script');
+        if (!IS_WINDOWS) expect(lstatSync(userScript.path).isSymbolicLink()).toBe(true);
+        expect(harness.userHome.file(...HOOKS_JSON_DIRS).asJson().hooks).toEqual(userHooks);
       },
       { timeout: 30000 },
     );

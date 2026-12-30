@@ -31,6 +31,7 @@ import type {
 } from '../../harness/fake-sonarqube-server.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
 import { git, initGitRepo } from './git-test-helpers.ts';
+import { registerCursorWorktreeTests } from './stop-cursor-worktree-cases.ts';
 import { registerDatabaseTests } from './stop-database-cases.ts';
 
 const BLOCKING_STOP_PROTOCOL = {
@@ -82,6 +83,7 @@ const AGENTS = {
     sessionIdField: 'conversation_id',
     payloadFields: (cwd: unknown) => ({
       workspace_roots: [cwd],
+      generation_id: 'turn',
       hook_event_name: 'stop',
       status: 'completed',
       loop_count: 0,
@@ -139,6 +141,16 @@ describe('agent stop hook', () => {
   function expectAgentContinuation(agent: Agent, result: CliResult) {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject(agent.expectedContinuationOutput);
+  }
+  async function cursorEdit(file: string, extra: Record<string, unknown> = {}) {
+    const result = await harness.runWithStdin(
+      'hook cursor-after-file-edit',
+      JSON.stringify(
+        payloadFor(AGENTS.cursor, { hook_event_name: 'afterFileEdit', file_path: file, ...extra }),
+      ),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
   }
   function analyses() {
     return server
@@ -756,11 +768,13 @@ describe('agent stop hook', () => {
     '$name emits findings for its session and stops silently after the files are fixed',
     async (agent) => {
       harness.cwd.writeFile('src/new.ts', BAD);
+      if (agent.name === 'cursor') await cursorEdit(harness.cwd.file('src/new.ts').path);
       const result = await invokeAgent(agent);
       expectAgentContinuation(agent, result);
       expect(readState(agent.name)).toEqual({ count: 1, locks: 0, successful: 1 });
       expect(parseSqaaRequestBody(analyses()[0].body).analysisDepth).toBe('DEEP');
       harness.cwd.writeFile('src/new.ts', GOOD);
+      if (agent.name === 'cursor') await cursorEdit(harness.cwd.file('src/new.ts').path);
       response.issues = [];
       expectSilentStop(await invokeAgent(agent));
       expect(analyses()).toHaveLength(2);
@@ -774,7 +788,9 @@ describe('agent stop hook', () => {
       'skips analysis for Cursor status %j',
       async (status) => {
         harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(harness.cwd.file('src/new.ts').path);
         expectSilentStop(await invokeAgent(AGENTS.cursor, { status }));
+        expectSilentStop(await invokeAgent(AGENTS.cursor));
         expect(analyses()).toHaveLength(0);
       },
       15000,
@@ -789,21 +805,97 @@ describe('agent stop hook', () => {
       'allows stopping with $name',
       async ({ workspaceRoots }) => {
         harness.cwd.writeFile('src/new.ts', BAD);
+        await cursorEdit(harness.cwd.file('src/new.ts').path);
         expectSilentStop(await invokeAgent(AGENTS.cursor, { workspace_roots: workspaceRoots }));
         expect(analyses()).toHaveLength(0);
       },
       15000,
     );
 
-    it('normalizes Cursor drive paths and uses the first workspace root', async () => {
+    it('normalizes Cursor drive paths and accepts edits under the second root', async () => {
       harness.cwd.writeFile('src/new.ts', BAD);
       const root = process.platform === 'win32' ? '/' + harness.cwd.path : harness.cwd.path;
+      await cursorEdit(root + '/src/new.ts');
       const result = await invokeAgent(AGENTS.cursor, {
-        workspace_roots: [root, harness.userHome.path],
+        workspace_roots: [harness.userHome.path, root],
       });
       expectAgentContinuation(AGENTS.cursor, result);
       expect(analyses()).toHaveLength(1);
-    }, 15000);
+    }, 30_000);
+
+    const invokeCursor = (extra = {}) => invokeAgent(AGENTS.cursor, extra);
+
+    registerCursorWorktreeTests({
+      get harness() {
+        return harness;
+      },
+      get response() {
+        return response;
+      },
+      serverUrl: () => server.baseUrl(),
+      edit: cursorEdit,
+      invoke: invokeCursor,
+      readState: () => readState('cursor'),
+      expectSilentStop,
+      analyses,
+      BAD,
+      GOOD,
+    });
+
+    it('isolates concurrent conversations and generations and never replays an edit', async () => {
+      const { cwd } = harness;
+      cwd.writeFile('src/new.ts', BAD);
+      cwd.writeFile('src/tracked.ts', GOOD);
+      cwd.writeFile('src/unrelated.ts', BAD);
+      const file = cwd.file('src/new.ts').path;
+      await cursorEdit(file);
+      await cursorEdit(file);
+      await cursorEdit(cwd.file('src/tracked.ts').path, { generation_id: 'next' });
+      await cursorEdit(cwd.file('src/unrelated.ts').path, { sessionId: 'other' });
+      const [first, other] = await Promise.all([
+        invokeCursor(),
+        invokeCursor({ sessionId: 'other' }),
+      ]);
+      expectAgentContinuation(AGENTS.cursor, first);
+      expectAgentContinuation(AGENTS.cursor, other);
+      expect(JSON.parse(first.stdout).followup_message).toContain('src/new.ts');
+      expect(JSON.parse(other.stdout).followup_message).toContain('src/unrelated.ts');
+      expectSilentStop(await invokeCursor());
+      expectAgentContinuation(AGENTS.cursor, await invokeCursor({ generation_id: 'next' }));
+      const requests = analyses().map(({ body }) => parseSqaaRequestBody(body).files);
+      expect(requests.map((files) => files?.length)).toEqual([1, 1, 1]);
+      const paths = requests.slice(0, 2).map((files) => files?.[0].path);
+      expect(paths).toContain('src/new.ts');
+      expect(paths).toContain('src/unrelated.ts');
+      expect(requests[2]).toMatchObject([{ path: 'src/tracked.ts', content: GOOD }]);
+    }, 30_000);
+
+    it('keeps a re-edit during analysis for the next stop and suppresses stale feedback', async () => {
+      const { cwd } = harness;
+      const file = cwd.file('src/tracked.ts').path;
+      await cursorEdit(file);
+      response.beforeSqaaResponse = async () => {
+        cwd.writeFile('src/tracked.ts', BAD + '// new edit');
+        await cursorEdit(file);
+      };
+      expectSilentStop(await invokeCursor());
+      response.beforeSqaaResponse = undefined;
+      expectAgentContinuation(AGENTS.cursor, await invokeCursor());
+      expect(analyses()).toHaveLength(2);
+    }, 30_000);
+
+    it('expires abandoned edits and skips malformed or unavailable state', async () => {
+      harness.cwd.writeFile('src/new.ts', BAD);
+      const file = harness.cwd.file('src/new.ts').path;
+      await cursorEdit(file);
+      expectSilentStop(await invokeCursor({ generation_id: undefined }));
+      withDb((db) => db.run('UPDATE vortex_turn_edits SET updated_at = 0'));
+      expectSilentStop(await invokeCursor());
+      withDb((db) => db.run('DROP TABLE vortex_turn_edits'));
+      await cursorEdit(file);
+      expectSilentStop(await invokeCursor());
+      expect(analyses()).toHaveLength(0);
+    }, 30_000);
   });
 
   describe('Pi', () => {

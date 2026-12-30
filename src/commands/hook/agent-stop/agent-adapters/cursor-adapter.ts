@@ -18,23 +18,29 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { workspaceRootToPath } from '../../cursor-payload.ts';
+import { absoluteCursorPath, cursorTurnId } from '../../cursor-payload.ts';
 import type { StopAgentAdapter } from '../types.ts';
 
 interface CursorStopPayload {
-  conversation_id: string;
-  workspace_roots: string[];
-  status: 'completed' | 'aborted' | 'error';
+  conversation_id?: unknown;
+  generation_id?: unknown;
+  workspace_roots?: unknown;
+  status?: 'completed' | 'aborted' | 'error';
 }
 
 export const cursorAdapter: StopAgentAdapter = {
   parse: (payload) => {
     const p = payload as CursorStopPayload;
-    const root = p.workspace_roots[0];
+    const workspaceRoots = Array.isArray(p.workspace_roots)
+      ? p.workspace_roots
+          .map((root) => absoluteCursorPath(root))
+          .filter((path) => path !== undefined)
+      : [];
     return {
-      sessionId: p.conversation_id,
-      cwd: root ? workspaceRootToPath(root) : '',
-      skipAnalysisReason: p.status !== 'completed' ? `agent status is ${p.status}` : undefined,
+      sessionId: cursorTurnId(p.conversation_id) ?? '',
+      generationId: cursorTurnId(p.generation_id),
+      workspaceRoots,
+      skipAnalysisReason: p.status === 'completed' ? undefined : 'turn did not complete',
     };
   },
   emit: ({ findings }) => ({ followup_message: findings }),

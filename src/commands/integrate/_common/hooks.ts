@@ -38,12 +38,18 @@ export const WINDOWS_SONAR_COMMAND_GUARD = `if (-not (Get-Command sonar -ErrorAc
     exit 0
 }`;
 
-export function buildUnixHookScript(subcommand: string): string {
-  return `#!/bin/bash\n${UNIX_SONAR_COMMAND_GUARD}\n${sonarHookCommand(subcommand)}\n`;
+export function buildUnixHookScript(subcommand: string, alternate?: string): string {
+  const route = alternate
+    ? `if [[ "$1" == '${alternate}' ]]; then\n  exec ${sonarHookCommand(alternate)}\nfi\n`
+    : '';
+  return `#!/bin/bash\n${UNIX_SONAR_COMMAND_GUARD}\n${route}${sonarHookCommand(subcommand)}\n`;
 }
 
-export function buildWindowsHookScript(subcommand: string): string {
-  return `${WINDOWS_SONAR_COMMAND_GUARD}\n$stdinData = [Console]::In.ReadToEnd()\n$stdinData | & ${sonarHookCommand(subcommand)}\nexit $LASTEXITCODE\n`;
+export function buildWindowsHookScript(subcommand: string, alternate?: string): string {
+  const route = alternate
+    ? `if ($args[0] -ceq '${alternate}') {\n    $stdinData | & ${sonarHookCommand(alternate)}\n    exit $LASTEXITCODE\n}\n`
+    : '';
+  return `${WINDOWS_SONAR_COMMAND_GUARD}\n$stdinData = [Console]::In.ReadToEnd()\n${route}$stdinData | & ${sonarHookCommand(subcommand)}\nexit $LASTEXITCODE\n`;
 }
 
 function sonarHookCommand(subcommand: string): string {
