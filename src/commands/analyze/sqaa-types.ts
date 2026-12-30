@@ -32,6 +32,12 @@ import type { SqaaAnalysisDepth } from './sqaa-wire-types.ts';
 export const VALID_FORMATS = ['text', 'json'] as const;
 export type OutputFormat = (typeof VALID_FORMATS)[number];
 
+export interface EditedWorktree {
+  cwd: string;
+  editedFiles: readonly string[];
+  branch?: string;
+}
+
 export interface AnalyzeSqaaRunOptions {
   requireProject?: boolean;
   /** A missing project or organization skips without a console warning, for unattended hooks that run in every repository. */
