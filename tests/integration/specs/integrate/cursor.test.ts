@@ -22,8 +22,8 @@
 // PR 1 (CLI-619): covers MCP server setup, scope semantics, idempotency, and
 // state recording. Hook and CAG tests are added in subsequent PRs.
 
-import { cpSync, mkdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { cpSync, lstatSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
@@ -620,19 +620,35 @@ describe('integrate grok-build', () => {
       { timeout: 30000 },
     );
 
+    it('preserves an existing user script at the edit hook path', async () => {
+      harness.state().withContextAugmentationBinaryInstalled();
+      const { extraEnv } = await setupCloudWithEntitlement();
+      harness.userHome.writeFile(EDIT_SCRIPT.join('/'), 'my-formatter');
+      const result = await harness.run('integrate grok-build --non-interactive', { extraEnv });
+      expect(result.stdout + result.stderr).toContain('afterFileEdit hook script already exists');
+      expect(harness.userHome.file(...EDIT_SCRIPT).asText()).toBe('my-formatter');
+    }, 30000);
+
     it.skipIf(process.platform === 'win32')(
-      'refuses to follow a symlink at the edit script',
+      'refuses a symlink at the edit script without blocking removal of the other hooks',
       async () => {
         harness.state().withContextAugmentationBinaryInstalled();
         const { extraEnv } = await setupCloudWithEntitlement();
+        const install = () => harness.run('integrate grok-build --non-interactive', { extraEnv });
+        expect((await install()).exitCode).toBe(0);
+        const installed = harness.stateJsonFile.asText();
         const script = harness.userHome.file(...EDIT_SCRIPT).path;
-        mkdirSync(dirname(script), { recursive: true });
+        unlinkSync(script);
         const content = '# sonar hook cursor-after-file-edit';
         harness.cwd.writeFile('original', content);
         const original = harness.cwd.file('original');
         symlinkSync(original.path, script);
-        const result = await harness.run('integrate grok-build --non-interactive', { extraEnv });
+        const result = await install();
         expect(result.stdout + result.stderr).toContain('through a symlink');
+        harness.state().withRawState(installed);
+        expect((await harness.run('system reset --force')).exitCode).toBe(0);
+        expect(harness.userHome.exists(...HOOKS_JSON_DIRS)).toBe(false);
+        expect(lstatSync(script).isSymbolicLink()).toBe(true);
         expect(original.asText()).toBe(content);
       },
       30000,

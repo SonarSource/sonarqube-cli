@@ -18,10 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { lstatSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 
-import { CommandFailedError } from '@/core/commands/command-error.ts';
 import { CURSOR_CONFIG_DIR } from '@/core/config-constants.ts';
 import type {
   IntegrationContext,
@@ -132,21 +130,6 @@ export const cursorIntegration: IntegrationDeclaration<CursorIntegrationOptions>
   ],
 };
 
-function resolveEditScript(context: IntegrationContext): string {
-  const path = resolveAgentHookScriptPath(context, CURSOR_CONFIG_DIR, EDIT_SCRIPT_REL);
-  // Reconciliation can encounter a checked-in symlink even when the script does not exist yet.
-  let current = context.hookConfigRoot ?? context.targetRoot;
-  for (const part of relative(current, path).split(sep)) {
-    current = join(current, part);
-    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      throw new CommandFailedError(
-        `Cannot install the Grok Build edit hook through a symlink: ${current}`,
-      );
-    }
-  }
-  return path;
-}
-
 function createCursorVortexFeature() {
   const feature = createVortexFeature<CursorIntegrationOptions>(
     [
@@ -159,7 +142,11 @@ function createCursorVortexFeature() {
           wholeFile({
             id: 'completion-analysis-after-file-edit-script',
             displayName: 'Grok Build afterFileEdit hook script',
-            targetPath: resolveEditScript,
+            targetPath: (context) =>
+              resolveAgentHookScriptPath(context, CURSOR_CONFIG_DIR, EDIT_SCRIPT_REL),
+            protectedRoot: ({ hookConfigRoot, scope, targetRoot }) =>
+              hookConfigRoot ??
+              (scope === 'global' ? join(targetRoot, CURSOR_CONFIG_DIR) : targetRoot),
             requiresForce: true,
             managedMarker: 'sonar hook cursor-after-file-edit',
             content: {

@@ -18,9 +18,13 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { constants, lstatSync } from 'node:fs';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 
 import { CommandFailedError } from '@/core/commands/command-error.ts';
+import { isAncestorOrSelf } from '@/core/io/fs-utils.ts';
 
 import type { AppliedResource, IntegrationContext, MaybePromise } from '../features/types.ts';
 import {
@@ -44,19 +48,64 @@ export interface PlatformSpecificContent {
 export type WholeFileContent =
   string | PlatformSpecificContent | ((context: IntegrationContext) => MaybePromise<string>);
 
-export interface WholeFileResourceOptions extends BaseResourceOptions {
-  targetPath: PathResolver;
+export interface WholeFileResourceOptions extends WholeFileRemoverOptions {
   content: WholeFileContent;
   executable?: boolean;
   requiresForce?: boolean;
-  /** Marker identifying the file as Sonar-managed (safe to overwrite without --force). */
-  managedMarker?: string;
   /** Hint rendered (on a separate line) when refusing to overwrite an unmanaged file. */
   overwriteRemediationHint?: string;
 }
 
 export function wholeFile(options: WholeFileResourceOptions): ResourceDeclaration {
   return new WholeFileResource(options);
+}
+
+interface ExistingFile {
+  text?: string;
+  mode?: number;
+}
+
+// Missing files can be installed. Unsafe paths must be left alone, including on removal.
+async function readExisting(path: string, root?: string): Promise<ExistingFile | null> {
+  if (root === undefined) return { text: await readTextFile(path) };
+  if (!isAncestorOrSelf(root, path)) return null;
+  let current = root;
+  for (const part of relative(root, path).split(sep)) {
+    current = join(current, part);
+    const entry = lstatSync(current, { throwIfNoEntry: false });
+    if (!entry) return {};
+    if (current === path ? !entry.isFile() : !entry.isDirectory()) return null;
+  }
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile()) return null;
+    return { text: await file.readFile('utf8'), mode: stat.mode & 0o777 };
+  } finally {
+    await file.close();
+  }
+}
+
+// Publish by rename so replacing the destination with a symlink cannot redirect a write or chmod.
+async function replaceFile(path: string, content: string, executable: boolean, mode?: number) {
+  await mkdir(dirname(path), { recursive: true });
+  const temp = `${path}.${randomUUID()}`;
+  const file = await open(temp, 'wx', mode ?? 0o644);
+  try {
+    try {
+      await file.writeFile(content);
+      if (process.platform !== 'win32') {
+        const permissions = mode ?? (await file.stat()).mode;
+        await file.chmod(permissions | (executable ? 0o111 : 0));
+      }
+    } finally {
+      await file.close();
+    }
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
 }
 
 export class WholeFileResource implements ResourceDeclaration {
@@ -71,28 +120,30 @@ export class WholeFileResource implements ResourceDeclaration {
     this.id = options.id;
     this.displayName = options.displayName;
     this.version = options.version;
-    this.remover = new WholeFileRemover({
-      id: options.id,
-      version: options.version,
-      targetPath: options.targetPath,
-      managedMarker: options.managedMarker,
-    });
+    this.remover = new WholeFileRemover(options);
   }
 
   async apply(context: IntegrationContext): Promise<AppliedResource> {
     const path = await resolvePath(context, this.options.targetPath);
     const content = await this.resolveContent(context);
-    await this.assertOverwriteAllowed(path, content, context);
-    await writeFileIfChanged(path, content, this.options.executable);
+    const existing = await readExisting(path, this.options.protectedRoot?.(context));
+    if (!existing)
+      throw new CommandFailedError(`Cannot install through a symlink or special file: ${path}`);
+    this.assertOverwriteAllowed(path, content, context, existing.text);
+    if (this.options.protectedRoot) {
+      await replaceFile(path, content, this.options.executable === true, existing.mode);
+    } else {
+      await writeFileIfChanged(path, content, this.options.executable);
+    }
     return { id: this.id, resourceType: this.resourceType, version: this.version, path };
   }
 
   async isApplied(context: IntegrationContext): Promise<boolean> {
     const path = await resolvePath(context, this.options.targetPath);
-    const existing = await readTextFile(path);
+    const existing = await readExisting(path, this.options.protectedRoot?.(context));
     return (
-      existing !== undefined &&
-      equalsIgnoringEol(existing, await this.resolveContent(context)) &&
+      existing?.text !== undefined &&
+      equalsIgnoringEol(existing.text, await this.resolveContent(context)) &&
       (await hasRequiredPermissions(path, this.options.executable))
     );
   }
@@ -112,12 +163,12 @@ export class WholeFileResource implements ResourceDeclaration {
     return process.platform === 'win32' ? content.windows : content.unix;
   }
 
-  private async assertOverwriteAllowed(
+  private assertOverwriteAllowed(
     path: string,
     content: string,
     context: IntegrationContext,
-  ): Promise<void> {
-    const existing = await readTextFile(path);
+    existing: string | undefined,
+  ): void {
     if (
       existing === undefined ||
       equalsIgnoringEol(existing, content) ||
@@ -140,11 +191,11 @@ export class WholeFileResource implements ResourceDeclaration {
   }
 }
 
-export interface WholeFileRemoverOptions {
-  id: string;
-  version?: string;
+export interface WholeFileRemoverOptions extends BaseResourceOptions {
   targetPath: PathResolver;
-  /** Marker identifying the file as Sonar-managed. Only removes the file when the marker is found. */
+  /** Refuse links and special files beneath this trusted root and replace the file atomically. */
+  protectedRoot?: (context: IntegrationContext) => string;
+  /** Identifies a Sonar-managed file for overwrite and removal. */
   managedMarker?: string;
 }
 
@@ -166,13 +217,13 @@ class WholeFileRemover implements RemovableResource {
 
   async remove(context: IntegrationContext): Promise<void> {
     const path = await resolvePath(context, this.options.targetPath);
-    const existing = await readTextFile(path);
-    if (existing === undefined) {
+    const existing = await readExisting(path, this.options.protectedRoot?.(context));
+    if (existing?.text === undefined) {
       return;
     }
     if (
       this.options.managedMarker !== undefined &&
-      !existing.includes(this.options.managedMarker)
+      !existing.text.includes(this.options.managedMarker)
     ) {
       return;
     }
