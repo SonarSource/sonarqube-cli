@@ -66,8 +66,8 @@ export interface RetryPolicy {
   baseDelayMs: number;
   /** A longer `Retry-After` is not waited for: the failure is reported right away. */
   maxDelayMs: number;
-  /** Covers every attempt and every wait. */
-  totalTimeoutMs: number;
+  /** Cuts one hanging attempt short, so that time is left for another. */
+  attemptTimeoutMs?: number;
   retryableStatuses: ReadonlySet<number>;
   onRetry?: (notice: RetryNotice) => void;
 }
@@ -77,7 +77,6 @@ export function defaultRetryPolicy(): RetryPolicy {
     maxAttempts: 3,
     baseDelayMs: getServerRetryBaseDelayMs(),
     maxDelayMs: 10_000,
-    totalTimeoutMs: 30_000,
     retryableStatuses: DEFAULT_RETRYABLE_STATUSES,
   };
 }
@@ -92,18 +91,18 @@ type Outcome = { response: Response } | { error: unknown };
 
 /**
  * Runs `send` until it succeeds, fails permanently or exhausts the policy, then returns the last
- * response or throws the last error unchanged.
+ * response or throws the last error unchanged. `timeoutMs` covers every attempt and every wait.
  */
 export async function sendWithRetry(
   send: (timeoutMs: number) => Promise<Response>,
-  requestTimeoutMs: number,
+  timeoutMs: number,
   policy: RetryPolicy,
 ): Promise<Response> {
-  const deadline = Date.now() + policy.totalTimeoutMs;
-  let remainingMs = policy.totalTimeoutMs;
+  const deadline = Date.now() + timeoutMs;
+  let remainingMs = timeoutMs;
 
   for (let attempt = 1; ; attempt++) {
-    const outcome = await settle(send(Math.min(requestTimeoutMs, remainingMs)));
+    const outcome = await settle(send(Math.min(policy.attemptTimeoutMs ?? timeoutMs, remainingMs)));
 
     const delayMs = isRetryable(outcome, policy)
       ? retryDelayMs(outcome, attempt, policy)

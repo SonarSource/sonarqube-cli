@@ -54,7 +54,7 @@ import {
   UnexpectedApiError,
 } from './errors.ts';
 import { buildRequest, fetchAuthenticated } from './fetch.ts';
-import { parseRetryAfterMs, type RetryPolicy, sendWithRetry } from './retry.ts';
+import { type RetryPolicy, sendWithRetry } from './retry.ts';
 import { rememberSonarBaseUrl } from './sonar-base-urls.ts';
 import {
   isSonarQubeCloud,
@@ -141,10 +141,10 @@ export class SonarHttpClient {
 
     // Status-specific typed errors apply regardless of HTTP method.
     if (response.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
-      return new RateLimitError(undefined, parseRetryAfterMs(response.headers));
+      return new RateLimitError();
     }
     if (response.status === HTTP_STATUS_SERVICE_UNAVAILABLE) {
-      return new ServiceUnavailableError(undefined, parseRetryAfterMs(response.headers));
+      return new ServiceUnavailableError();
     }
     const sendsJson = METHODS_WITH_BODY.has(method);
     if (sendsJson && response.status === HTTP_STATUS_BAD_REQUEST) {
@@ -556,10 +556,10 @@ async function readStructuredErrorBody(response: Response): Promise<{
 function genericStatusError(response: Response, body: string): HttpClientError {
   const message = apiErrorFallbackMessage(response, body);
   if (response.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
-    return new RateLimitError(message, parseRetryAfterMs(response.headers));
+    return new RateLimitError(message);
   }
   if (response.status === HTTP_STATUS_SERVICE_UNAVAILABLE) {
-    return new ServiceUnavailableError(message, parseRetryAfterMs(response.headers));
+    return new ServiceUnavailableError(message);
   }
   return response.status >= HTTP_STATUS_INTERNAL_SERVER_ERROR
     ? new ServerError(response.status, message)

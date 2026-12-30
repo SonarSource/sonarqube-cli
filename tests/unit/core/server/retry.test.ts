@@ -146,19 +146,20 @@ describe('read retries', () => {
   });
 
   it.each([
-    ['the longest allowed delay', {}],
-    ['the remaining time', { maxDelayMs: 60_000, totalTimeoutMs: 5_000 }],
-  ])('fails right away when Retry-After exceeds %s', async (_limit, overrides) => {
+    ['the longest allowed delay', {}, undefined],
+    ['the remaining time', { maxDelayMs: 60_000 }, 5_000],
+  ])('fails right away when Retry-After exceeds %s', async (_limit, overrides, timeoutMs) => {
     answer(fakeResponse({}, { status: 429, headers: { 'Retry-After': '11' } }), 200);
 
-    const error = (await retryingClient(overrides).get(ENDPOINT))._unsafeUnwrapErr();
+    const error = (
+      await retryingClient(overrides).get(ENDPOINT, undefined, timeoutMs)
+    )._unsafeUnwrapErr();
 
     expect(error).toBeInstanceOf(RateLimitError);
-    expect((error as RateLimitError).retryAfterMs).toBe(11_000);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('cuts a hanging request at the total time limit', async () => {
+  it('keeps a hanging request and its retries within the timeout of the call', async () => {
     fetchSpy.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -169,7 +170,7 @@ describe('read retries', () => {
     );
     const start = performance.now();
 
-    const result = await retryingClient({ totalTimeoutMs: 200 }).get(ENDPOINT);
+    const result = await retryingClient().get(ENDPOINT, undefined, 200);
 
     expect(result._unsafeUnwrapErr()).toBeInstanceOf(TransportError);
     expect(performance.now() - start).toBeLessThan(2_000);

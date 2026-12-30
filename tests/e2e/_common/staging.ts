@@ -187,13 +187,13 @@ async function waitForProject(
     const http = new SonarHttpClient(cfg.serverUrl, cfg.token, {
       ...defaultRetryPolicy(),
       maxAttempts: Number.POSITIVE_INFINITY,
-      totalTimeoutMs: remainingMs,
+      attemptTimeoutMs: REQUEST_TIMEOUT_MS,
       retryableStatuses: SEARCH_RETRYABLE_STATUSES,
     });
     const search = await http.get<ProjectsSearchResponse>(
       '/api/components/search',
       { organization: cfg.org, q: projectKey, ps: 500 },
-      REQUEST_TIMEOUT_MS,
+      remainingMs,
     );
     if (search.isErr()) {
       throw new Error(`Staging project ${projectKey} did not become searchable`, {
