@@ -171,24 +171,29 @@ export function resetAnalysisCounterIfIdle(
 }
 
 /** One turn may span multiple worktrees and outlast a single lease. */
-export function startAnalysisLockRenewal(lock: AcquiredAnalysisLock): () => void {
-  const timer = setInterval(
-    () => {
-      try {
-        withAnalysisState((db, now) => {
-          validateAnalysisLockOwnership(db, lock, now);
-          db.prepare(
-            'UPDATE vortex_analysis_locks SET lock_expires_at = ? WHERE fingerprint = ?',
-          ).run(now + LOCK_LEASE_SECONDS, lock.fingerprint);
-        });
-      } catch (error) {
-        clearInterval(timer);
-        logger.debug('Vortex analysis lock renewal failed', error);
-      }
+export function startAnalysisLockRenewal(lock: AcquiredAnalysisLock) {
+  let valid = true;
+  const renew = () => {
+    if (!valid) return false;
+    try {
+      withAnalysisState((db, now) => {
+        validateAnalysisLockOwnership(db, lock, now);
+        db.prepare(
+          'UPDATE vortex_analysis_locks SET lock_expires_at = ? WHERE fingerprint = ?',
+        ).run(now + LOCK_LEASE_SECONDS, lock.fingerprint);
+      });
+    } catch (error) {
+      valid = false;
+      clearInterval(timer);
+      logger.debug('Vortex analysis lock renewal failed', error);
+    }
+    return valid;
+  };
+  const timer = setInterval(renew, (LOCK_LEASE_SECONDS * 1000) / 2);
+  return {
+    renew,
+    stop: () => {
+      clearInterval(timer);
     },
-    (LOCK_LEASE_SECONDS * 1000) / 2,
-  );
-  return () => {
-    clearInterval(timer);
   };
 }

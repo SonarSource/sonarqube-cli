@@ -79,16 +79,16 @@ describe('deep analysis database connection lifecycle', () => {
     const clock = spyOn(Date, 'now').mockReturnValue(0);
     const timer = spyOn(globalThis, 'setInterval');
     const { lock } = acquire('slow')!;
-    const stop = startAnalysisLockRenewal(lock);
+    const lease = startAnalysisLockRenewal(lock);
     try {
       const [renew, delay] = timer.mock.calls[0];
       clock.mockReturnValue(Number(delay));
       renew();
       clock.mockReturnValue(lock.lock_expires_at * 1000);
       finishAnalysis(lock, 'stop');
-      expect(count()).toBe(0);
+      expect(lease.renew()).toBe(false);
     } finally {
-      stop();
+      lease.stop();
       timer.mockRestore();
       clock.mockRestore();
     }

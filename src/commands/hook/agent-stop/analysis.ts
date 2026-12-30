@@ -73,7 +73,6 @@ async function analyzeWorktrees(
 ): Promise<string[] | null> {
   const sections: string[] = [];
   const options = stopRunOptions(ctx);
-  let analyzed = false;
   for (const target of targets) {
     const prepared = await prepareSqaaRun(
       { ...target, forcedDepth: 'DEEP', format: 'json' },
@@ -81,29 +80,25 @@ async function analyzeWorktrees(
       ctx.console,
       options,
     );
-    if (!prepared?.files.displayPaths.length) continue;
+    if (!prepared?.files.displayPaths.length) return null;
     const original = new Set(target.editedFiles);
     const run = await runPreparedSqaaAnalysis(prepared, {
       ...options,
       beforeProject: async (files) => {
         // Discovery may have canonicalized a path again after a symlink changed.
         const editedFiles = files.map((file) => file.absolutePath);
-        if (editedFiles.some((path) => !original.has(path)) || !hasSnapshot()) return false;
-        return isEditedWorktreeStillValid(workspaceRoots, { ...target, editedFiles });
+        if (editedFiles.some((path) => !original.has(path))) return false;
+        const valid = await isEditedWorktreeStillValid(workspaceRoots, { ...target, editedFiles });
+        return valid && hasSnapshot();
       },
     });
-    if (
-      !run ||
-      run.tally.globalError ||
-      run.tally.totalFailures ||
-      run.tally.totalErrors ||
-      run.tally.allResults.length !== prepared.files.displayPaths.length
-    )
-      return null;
-    analyzed = true;
-    if (run.tally.totalIssues) sections.push(formatFindings(target, run));
+    if (!run) return null;
+    const { tally } = run;
+    if (tally.globalError || tally.totalFailures || tally.totalErrors) return null;
+    if (tally.allResults.length !== prepared.files.displayPaths.length) return null;
+    if (tally.totalIssues) sections.push(formatFindings(target, run));
   }
-  return analyzed ? sections : null;
+  return sections;
 }
 
 export async function analyzeEditedTurn(
@@ -135,11 +130,12 @@ export async function analyzeEditedTurn(
   if (!acquired) return null;
 
   // An abort, overlapping stop or re-edit may have invalidated the snapshot during discovery.
+  const lease = startAnalysisLockRenewal(acquired.lock);
   const hasSnapshot = () => {
+    if (!lease.renew()) return false;
     const revisions = new Set(readTurnEdits(session, generationId).map((edit) => edit.revision));
     return edits.every((edit) => revisions.has(edit.revision));
   };
-  const stopRenewal = startAnalysisLockRenewal(acquired.lock);
   let outcome: 'continue' | 'stop' | 'failed' = 'failed';
   try {
     const sections = await analyzeWorktrees(ctx, connection, workspaceRoots, targets, hasSnapshot);
@@ -155,7 +151,7 @@ export async function analyzeEditedTurn(
       ].join('\n\n'),
     };
   } finally {
-    stopRenewal();
+    lease.stop();
     finishAnalysis(acquired.lock, outcome);
   }
 }

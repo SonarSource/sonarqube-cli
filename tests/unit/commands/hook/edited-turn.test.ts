@@ -22,10 +22,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { SqaaAnalysisClient } from '@/commands/analyze/sqaa-analysis-client.ts';
 import { analyzeEditedTurn } from '@/commands/hook/agent-stop/analysis.ts';
+import * as worktrees from '@/commands/hook/agent-stop/edited-worktrees.ts';
 import { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
 import * as config from '@/core/config-constants.ts';
@@ -59,8 +60,6 @@ describe('edited turn completion', () => {
   let linked: string;
   let ctx: CommandInvocationContext;
   let analyze: ReturnType<typeof mockAnalysis>;
-  let discover: ReturnType<typeof spyOn>;
-  let dbPath: ReturnType<typeof spyOn>;
   let auth: ReturnType<typeof mockAuthResolver>;
 
   beforeEach(() => {
@@ -70,7 +69,7 @@ describe('edited turn completion', () => {
     initGitRepo(main);
     commitFile(main, 'bad.ts', 'original');
     git(['worktree', 'add', '-b', 'branch-b', linked], main);
-    dbPath = spyOn(config, 'getVortexAnalysisDbPath').mockReturnValue(join(root, 'db'));
+    spyOn(config, 'getVortexAnalysisDbPath').mockReturnValue(join(root, 'db'));
     auth = mockAuthResolver(
       new ResolvedAuth({
         token: 'test',
@@ -81,17 +80,14 @@ describe('edited turn completion', () => {
       }),
     );
     ctx = new CommandInvocationContext(new FakeConsole(), undefined, auth.runtime);
-    discover = spyOn(projectInfo, 'discoverProjects').mockImplementation((dir) =>
+    spyOn(projectInfo, 'discoverProjects').mockImplementation((dir) =>
       Promise.resolve(discoveredProjects(projectMapping('project', dir))),
     );
     analyze = mockAnalysis();
   });
 
   afterEach(() => {
-    analyze.mockRestore();
-    discover.mockRestore();
-    auth.resolveAuthSpy.mockRestore();
-    dbPath.mockRestore();
+    mock.restore();
     resetProjectUuidContextForTests();
     rmSync(root, { recursive: true, force: true });
   });
@@ -147,10 +143,12 @@ describe('edited turn completion', () => {
   it('stops before submitting a second worktree if the turn was discarded', async () => {
     edit(main, 'one');
     edit(linked, 'two');
-    analyze.mockImplementationOnce(() => {
-      clearTurnEdits(session, turn.generationId);
-      return Promise.resolve(findings);
-    });
+    spyOn(worktrees, 'isEditedWorktreeStillValid')
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(() => {
+        clearTurnEdits(session, turn.generationId);
+        return Promise.resolve(true);
+      });
     expect(await stop()).toBeNull();
     expect(analyze).toHaveBeenCalledTimes(1);
   }, 30_000);
