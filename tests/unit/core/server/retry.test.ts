@@ -176,13 +176,13 @@ describe('read retries', () => {
     expect(performance.now() - start).toBeLessThan(2_000);
   });
 
-  it('reports the server failure when the wait used up the total time', async () => {
+  it('reports the server failure when the wait used up the timeout of the call', async () => {
     const now = spyOn(Date, 'now').mockReturnValue(0);
     try {
       answer(503, 200);
       const result = await retryingClient({
-        onRetry: () => now.mockReturnValue(60_001),
-      }).get(ENDPOINT);
+        onRetry: () => now.mockReturnValue(5_001),
+      }).get(ENDPOINT, undefined, 5_000);
 
       expect(result._unsafeUnwrapErr()).toBeInstanceOf(ServiceUnavailableError);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
