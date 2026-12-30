@@ -20,11 +20,17 @@
 
 export type StopAgent = 'claude' | 'codex' | 'copilot' | 'cursor' | 'devin' | 'opencode' | 'pi';
 
-export interface StopInput {
+interface StopSession {
   sessionId: string;
-  cwd: string | undefined;
   skipAnalysisReason?: string;
 }
+
+export interface EditedTurnInput extends StopSession {
+  generationId?: string;
+  workspaceRoots: readonly string[];
+}
+
+export type StopInput = EditedTurnInput | (StopSession & { cwd: string | undefined });
 
 export interface StopOutput {
   findings: string;
