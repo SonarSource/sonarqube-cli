@@ -1,0 +1,50 @@
+/*
+ * SonarQube CLI
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+// The Vortex analysis command the CAG binary hosts: `analyze`.
+
+import {
+  type CagSubprocessResult,
+  runCagSubprocess,
+} from '@/commands/integrate/_common/context-augmentation.ts';
+import {
+  buildContextAugmentationEnv,
+  type ContextAugmentationEnvContext,
+} from '@/core/host/context-augmentation-env.ts';
+
+// One run can send several batches, each up to 4 attempts x 60 s plus retry backoff, so DEEP needs minutes.
+const ANALYZE_TIMEOUT_MS = 600_000;
+
+export interface RunSqaaAnalyzeParams {
+  binaryPath: string;
+  /** The `analyze` request document, written to the process's stdin. */
+  request: string;
+  context: ContextAugmentationEnvContext & { workspaceDir: string };
+}
+
+/** Runs `analyze`, which answers the request on stdin with one response document on stdout. */
+export async function runSqaaAnalyze(p: RunSqaaAnalyzeParams): Promise<CagSubprocessResult> {
+  return runCagSubprocess(p.binaryPath, ['analyze'], {
+    projectRoot: p.context.workspaceDir,
+    env: await buildContextAugmentationEnv(p.context),
+    stdinData: p.request,
+    timeoutMs: ANALYZE_TIMEOUT_MS,
+  });
+}

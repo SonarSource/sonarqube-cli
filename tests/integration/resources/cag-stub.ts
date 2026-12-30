@@ -36,8 +36,12 @@
 //   CAG_STUB_STOP_ALL_EXIT — exit code returned for `tool stop --all` (default 0)
 //   CAG_STUB_STDOUT_LINE  — a line emitted to stdout on non-`print-session-start-context` and non-`print-skill` calls
 //   CAG_STUB_STDERR_LINE  — a line emitted to stderr on non-`print-session-start-context` and non-`print-skill` calls
+//   CAG_STUB_ANALYZE_STDOUT — the document `analyze` writes to stdout (default: none)
+//   CAG_STUB_ANALYZE_EXIT — exit code returned for `analyze` (default 0)
+//
+// `analyze` reads its request from stdin; the invocation log records it as `stdin`.
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 
@@ -47,10 +51,14 @@ if (args[0] === '--version') {
   process.exit(0);
 }
 
+// Other subcommands inherit the CLI's stdin, so only `analyze` may read it without blocking.
+const stdin = args[0] === 'analyze' ? readFileSync(0, 'utf-8') : undefined;
+
 const sentinel = process.env.CAG_STUB_SENTINEL;
 if (sentinel) {
   const contextEnv: Record<string, string> = {};
   copyEnvValue(contextEnv, 'SONAR_CONTEXT_ORGANIZATION');
+  copyEnvValue(contextEnv, 'SONAR_CONTEXT_ORGANIZATION_ID');
   copyEnvValue(contextEnv, 'SONAR_CONTEXT_PROJECT');
   copyEnvValue(contextEnv, 'SONAR_CONTEXT_TOKEN');
   copyEnvValue(contextEnv, 'SONAR_CONTEXT_URL');
@@ -60,11 +68,18 @@ if (sentinel) {
   const entry = JSON.stringify({
     argv: args,
     env: contextEnv,
+    ...(stdin === undefined ? {} : { stdin }),
   });
   appendFileSync(sentinel, entry + '\n');
 }
 
 const RADIX = 10;
+if (args[0] === 'analyze') {
+  const document = process.env.CAG_STUB_ANALYZE_STDOUT;
+  if (document) process.stdout.write(document + '\n');
+  process.exit(Number.parseInt(process.env.CAG_STUB_ANALYZE_EXIT ?? '0', RADIX));
+}
+
 if (args[0] === 'tool' && args[1] === 'print-session-start-context') {
   const contextLine = process.env.CAG_STUB_SESSION_CONTEXT_STDOUT;
   if (contextLine) process.stdout.write(contextLine + '\n');

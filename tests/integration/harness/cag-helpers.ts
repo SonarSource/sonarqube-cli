@@ -48,12 +48,15 @@ export interface CagInvocation {
   argv: string[];
   env: {
     SONAR_CONTEXT_ORGANIZATION?: string;
+    SONAR_CONTEXT_ORGANIZATION_ID?: string;
     SONAR_CONTEXT_PROJECT?: string;
     SONAR_CONTEXT_TOKEN?: string;
     SONAR_CONTEXT_URL?: string;
     SONAR_CONTEXT_INVOCATION_ID?: string;
     SONAR_CONTEXT_WORKSPACE_ROOT?: string;
   };
+  /** The request `analyze` read from stdin. */
+  stdin?: string;
 }
 
 export function readCagInvocations(harness: TestHarness): CagInvocation[] {
