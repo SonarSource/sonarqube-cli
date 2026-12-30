@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-// The Vortex analysis command the CAG binary hosts: `a3s analyze`.
+// The Vortex analysis commands the CAG binary hosts: `a3s analyze`, and the session snapshot its diffs compare against.
 
 import {
   type CagSubprocessResult,
@@ -28,8 +28,9 @@ import {
   buildContextAugmentationEnv,
   type ContextAugmentationEnvContext,
 } from '@/core/host/context-augmentation-env.ts';
+import { disableHandleInheritance } from '@/core/host/windows-handle-inheritance.ts';
 
-// One run can send several batches, each up to 4 attempts x 60 s plus retry backoff, so DEEP needs minutes.
+// The project's daemon may have to start first (up to 120 s). One run can then send several batches, each up to 4 attempts x 60 s plus retry backoff, so DEEP needs minutes.
 const ANALYZE_TIMEOUT_MS = 600_000;
 
 export interface RunSqaaAnalyzeParams {
@@ -47,4 +48,46 @@ export async function runSqaaAnalyze(p: RunSqaaAnalyzeParams): Promise<CagSubpro
     stdinData: p.request,
     timeoutMs: ANALYZE_TIMEOUT_MS,
   });
+}
+
+export interface StartSqaaSessionSnapshotParams {
+  sessionId: string;
+  root: string;
+  startedAtMs: number;
+  /** The project whose daemon records the snapshot: the same one the session-start context and the analyses use. */
+  context: ContextAugmentationEnvContext & { workspaceDir: string };
+}
+
+/**
+ * Has the project's daemon snapshot `root` as the baseline of the agent session's changed lines.
+ * Detached: starting a cold daemon takes tens of seconds, which must not delay the agent's startup.
+ */
+export async function startSqaaSessionSnapshot(
+  binaryPath: string,
+  p: StartSqaaSessionSnapshotParams,
+): Promise<void> {
+  const env = await buildContextAugmentationEnv(p.context);
+  // On Windows the child would hold the agent's pipes open, and the agent would discard the hook output.
+  if (process.platform === 'win32') disableHandleInheritance();
+  const child = Bun.spawn(
+    [
+      binaryPath,
+      'a3s',
+      'session',
+      'snapshot',
+      '--session-id',
+      p.sessionId,
+      '--root',
+      p.root,
+      '--started-at-ms',
+      String(p.startedAtMs),
+    ],
+    {
+      cwd: p.context.workspaceDir,
+      env,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      detached: true,
+    },
+  );
+  child.unref();
 }
