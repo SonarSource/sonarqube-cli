@@ -396,6 +396,17 @@ export function getSqaaRetry503BaseDelayMs(): number {
   return parsed;
 }
 
+/** Env var to shorten the server retry backoff (ms). Used by the integration harness only. */
+export const ENV_SERVER_RETRY_BASE_DELAY_MS = 'SONARQUBE_CLI_SERVER_RETRY_BASE_DELAY_MS';
+
+const DEFAULT_SERVER_RETRY_BASE_DELAY_MS = 1000;
+
+export function getServerRetryBaseDelayMs(): number {
+  return (
+    readNonNegativeIntEnv(ENV_SERVER_RETRY_BASE_DELAY_MS) ?? DEFAULT_SERVER_RETRY_BASE_DELAY_MS
+  );
+}
+
 /** Env var to shorten the `sonar import` PAT poll interval (ms). Used by the integration harness only. */
 export const ENV_IMPORT_PAT_POLL_INTERVAL_MS = 'SONARQUBE_CLI_IMPORT_PAT_POLL_INTERVAL_MS';
 

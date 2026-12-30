@@ -26,7 +26,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ENV_ORG, ENV_SERVER, ENV_TOKEN } from '@/core/auth/auth-resolver.ts';
-import { ENV_DO_NOT_TRACK, ENV_SQAA_RETRY_BASE_DELAY_MS } from '@/core/config-constants.ts';
+import {
+  ENV_DO_NOT_TRACK,
+  ENV_SERVER_RETRY_BASE_DELAY_MS,
+  ENV_SQAA_RETRY_BASE_DELAY_MS,
+} from '@/core/config-constants.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 import { ENV_TELEMETRY_EGRESS } from '@/core/telemetry/egress.ts';
 
@@ -399,6 +403,7 @@ export class TestHarness {
       CI: 'true',
       SONARQUBE_CLI_DISABLE_BROWSER: 'true',
       [ENV_SQAA_RETRY_BASE_DELAY_MS]: '0',
+      [ENV_SERVER_RETRY_BASE_DELAY_MS]: '0',
       ...options?.extraEnv,
       ...buildHomeEnv(this.userHome.path),
     };

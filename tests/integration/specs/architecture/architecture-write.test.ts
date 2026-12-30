@@ -329,13 +329,7 @@ describe('sonar architecture intended set', () => {
 
     it('reports backup instructions when PATCH verification is unavailable', async () => {
       const server = await startWith((fake) =>
-        fake
-          .withIntended(SAVED)
-          .failModelUpdate(1)
-          .failIntendedRead(4)
-          .failIntendedRead(5)
-          .failIntendedRead(6)
-          .failIntendedRead(7),
+        fake.withIntended(SAVED).failModelUpdate(1).failIntendedReads(4, 6),
       );
       harness.cwd.writeFile(
         'model.json',

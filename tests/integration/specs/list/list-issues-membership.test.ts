@@ -181,7 +181,10 @@ describe('list issues — project membership', () => {
       expect(result.stderr).not.toContain('organization membership');
     }
     expect(result.stdout).not.toContain('"issues"');
-    expect(server.getRecordedRequests().map((r) => r.path)).toEqual(['/api/components/show']);
+    const attempts = status === 500 || status === 429 ? 3 : 1;
+    expect(server.getRecordedRequests().map((r) => r.path)).toEqual(
+      Array.from({ length: attempts }, () => '/api/components/show'),
+    );
   });
 
   it('records a failed command when the organization check rejects the project', async () => {

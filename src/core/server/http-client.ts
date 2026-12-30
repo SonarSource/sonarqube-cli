@@ -54,6 +54,7 @@ import {
   UnexpectedApiError,
 } from './errors.ts';
 import { buildRequest, fetchAuthenticated } from './fetch.ts';
+import { type RetryPolicy, sendWithRetry } from './retry.ts';
 import { rememberSonarBaseUrl } from './sonar-base-urls.ts';
 import {
   isSonarQubeCloud,
@@ -79,11 +80,14 @@ export class SonarHttpClient {
   private readonly serverURL: string;
   public readonly isCloud: boolean;
   private readonly token: string;
+  private readonly serverRetryPolicy?: RetryPolicy;
 
-  constructor(serverURL: string, token: string) {
+  /** GET requests, except raw ones, are retried on transient failures only when `serverRetryPolicy` is set. */
+  constructor(serverURL: string, token: string, serverRetryPolicy?: RetryPolicy) {
     this.serverURL = serverURL.replace(/\/$/, ''); // Remove trailing slash
     this.token = token;
     this.isCloud = isSonarQubeCloud(serverURL);
+    this.serverRetryPolicy = serverRetryPolicy;
   }
 
   /** The connection URL without a trailing slash, for links shown to the user. */
@@ -110,6 +114,18 @@ export class SonarHttpClient {
     });
     headers.set('Authorization', `Bearer ${this.token}`);
     return fetchAuthenticated(`${this.apiHostFor(endpoint)}${endpoint}`, { ...init, headers });
+  }
+
+  private sendGet(
+    url: string,
+    headers: Record<string, string>,
+    timeoutMs: number,
+  ): Promise<Response> {
+    const send = (attemptTimeoutMs: number) =>
+      fetchAuthenticated(url, buildRequest('GET', headers, attemptTimeoutMs, undefined));
+    return this.serverRetryPolicy
+      ? sendWithRetry(send, timeoutMs, this.serverRetryPolicy)
+      : send(timeoutMs);
   }
 
   private commonHeaders(contentType?: 'json' | 'form'): Record<string, string> {
@@ -206,8 +222,6 @@ export class SonarHttpClient {
       }
     }
 
-    const timeout = method === 'GET' ? GET_REQUEST_TIMEOUT_MS : POST_REQUEST_TIMEOUT_MS;
-
     const normalizedEndpoint = normalizeCloudV2Endpoint(this.serverURL, endpoint);
     const url = `${this.apiHostFor(normalizedEndpoint)}${normalizedEndpoint}`;
 
@@ -222,7 +236,12 @@ export class SonarHttpClient {
     }
 
     return ResultAsync.fromPromise(
-      fetchAuthenticated(url, buildRequest(method, headers, timeout, requestBody)),
+      method === 'GET'
+        ? this.sendGet(url, headers, GET_REQUEST_TIMEOUT_MS)
+        : fetchAuthenticated(
+            url,
+            buildRequest(method, headers, POST_REQUEST_TIMEOUT_MS, requestBody),
+          ),
       toError,
     ).andThen((response) => {
       if (debug) {
@@ -246,27 +265,6 @@ export class SonarHttpClient {
    */
   get<T>(endpoint: string, params?: QueryParams): ResultAsync<T, HttpClientError> {
     return this.getSafe<T>(endpoint, params).andThen((result) => this.toGetResult(result));
-  }
-
-  /** Download authenticated binary content through the same network and redirect protections. */
-  getBytes(
-    endpoint: string,
-    timeoutMs = GET_REQUEST_TIMEOUT_MS,
-  ): ResultAsync<ArrayBuffer, HttpClientError> {
-    return ResultAsync.fromPromise(
-      fetchAuthenticated(
-        `${this.apiHostFor(endpoint)}${endpoint}`,
-        buildRequest(
-          'GET',
-          { ...this.commonHeaders(), Accept: 'application/octet-stream' },
-          timeoutMs,
-          undefined,
-        ),
-      ),
-      toError,
-    ).andThen((response) =>
-      this.toStatusCheckedResult(response, 'GET', () => response.arrayBuffer()),
-    );
   }
 
   /**
@@ -323,10 +321,7 @@ export class SonarHttpClient {
             url.searchParams.append(key, String(value));
           });
         }
-        return fetchAuthenticated(
-          url.toString(),
-          buildRequest('GET', this.commonHeaders(), timeoutMs, undefined),
-        );
+        return await this.sendGet(url.toString(), this.commonHeaders(), timeoutMs);
       })(),
       toError,
     ).andThen((response) =>
