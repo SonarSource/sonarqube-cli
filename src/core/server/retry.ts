@@ -23,7 +23,7 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { getReadRetryBaseDelayMs } from '@/core/config-constants.ts';
+import { getServerRetryBaseDelayMs } from '@/core/config-constants.ts';
 import logger from '@/core/observability/logger.ts';
 import {
   HTTP_STATUS_BAD_GATEWAY,
@@ -75,9 +75,9 @@ export interface RetryPolicy {
 export function defaultRetryPolicy(): RetryPolicy {
   return {
     maxAttempts: 3,
-    baseDelayMs: getReadRetryBaseDelayMs(),
+    baseDelayMs: getServerRetryBaseDelayMs(),
     maxDelayMs: 10_000,
-    totalTimeoutMs: 60_000,
+    totalTimeoutMs: 30_000,
     retryableStatuses: DEFAULT_RETRYABLE_STATUSES,
   };
 }

@@ -214,6 +214,11 @@ export class FakeArchitecture {
     return this;
   }
 
+  failIntendedReads(first: number, last: number): this {
+    for (let read = first; read <= last; read++) this.failIntendedRead(read);
+    return this;
+  }
+
   failIntendedRead(readNumber: number, status = 500): this {
     this.readFailures.set(readNumber, status);
     return this;

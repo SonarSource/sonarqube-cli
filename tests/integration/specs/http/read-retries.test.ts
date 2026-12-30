@@ -21,6 +21,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
 import { TestHarness } from '../../harness';
+import { initGitRepo, stageFile } from '../hook/git-test-helpers';
 
 const TOKEN = 'valid-token';
 
@@ -83,24 +84,62 @@ describe.each([
   });
 });
 
-describe('commands that do not opt in', () => {
-  it('send one request', async () => {
-    const harness = await TestHarness.create();
-    try {
-      const path = '/api/components/search';
-      const server = await harness
-        .newFakeServer()
-        .withAuthToken(TOKEN)
-        .withFailuresBeforeSuccess(path, [{ status: 503 }])
-        .start();
-      harness.withAuth(server.baseUrl(), TOKEN);
+describe('retries by caller', () => {
+  const SCA_PATH = '/api/v2/sca/feature-enabled';
+  let harness: TestHarness;
 
-      const result = await harness.run(`api get ${path}`);
+  beforeEach(async () => {
+    harness = await TestHarness.create();
+  });
 
-      expect(result.exitCode).toBe(1);
-      expect(server.getRecordedRequests().filter((r) => r.path === path)).toHaveLength(1);
-    } finally {
-      await harness.dispose();
-    }
+  afterEach(async () => {
+    await harness.dispose();
+  });
+
+  async function startServer(path: string) {
+    const server = await harness
+      .newFakeServer()
+      .withAuthToken(TOKEN)
+      .withProject('my-project')
+      .withVersion('2026.4.0.12345')
+      .withScaEnabled(true)
+      .withFailuresBeforeSuccess(path, [{ status: 503 }])
+      .start();
+    harness.withAuth(server.baseUrl(), TOKEN);
+    return () => server.getRecordedRequests().filter((request) => request.path === path).length;
+  }
+
+  it('the git pre-commit hook retries', async () => {
+    const requestCount = await startServer(SCA_PATH);
+    initGitRepo(harness.cwd.path);
+    stageFile(harness.cwd.path, 'package.json', '{"name":"demo","version":"1.0.0"}');
+    harness.state().withSecretsBinaryInstalled().withScaScannerBinaryInstalled();
+
+    const result = await harness.run('hook git-pre-commit -p my-project --dependency-risks');
+
+    expect(result.stderr).toContain('SonarQube request failed with HTTP 503. Retrying in');
+    expect(requestCount()).toBe(2);
+  }, 30_000);
+
+  it('an agent hook retries', async () => {
+    const requestCount = await startServer(SCA_PATH);
+    harness.cwd.writeFile('sonar-project.properties', 'sonar.projectKey=my-project');
+
+    await harness.runWithStdin(
+      'hook agent-session-start --agent claude',
+      JSON.stringify({ cwd: harness.cwd.path, hook_event_name: 'SessionStart' }),
+    );
+
+    expect(requestCount()).toBe(2);
+  });
+
+  it('`sonar api` sends one request', async () => {
+    const path = '/api/components/search';
+    const requestCount = await startServer(path);
+
+    const result = await harness.run(`api get ${path}`);
+
+    expect(result.exitCode).toBe(1);
+    expect(requestCount()).toBe(1);
   });
 });

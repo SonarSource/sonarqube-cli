@@ -80,21 +80,14 @@ export class SonarHttpClient {
   private readonly serverURL: string;
   public readonly isCloud: boolean;
   private readonly token: string;
-  private readonly readRetryPolicy?: RetryPolicy;
+  private readonly serverRetryPolicy?: RetryPolicy;
 
-  constructor(serverURL: string, token: string, readRetryPolicy?: RetryPolicy) {
+  /** JSON GET requests are retried on transient failures only when `serverRetryPolicy` is set. */
+  constructor(serverURL: string, token: string, serverRetryPolicy?: RetryPolicy) {
     this.serverURL = serverURL.replace(/\/$/, ''); // Remove trailing slash
     this.token = token;
     this.isCloud = isSonarQubeCloud(serverURL);
-    this.readRetryPolicy = readRetryPolicy;
-  }
-
-  /**
-   * A client for the same connection whose JSON GET requests are retried on transient failures.
-   * Retries are opt-in because hooks and telemetry must stay fast.
-   */
-  withReadRetry(policy: RetryPolicy): SonarHttpClient {
-    return new SonarHttpClient(this.serverURL, this.token, policy);
+    this.serverRetryPolicy = serverRetryPolicy;
   }
 
   /** The connection URL without a trailing slash, for links shown to the user. */
@@ -345,8 +338,8 @@ export class SonarHttpClient {
             url.toString(),
             buildRequest('GET', this.commonHeaders(), attemptTimeoutMs, undefined),
           );
-        return this.readRetryPolicy
-          ? await sendWithRetry(send, timeoutMs, this.readRetryPolicy)
+        return this.serverRetryPolicy
+          ? await sendWithRetry(send, timeoutMs, this.serverRetryPolicy)
           : await send(timeoutMs);
       })(),
       toError,

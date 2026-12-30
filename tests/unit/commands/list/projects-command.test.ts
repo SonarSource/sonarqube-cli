@@ -56,7 +56,7 @@ describe('projectsSearchCommand', () => {
   let getSpy: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
-    getSpy = spyOn(SonarHttpClient.prototype, 'get').mockReturnValue(makeProjectsResponse([]));
+    getSpy = spyOn(httpClient, 'get').mockReturnValue(makeProjectsResponse([]));
   });
 
   afterEach(() => {

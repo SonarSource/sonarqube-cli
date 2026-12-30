@@ -20,8 +20,6 @@
 
 import type { ResolvedAuth } from '@/core/auth/auth-resolver.ts';
 import type { SonarHttpClient } from '@/core/server/http-client.ts';
-import { defaultRetryPolicy, type RetryNotice } from '@/core/server/retry.ts';
-import type { Console } from '@/core/ui/console.ts';
 
 /**
  * Credentials for one SonarQube server and the transport bound to it.
@@ -34,24 +32,4 @@ import type { Console } from '@/core/ui/console.ts';
 export interface SonarConnection {
   readonly auth: ResolvedAuth;
   readonly httpClient: SonarHttpClient;
-}
-
-/** For interactive read commands: retries transient failures and tells the user while waiting. */
-export function withReadRetry(connection: SonarConnection, console: Console): SonarConnection {
-  const httpClient = connection.httpClient.withReadRetry({
-    ...defaultRetryPolicy(),
-    onRetry: (notice) => {
-      console.warn(retryMessage(notice));
-    },
-  });
-  return { auth: connection.auth, httpClient };
-}
-
-function retryMessage({ status, nextAttempt, maxAttempts, delayMs }: RetryNotice): string {
-  const reason =
-    status === undefined
-      ? 'Could not reach SonarQube'
-      : `SonarQube request failed with HTTP ${status}`;
-  const seconds = Math.ceil(delayMs / 1000);
-  return `${reason}. Retrying in ${seconds}s (attempt ${nextAttempt} of ${maxAttempts}).`;
 }

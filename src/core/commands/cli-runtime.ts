@@ -24,6 +24,7 @@ import { PrivateBetaFlagRegistry } from '@/core/commands/private-beta-flag-regis
 import { ALPHA_ENV_VAR } from '@/core/commands/stage.ts';
 import { FlagsResolver } from '@/core/launch-darkly/flags-resolver.ts';
 import { SonarHttpClient } from '@/core/server/http-client.ts';
+import { defaultRetryPolicy, type RetryNotice } from '@/core/server/retry.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 /** Shared per-invocation context for command-tree construction and execution. */
@@ -79,6 +80,20 @@ export function createCliRuntime(options?: {
       return isPrivateBetaEnabled(flagKey);
     },
     httpClientFactory:
-      options?.httpClientFactory ?? ((auth) => new SonarHttpClient(auth.serverUrl, auth.token)),
+      options?.httpClientFactory ??
+      ((auth) =>
+        new SonarHttpClient(auth.serverUrl, auth.token, {
+          ...defaultRetryPolicy(),
+          onRetry: (notice) => options?.console?.warn(retryMessage(notice)),
+        })),
   };
+}
+
+function retryMessage({ status, nextAttempt, maxAttempts, delayMs }: RetryNotice): string {
+  const reason =
+    status === undefined
+      ? 'Could not reach SonarQube'
+      : `SonarQube request failed with HTTP ${status}`;
+  const seconds = Math.ceil(delayMs / 1000);
+  return `${reason}. Retrying in ${seconds}s (attempt ${nextAttempt} of ${maxAttempts}).`;
 }

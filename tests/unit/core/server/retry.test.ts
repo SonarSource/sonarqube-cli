@@ -56,7 +56,7 @@ describe('read retries', () => {
   }
 
   function retryingClient(overrides: Partial<RetryPolicy> = {}): SonarHttpClient {
-    return plainClient().withReadRetry({
+    return new SonarHttpClient('https://sonarqube.example.com', 'token', {
       ...defaultRetryPolicy(),
       baseDelayMs: 0,
       onRetry: (notice) => notices.push(notice),
@@ -221,7 +221,7 @@ describe('read retries', () => {
     const url = `http://127.0.0.1:${listener.port}`;
     if (kind === 'refused') listener.stop(true);
     try {
-      const client = new SonarHttpClient(url, 'token').withReadRetry({
+      const client = new SonarHttpClient(url, 'token', {
         ...defaultRetryPolicy(),
         baseDelayMs: 0,
         onRetry: (notice) => notices.push(notice),
@@ -233,7 +233,7 @@ describe('read retries', () => {
     }
   });
 
-  it('sends one request without opting in', async () => {
+  it('sends one request without a policy', async () => {
     answer(503, 200);
 
     expect((await plainClient().get(ENDPOINT)).isErr()).toBe(true);

@@ -176,7 +176,6 @@ async function waitForProject(
   projectKey: string,
   deadline: number,
 ): Promise<void> {
-  const http = new SonarHttpClient(cfg.serverUrl, cfg.token);
   let consecutiveHits = 0;
   while (consecutiveHits < SEARCH_CONSECUTIVE_HITS) {
     const remainingMs = deadline - Date.now();
@@ -185,18 +184,17 @@ async function waitForProject(
         `Staging project ${projectKey} did not become searchable: found by the last ${consecutiveHits} searches, need ${SEARCH_CONSECUTIVE_HITS} in a row`,
       );
     }
-    const search = await http
-      .withReadRetry({
-        ...defaultRetryPolicy(),
-        maxAttempts: Number.POSITIVE_INFINITY,
-        totalTimeoutMs: remainingMs,
-        retryableStatuses: SEARCH_RETRYABLE_STATUSES,
-      })
-      .get<ProjectsSearchResponse>(
-        '/api/components/search',
-        { organization: cfg.org, q: projectKey, ps: 500 },
-        REQUEST_TIMEOUT_MS,
-      );
+    const http = new SonarHttpClient(cfg.serverUrl, cfg.token, {
+      ...defaultRetryPolicy(),
+      maxAttempts: Number.POSITIVE_INFINITY,
+      totalTimeoutMs: remainingMs,
+      retryableStatuses: SEARCH_RETRYABLE_STATUSES,
+    });
+    const search = await http.get<ProjectsSearchResponse>(
+      '/api/components/search',
+      { organization: cfg.org, q: projectKey, ps: 500 },
+      REQUEST_TIMEOUT_MS,
+    );
     if (search.isErr()) {
       throw new Error(`Staging project ${projectKey} did not become searchable`, {
         cause: search.error,

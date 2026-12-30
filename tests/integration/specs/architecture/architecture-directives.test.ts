@@ -658,11 +658,17 @@ describe('public project directives', () => {
             failure === 'wrong-project'
               ? JSON.stringify({ ...directive, id, projectId: 'different-project' })
               : '{}';
-          const server = await configured((api) =>
+          const isRetried = [408, 429, 500].includes(status);
+          const server = await configured((api) => {
             api
               .withDirectives([{ ...directive, id, projectId: 'shop-branch-id' }])
-              .withDirectiveReadResponse(2, status, body),
-          );
+              .withDirectiveReadResponse(2, status, body);
+            if (isRetried) {
+              api
+                .withDirectiveReadResponse(3, status, body)
+                .withDirectiveReadResponse(4, status, body);
+            }
+          });
           h.cwd.writeFile(
             'changes.json',
             JSON.stringify({

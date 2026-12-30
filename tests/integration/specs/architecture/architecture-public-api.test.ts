@@ -1204,13 +1204,7 @@ describe('sonar architecture intended set on the public API', () => {
   });
   it('reports unknown server state and retains backup when PATCH verification cannot be read', async () => {
     const server = await startWith((fake) =>
-      fake
-        .withIntended(INTENDED)
-        .failModelUpdate(1)
-        .failIntendedRead(4)
-        .failIntendedRead(5)
-        .failIntendedRead(6)
-        .failIntendedRead(7),
+      fake.withIntended(INTENDED).failModelUpdate(1).failIntendedReads(4, 15),
     );
     const result = await setFile({ ...(await readSaved()), models: NEXT });
     expect(result.exitCode).toBe(1);

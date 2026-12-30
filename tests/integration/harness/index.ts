@@ -28,7 +28,7 @@ import { join } from 'node:path';
 import { ENV_ORG, ENV_SERVER, ENV_TOKEN } from '@/core/auth/auth-resolver.ts';
 import {
   ENV_DO_NOT_TRACK,
-  ENV_READ_RETRY_BASE_DELAY_MS,
+  ENV_SERVER_RETRY_BASE_DELAY_MS,
   ENV_SQAA_RETRY_BASE_DELAY_MS,
 } from '@/core/config-constants.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
@@ -403,7 +403,7 @@ export class TestHarness {
       CI: 'true',
       SONARQUBE_CLI_DISABLE_BROWSER: 'true',
       [ENV_SQAA_RETRY_BASE_DELAY_MS]: '0',
-      [ENV_READ_RETRY_BASE_DELAY_MS]: '0',
+      [ENV_SERVER_RETRY_BASE_DELAY_MS]: '0',
       ...options?.extraEnv,
       ...buildHomeEnv(this.userHome.path),
     };
