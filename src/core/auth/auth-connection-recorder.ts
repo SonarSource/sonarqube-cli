@@ -52,6 +52,15 @@ export async function recordConnectionFromAuth(
   auth: ResolvedAuth,
   options: RecordConnectionOptions = {},
 ): Promise<AuthConnection> {
+  const record = await prepareConnectionFromAuth(auth, options);
+  return record();
+}
+
+// Finish identity requests before login replaces the token for a shared hostname.
+export async function prepareConnectionFromAuth(
+  auth: ResolvedAuth,
+  options: RecordConnectionOptions,
+): Promise<() => AuthConnection> {
   if (auth.comesFromEnv()) {
     throw new Error('recordConnectionFromAuth must not be called for env-var auth');
   }
@@ -69,19 +78,20 @@ export async function recordConnectionFromAuth(
     seedConnection &&
     !needsIdentityEnrichment(seedIdentity, auth.connectionType, seedConnection)
   ) {
-    return seedConnection;
+    return () => seedConnection;
   }
 
   const identity = await resolveTelemetryIdentity(auth, seedIdentity);
-  return updateState((latest) => {
-    const connection = addOrUpdateConnection(latest, auth.serverUrl, auth.connectionType, {
-      orgKey: auth.orgKey,
-      region: cloudRegionFromUrl(auth.serverUrl),
-      tokenName: resolveRecordedTokenName(options),
+  return () =>
+    updateState((latest) => {
+      const connection = addOrUpdateConnection(latest, auth.serverUrl, auth.connectionType, {
+        orgKey: auth.orgKey,
+        region: cloudRegionFromUrl(auth.serverUrl),
+        tokenName: resolveRecordedTokenName(options),
+      });
+      applyIdentityToConnection(connection, auth, identity);
+      return connection;
     });
-    applyIdentityToConnection(connection, auth, identity);
-    return connection;
-  });
 }
 
 export async function switchOrganization(

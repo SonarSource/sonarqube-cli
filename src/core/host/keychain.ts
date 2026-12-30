@@ -195,8 +195,10 @@ async function removeSecret(account: string): Promise<boolean> {
  * Get token from system keychain
  * Uses in-memory cache to avoid repeated keychain prompts
  */
-export function getToken(serverURL: string): Promise<string | null> {
-  return readSecret(generateKeychainAccount(serverURL));
+export function getToken(serverURL: string, options?: { fresh: boolean }): Promise<string | null> {
+  const account = generateKeychainAccount(serverURL);
+  if (options?.fresh) secretCache.delete(account);
+  return readSecret(account);
 }
 
 /**

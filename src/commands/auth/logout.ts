@@ -30,7 +30,7 @@ import {
 import { INVALID_SERVER_URL_MESSAGE } from '@/core/server/server-url-validation.ts';
 import type { AuthConnection } from '@/core/state/state.ts';
 import { getActiveConnection, removeConnection } from '@/core/state/state-manager.ts';
-import { loadState, updateState } from '@/core/state/state-repository.ts';
+import { loadState, updateState, withAuthLock } from '@/core/state/state-repository.ts';
 import type { Console } from '@/core/ui/console.ts';
 
 import { httpsTokenDowngradeTarget } from './persist-login.ts';
@@ -72,40 +72,28 @@ export async function authLogout(
 
   const server = selected.serverUrl;
   const org = selected.orgKey;
-  const connections =
-    options.server === undefined
-      ? [selected]
-      : state.auth.connections.filter(
-          (connection) =>
-            generateKeychainAccount(connection.serverUrl) === generateKeychainAccount(server),
-        );
-  await revokeTokenBeforeLogout(selected, state.auth.connections, console);
+  const account = generateKeychainAccount(server);
+  const onAccount = (connection: AuthConnection) =>
+    generateKeychainAccount(connection.serverUrl) === account;
+  const connections = state.auth.connections.filter(onAccount);
+  const targets = options.server === undefined ? [selected] : connections;
+  const saved = new Map(connections.map((c) => [c.id, c.authenticatedAt]));
+  const hasNewOwner = () =>
+    loadState().auth.connections.some((c) => onAccount(c) && saved.get(c.id) !== c.authenticatedAt);
 
-  try {
-    await deleteToken(server);
-  } catch (err) {
-    console.warn(
-      `Could not delete the local token: ${(err as Error).message}. Continuing with local logout.`,
-    );
-  }
-
-  let removed: boolean;
-  try {
-    removed = updateState((latest) => {
-      let allRemoved = true;
-      for (const saved of connections) {
-        const current = latest.auth.connections.find((connection) => connection.id === saved.id);
-        if (current === undefined) continue;
-        if (current.authenticatedAt === saved.authenticatedAt) removeConnection(latest, saved.id);
-        else allRemoved = false;
-      }
-      return allRemoved;
-    });
-  } catch (error) {
-    throw new CommandFailedError(
-      `Local token removed, but logout state could not be updated: ${String(error)}`,
-    );
-  }
+  const token = await withAuthLock(async () =>
+    hasNewOwner() ? undefined : readLogoutToken(server, console),
+  );
+  await revokeTokenBeforeLogout(selected, connections, token, console);
+  const removed = await withAuthLock(async () => {
+    const newer = hasNewOwner();
+    if (!newer) {
+      const currentToken = await readLogoutToken(server, console);
+      if (currentToken != null && currentToken !== token) return false;
+      if (currentToken != null) await deleteLocalToken(server, console);
+    }
+    return removeSavedConnections(targets) && !newer;
+  });
 
   if (!removed) {
     console.warn('Authentication changed during logout. The newer connection was kept in state.');
@@ -117,9 +105,48 @@ export async function authLogout(
   console.success(`Logged out from: ${displayServerLogout}`);
 }
 
+async function deleteLocalToken(server: string, console: Console): Promise<void> {
+  try {
+    await deleteToken(server);
+  } catch (err) {
+    console.warn(
+      `Could not delete the local token: ${(err as Error).message}. Continuing with local logout.`,
+    );
+  }
+}
+
+function removeSavedConnections(connections: AuthConnection[]): boolean {
+  try {
+    return updateState((latest) => {
+      let allRemoved = true;
+      for (const saved of connections) {
+        const current = latest.auth.connections.find((connection) => connection.id === saved.id);
+        if (current === undefined) continue;
+        if (current.authenticatedAt === saved.authenticatedAt) removeConnection(latest, saved.id);
+        else allRemoved = false;
+      }
+      return allRemoved;
+    });
+  } catch (error) {
+    throw new CommandFailedError(`Logout state could not be updated: ${String(error)}`);
+  }
+}
+
+async function readLogoutToken(server: string, console: Console) {
+  try {
+    return await getToken(server, { fresh: true });
+  } catch (err) {
+    console.warn(
+      `Could not read the local token: ${(err as Error).message}. Continuing with local logout.`,
+    );
+    return undefined;
+  }
+}
+
 async function revokeTokenBeforeLogout(
   connection: AuthConnection,
   savedConnections: readonly AuthConnection[],
+  token: string | null | undefined,
   console: Console,
 ): Promise<void> {
   if (httpsTokenDowngradeTarget(savedConnections, connection.serverUrl) !== undefined) {
@@ -129,16 +156,7 @@ async function revokeTokenBeforeLogout(
     return;
   }
 
-  let token: string | undefined;
-  try {
-    token = (await getToken(connection.serverUrl)) ?? undefined;
-  } catch (err) {
-    console.warn(
-      `Could not read the local token: ${(err as Error).message}. Continuing with local logout.`,
-    );
-  }
-
-  const revokeOutcome = await revokeServerTokenIfPossible(connection, token);
+  const revokeOutcome = await revokeServerTokenIfPossible(connection, token ?? undefined);
   reportRevokeServerTokenOutcome(revokeOutcome, {
     continuingMessage: 'Continuing with local logout.',
     console,
