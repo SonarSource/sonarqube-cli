@@ -18,18 +18,19 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { writeFileSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { expect, it } from 'bun:test';
 
+import { SQAA_MAX_FILE_BYTES } from '@/commands/analyze/sqaa-changeset.ts';
 import { canonicalizePath } from '@/core/io/fs-utils.ts';
 
 import { readAnalysisEvents, readCommandEvents } from '../../../_common/telemetry-helpers.ts';
 import type { CliResult, RecordedRequest, TestHarness } from '../../harness';
 import type { SqaaResponseConfig } from '../../harness/fake-sonarqube-server.ts';
 import { parseSqaaRequestBody } from '../analyze/sqaa-request-helpers.ts';
-import { commitFile, git, initGitRepo } from './git-test-helpers.ts';
+import { commitFile, git, initGitRepo, stageFile } from './git-test-helpers.ts';
 
 interface CursorWorktreeContext {
   harness: TestHarness;
@@ -74,19 +75,30 @@ export function registerCursorWorktreeTests(context: CursorWorktreeContext) {
     expect(analyses()).toHaveLength(0);
   }, 30_000);
 
-  it('analyzes only the edited file in the linked worktree, even after a commit', async () => {
+  it('analyzes only the eligible edit in the linked worktree, even after a commit', async () => {
     const linked = join(dirname(context.harness.cwd.path), 'linked');
     git(['worktree', 'add', '-b', 'topic-b', linked], context.harness.cwd.path);
     context.harness.cwd.writeFile('src/unrelated.ts', BAD);
     writeFileSync(join(linked, 'sonar-project.properties'), 'sonar.projectKey=linked\n');
-    const file = join(linked, 'src/new.ts');
-    writeFileSync(file, GOOD);
-    await edit(file);
-    git(['add', 'src/new.ts'], linked);
+    const file = 'src/work[1].ts';
+    stageFile(linked, file, GOOD);
+    await edit(join(linked, file));
     git(['commit', '-m', 'turn'], linked);
+
+    const src = join(linked, 'src');
+    for (const name of ['ignored.ts', 'binary.ts', 'large.ts', 'deleted.ts']) {
+      const path = join(src, name);
+      writeFileSync(path, BAD);
+      await edit(path);
+    }
+    writeFileSync(join(src, '.gitignore'), 'ignored.ts\n');
+    writeFileSync(join(src, 'binary.ts'), 'binary\0data');
+    writeFileSync(join(src, 'large.ts'), 'x'.repeat(SQAA_MAX_FILE_BYTES + 1));
+    unlinkSync(join(src, 'deleted.ts'));
+
     context.response.issues = [];
     expectSilentStop(await invoke());
-    const request = expectSingleFileAnalysis('linked', 'src/new.ts', GOOD);
+    const request = expectSingleFileAnalysis('linked', file, GOOD);
     expect(request.branchName).toBe('topic-b');
   }, 30_000);
 
