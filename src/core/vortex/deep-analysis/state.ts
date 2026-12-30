@@ -169,3 +169,26 @@ export function resetAnalysisCounterIfIdle(
     return false;
   }
 }
+
+/** One turn may span multiple worktrees and outlast a single lease. */
+export function startAnalysisLockRenewal(lock: AcquiredAnalysisLock): () => void {
+  const timer = setInterval(
+    () => {
+      try {
+        withAnalysisState((db, now) => {
+          validateAnalysisLockOwnership(db, lock, now);
+          db.prepare(
+            'UPDATE vortex_analysis_locks SET lock_expires_at = ? WHERE fingerprint = ?',
+          ).run(now + LOCK_LEASE_SECONDS, lock.fingerprint);
+        });
+      } catch (error) {
+        clearInterval(timer);
+        logger.debug('Vortex analysis lock renewal failed', error);
+      }
+    },
+    (LOCK_LEASE_SECONDS * 1000) / 2,
+  );
+  return () => {
+    clearInterval(timer);
+  };
+}

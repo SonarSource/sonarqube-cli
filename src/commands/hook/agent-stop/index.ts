@@ -18,7 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { SQAA_AGENT_STOP_CALLER_COMMAND } from '@/commands/analyze/sqaa-analysis-telemetry.ts';
 import { fingerprintGitChangeSet } from '@/commands/analyze/sqaa-fingerprint.ts';
 import { buildSqaaRunReport, runSqaaAnalysis } from '@/commands/analyze/sqaa-run.ts';
 import type { CommandInvocationContext } from '@/core/commands/invocation-context.ts';
@@ -42,10 +41,10 @@ import { cursorAdapter } from './agent-adapters/cursor-adapter.ts';
 import { devinAdapter } from './agent-adapters/devin-adapter.ts';
 import { openCodeAdapter } from './agent-adapters/opencode-adapter.ts';
 import { piAdapter } from './agent-adapters/pi-adapter.ts';
+import { ANALYSIS_LIMIT, analyzeEditedTurn, stopRunOptions } from './analysis.ts';
 import { resolveTurnChanges, type TurnChanges } from './turn-changes.ts';
 import type { StopAgent, StopAgentAdapter, StopInput, StopOutput } from './types.ts';
 
-const ANALYSIS_LIMIT = 3;
 const ADAPTERS: Record<StopAgent, StopAgentAdapter> = {
   claude: claudeAdapter,
   codex: claudeCodexAdapter,
@@ -104,6 +103,7 @@ async function resolveStopAnalysis(
     return null;
   }
   const session = { agent, session_id: input.sessionId };
+  if ('workspaceRoots' in input) return analyzeEditedTurn(ctx, session, input);
   if (input.skipAnalysisReason) {
     return skipStopAnalysis(session, input.skipAnalysisReason);
   }
@@ -173,17 +173,7 @@ async function analyzeTurn(
     const run = await runSqaaAnalysis(
       { cwd, base: turn.base, forcedDepth: 'DEEP', format: 'json' },
       connection,
-      {
-        console: ctx.console,
-        format: 'json',
-        requireProject: false,
-        silentSkip: true,
-        noteFocusedProject: false,
-        onExecutionError: 'record-and-skip',
-        telemetryCtx: ctx,
-        telemetryCallerCommand: SQAA_AGENT_STOP_CALLER_COMMAND,
-        telemetryProcessExitCode: 0,
-      },
+      stopRunOptions(ctx),
     );
     if (
       !run ||

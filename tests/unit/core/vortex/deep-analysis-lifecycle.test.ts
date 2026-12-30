@@ -31,6 +31,7 @@ import {
   acquireAnalysisLock,
   finishAnalysis,
   resetAnalysisCounterIfIdle,
+  startAnalysisLockRenewal,
 } from '@/core/vortex/deep-analysis/state.ts';
 import {
   clearTurnEdits,
@@ -73,6 +74,25 @@ describe('deep analysis database connection lifecycle', () => {
   const acquire = (fingerprint: string, analysisLimit = 3) =>
     acquireAnalysisLock({ ...session, fingerprint, analysisLimit, turn: snapshot() });
   const count = () => withAnalysisState((db) => readAnalysisCounter(db, session)?.analysis_count);
+
+  it('renews an owned lock across a slow turn', () => {
+    const clock = spyOn(Date, 'now').mockReturnValue(0);
+    const timer = spyOn(globalThis, 'setInterval');
+    const { lock } = acquire('slow')!;
+    const stop = startAnalysisLockRenewal(lock);
+    try {
+      const [renew, delay] = timer.mock.calls[0];
+      clock.mockReturnValue(Number(delay));
+      renew();
+      clock.mockReturnValue(lock.lock_expires_at * 1000);
+      finishAnalysis(lock, 'stop');
+      expect(count()).toBe(0);
+    } finally {
+      stop();
+      timer.mockRestore();
+      clock.mockRestore();
+    }
+  });
 
   it('preserves the attempt and late edits when another stop sees a busy generation', () => {
     recordTurnEdit(session, generationId, '/a.ts');
