@@ -48,12 +48,10 @@ import { SECRETS_SPEC } from '@/core/host/install/secrets.ts';
 import { parseSecretsJson, runSecretsBinary } from '../../src/commands/analyze/secrets.ts';
 import { FakeSonarQubeServerBuilder } from '../integration/harness';
 import { resolveBinaryFixturePath } from '../integration/harness/environment-builder.ts';
+import { GITHUB_TEST_TOKEN } from './_common/fake-secrets';
 
 const TEST_TIMEOUT_MS = 30_000;
 setDefaultTimeout(TEST_TIMEOUT_MS);
-
-// sonar-ignore-next-line
-const GITHUB_TEST_TOKEN = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef1234';
 
 const binaryPath = resolveBinaryFixturePath(SECRETS_SPEC);
 
