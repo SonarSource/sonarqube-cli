@@ -230,6 +230,10 @@ main() {
 
   download_cli_artifact "$version" "$platform" "$os" "$tmp_bin"
 
+  local updating=false
+  if [[ -f "$dest" ]]; then
+    updating=true
+  fi
   mv "$tmp_bin" "$dest"
   chmod +x "$dest"
 
@@ -240,6 +244,10 @@ main() {
   echo "Installed sonar to: $dest"
 
   update_profile
+
+  if [[ "$updating" == true ]]; then
+    "$dest" update --post-update || echo "Warning: Could not run post-update actions." >&2
+  fi
 
   print_completion
 }
