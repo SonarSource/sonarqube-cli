@@ -52,7 +52,7 @@
     "cross-spawn": "7.1.2",
     "flatted": "3.6.1",
     "follow-redirects": "1.16.3",
-    "glob": "15.0.14",
+    "glob": "15.0.17",
     "hono": "4.13.28",
     "node-forge": "1.5.0",
     "picomatch": "4.0.7",
@@ -472,7 +472,7 @@
 
     "get-proto": ["get-proto@1.0.1", "https://repox.jfrog.io/artifactory/api/npm/npm/get-proto/-/get-proto-1.0.1.tgz", { "dependencies": { "dunder-proto": "^1.0.1", "es-object-atoms": "^1.0.0" } }, "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g=="],
 
-    "glob": ["glob@15.0.14", "https://repox.jfrog.io/artifactory/api/npm/npm/glob/-/glob-15.0.14.tgz", { "dependencies": { "minimatch": "^11.0.26", "path-scurry": "^4.1.5" } }, "sha512-JkjkvDiWnQ5FkEJrS8ttopgKak3MZMshiBVQBEEiisSdiw1bcE8rGmAz/WkfLXNU9XljJwpWyqvZQIlyg5YTgw=="],
+    "glob": ["glob@15.0.17", "https://repox.jfrog.io/artifactory/api/npm/npm/glob/-/glob-15.0.17.tgz", { "dependencies": { "minimatch": "^11.0.28", "path-scurry": "^4.1.6" } }, "sha512-ZClFXPgIQl/n2mIs2fLmWdbzqW73zXTxz3woo0+UkRHC+eN3HqP/y52rWgDtjjXdTJr/lG8gbExvZBAQKWvLHw=="],
 
     "glob-parent": ["glob-parent@6.0.2", "https://repox.jfrog.io/artifactory/api/npm/npm/glob-parent/-/glob-parent-6.0.2.tgz", { "dependencies": { "is-glob": "^4.0.3" } }, "sha512-XxwI8EOhVQgWp6iDL+3b0r86f4d6AX6zSU55HfB4ydCEuXLXc5FcYeOu+nnGftS4TEju/11rt4KJPTMgbfmv4A=="],
 
