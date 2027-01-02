@@ -15,4 +15,4 @@
 - Require an explicit scan request before downloading or running an external scanner. Pin endpoints and managed settings from the active connection so repository configuration cannot redirect credentials. Keep tokens and sensitive property values out of process arguments; preserve log redaction and detached-run restrictions.
 - Organization billing setup may follow only an organization created by the current invocation. Never interpret transient subscription lookup failures as an absent subscription.
 - Architecture commands use public APIs only. Intended-model writes reject partial exports and save owner-only backups; directive batches preflight before writing and report confirmed partial results without automatic retry or rollback.
-- Prefer integration tests using the existing harness. Read [test guidance](../../tests/AGENTS.md) before adding or modifying tests.
+- Prefer integration tests using the existing harness. Read [test guidance](../../docs/testing.md) before adding or modifying tests.

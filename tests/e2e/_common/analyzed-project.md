@@ -24,7 +24,7 @@ def compare_values(left, right):
 ```
 
 3. With SonarScanner CLI installed and `SONARQUBE_CLI_E2E_TOKEN` set (see
-   tests/AGENTS.md), run this command from the directory containing src.
+   docs/testing.md), run this command from the directory containing src.
    Wait for processing to finish on the dashboard, then repeat the command.
    The first scan establishes the baseline and can leave the gate uncomputed.
 
